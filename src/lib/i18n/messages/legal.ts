@@ -30,4 +30,18 @@ export const legal = defineMessages({
     deletion3: "We confirm it in the same chat when it is done.",
     deletion4: "You can also remove the app's access from Instagram: Settings → Apps and websites → Active → Remove.",
   },
+  pt: {
+    privacyTitle: "Política de privacidade",
+    privacy1:
+      "Este app responde automaticamente a comentários e mensagens nas contas de Instagram do seu dono. Para isso, guarda o identificador do Instagram de quem interage, o nome de usuário, se a pessoa segue a conta, as mensagens trocadas e, se a pessoa escrever, o e-mail.",
+    privacy2: "Os dados são usados apenas para responder e para ver estatísticas próprias. Não são vendidos nem compartilhados com terceiros.",
+    privacy3: "Os acessos ao Instagram são guardados criptografados. Os eventos brutos enviados pela Meta são apagados após 30 dias.",
+    privacy4: "Para apagar seus dados, siga os passos da <a>página de exclusão de dados</a>.",
+    deletionTab: "Exclusão de dados",
+    deletionTitle: "Como apagar seus dados",
+    deletion1: "Envie uma mensagem direta para a conta do Instagram com a qual você interagiu, com o texto «apagar meus dados».",
+    deletion2: "Em até 30 dias, seu identificador, seu nome de usuário, suas mensagens, etiquetas e campos são apagados.",
+    deletion3: "Confirmamos pelo mesmo chat quando estiver concluído.",
+    deletion4: "Você também pode remover o acesso do app pelo Instagram: Configurações → Apps e sites → Ativos → Remover.",
+  },
 })

@@ -20,10 +20,10 @@ export function useT() {
 }
 
 /**
- * The address without the /en or /es the proxy adds internally. On the server the
+ * The address without the /en, /es or /pt the proxy adds internally. On the server the
  * path includes it and in the browser it does not: this keeps both the same.
  */
 export function useLocalPath(): string {
   const path = usePathname() ?? "/"
-  return path.replace(/^\/(en|es)(?=\/|$)/, "") || "/"
+  return path.replace(/^\/(en|es|pt)(?=\/|$)/, "") || "/"
 }

@@ -40,6 +40,11 @@ const DEFS: Def[] = [
         description: "Someone comments a keyword on your reel or post and instantly gets a DM with your link.",
         steps: ["Choose the post or reel and the keyword", "Write the DM with its button", "Add the link they will get"],
       },
+      pt: {
+        title: "Links de DM automáticos a partir dos comentários",
+        description: "Alguém comenta uma palavra no seu reel ou post e recebe na hora uma DM com o seu link.",
+        steps: ["Escolha o post ou reel e a palavra-chave", "Escreva a DM com o botão", "Coloque o link que a pessoa vai receber"],
+      },
     },
   },
   {
@@ -59,6 +64,11 @@ const DEFS: Def[] = [
         description: "Before sending the link, ask people to follow you and check that they did. Grow your followers with every reel.",
         steps: ["Same as the previous one", "Turn on “Ask to follow”", "Only your followers get the link"],
       },
+      pt: {
+        title: "Ganhe seguidores antes de enviar o link",
+        description: "Antes de enviar o link, peça que sigam você e confira se seguiram. Aumente seus seguidores a cada reel.",
+        steps: ["Igual ao anterior", "Ative «Pedir que sigam você»", "O link chega só a quem segue você"],
+      },
     },
   },
   {
@@ -77,6 +87,11 @@ const DEFS: Def[] = [
         description: "If someone sends you “PRICE” or “INFO” by direct message, they get the answer automatically.",
         steps: ["Choose the keywords", "Write the reply", "Add buttons or links"],
       },
+      pt: {
+        title: "Responda quando alguém escreve uma palavra por DM",
+        description: "Se alguém enviar «PREÇO» ou «INFO» por mensagem direta, recebe a resposta automaticamente.",
+        steps: ["Escolha as palavras", "Escreva a resposta", "Adicione botões ou links"],
+      },
     },
   },
   {
@@ -94,6 +109,11 @@ const DEFS: Def[] = [
         title: "Reply to people who react to your stories",
         description: "When someone replies to a story, they get a DM with what you promised in it.",
         steps: ["Choose the story", "Write the DM", "Add the link"],
+      },
+      pt: {
+        title: "Responda a quem reage aos seus stories",
+        description: "Quando alguém responde a um story, recebe uma DM com o que você prometeu nele.",
+        steps: ["Escolha o story", "Escreva a DM", "Adicione o link"],
       },
     },
   },
@@ -114,6 +134,11 @@ const DEFS: Def[] = [
         description: "A series of messages that go out on their own over the next days, to people who wrote to you recently.",
         steps: ["Choose who enters", "Write the messages and the wait between each one", "Turn it on"],
       },
+      pt: {
+        title: "Sequências de mensagens",
+        description: "Uma série de mensagens que saem sozinhas nos dias seguintes, para quem escreveu para você há pouco tempo.",
+        steps: ["Escolha quem entra", "Monte as mensagens e a espera entre cada uma", "Ative"],
+      },
     },
   },
   {
@@ -131,6 +156,11 @@ const DEFS: Def[] = [
         title: "TikTok comments to message",
         description: "The same comment automation, but on your TikTok videos.",
         steps: ["Connect TikTok", "Choose the video and the keyword", "Write the message"],
+      },
+      pt: {
+        title: "Comentários do TikTok para mensagem",
+        description: "A mesma automação de comentários, mas nos seus vídeos do TikTok.",
+        steps: ["Conecte o TikTok", "Escolha o vídeo e a palavra", "Escreva a mensagem"],
       },
     },
   },

@@ -1,4 +1,4 @@
-// FChat terms and conditions, in both dashboard languages. The English text is the same as
+// FChat terms and conditions, in every dashboard language. The English text is the same as
 // web/TERMS.md. If the substance of the text changes, bump TERMS_VERSION and update TERMS.md:
 // every administrator accepts them again the next time they open the dashboard.
 
@@ -202,4 +202,96 @@ const en: Terms = {
   ],
 }
 
-export const TERMS: Record<Locale, Terms> = { es, en }
+const pt: Terms = {
+  date: "22 de novembro de 2026",
+  updated: "Última atualização:",
+  highlights: [
+    "É grátis e de código aberto, mas você não pode vendê-lo nem cobrar por ele.",
+    "Sua instalação, suas contas e o que você envia são de sua responsabilidade.",
+    "O FChat não se responsabiliza por banimentos, bloqueios nem pelo mau uso da plataforma.",
+  ],
+  sections: [
+    {
+      title: "O que é o FChat",
+      body: [
+        "O FChat by paidbyfacu é um software de código aberto para automatizar mensagens do Instagram: quando alguém comenta uma palavra em uma publicação, recebe uma mensagem direta com o que você configurou.",
+        "O FChat não é um serviço prestado a você por alguém. É um programa que você instala e executa no seu próprio servidor, como a sua conta da Vercel, com o seu próprio banco de dados e o seu próprio app da Meta.",
+      ],
+    },
+    {
+      title: "Licença e proibição de venda",
+      body: [
+        "O FChat é distribuído com a licença MIT junto com a condição Commons Clause. Você pode usá-lo, copiá-lo, modificá-lo e compartilhá-lo gratuitamente, para as suas contas e para o seu próprio negócio.",
+        "Você não pode vendê-lo nem comercializá-lo. Isso inclui cobrar pelo software ou por uma cópia modificada, revendê-lo, oferecê-lo como serviço pago a terceiros ou cobrar para instalá-lo, hospedá-lo ou dar suporte a ele quando o valor principal do que você cobra for o FChat.",
+        "Cada cópia do FChat deve conservar o aviso da licença e estes termos.",
+      ],
+    },
+    {
+      title: "Sua instalação é sua",
+      body: [
+        "Você cria a conta de administrador, escolhe onde ele é instalado e conecta as suas redes. Você é o único responsável por essa instalação: por mantê-la segura, pelas senhas, pelos acessos que concede e pelo que é enviado a partir dela.",
+        "Se você compartilhar o acesso com outras pessoas, o que elas fizerem também é de sua responsabilidade.",
+      ],
+    },
+    {
+      title: "Sem garantias",
+      body: [
+        "O FChat é fornecido no estado em que se encontra, sem garantias de nenhum tipo: nem de que funcione sem erros, nem de que continue funcionando se a Meta, o Instagram, a Vercel ou outro provedor mudarem suas regras ou seus serviços, nem de que sirva para um fim específico.",
+      ],
+    },
+    {
+      title: "Limite de responsabilidade",
+      body: [
+        "Nem o FChat, nem o paidbyfacu, nem quem contribui para o código se responsabilizam por qualquer dano ou perda decorrente de usá-lo ou de não poder usá-lo.",
+        "Isso inclui, entre outros: suspensões, bloqueios, restrições ou banimentos das suas contas do Instagram, Facebook, Meta, TikTok ou de outras plataformas; limites ou recusas da API; mensagens que não chegam ou que chegam em duplicidade; perda de dados, de seguidores, de vendas ou de receita; e qualquer mau uso da plataforma, seu ou de terceiros.",
+      ],
+    },
+    {
+      title: "Uso aceitável",
+      body: [
+        "Você se compromete a usar o FChat respeitando as condições e políticas de cada plataforma que conectar, em especial as Políticas da Plataforma da Meta e as Diretrizes da Comunidade do Instagram, e as leis do seu país.",
+        "Não o use para enviar spam, mensagens que ninguém pediu, golpes, conteúdo ilegal ou qualquer coisa que incomode ou ponha outras pessoas em risco.",
+      ],
+    },
+    {
+      title: "Plataformas de terceiros",
+      body: [
+        "O FChat se conecta a serviços de terceiros, como o Instagram, a Meta e a Vercel, por meio de suas APIs oficiais e com o seu próprio app de desenvolvedor. Esses serviços têm seus próprios termos, que você também aceita ao usá-los.",
+        "O FChat não é afiliado, endossado nem patrocinado pela Meta, pelo Instagram, pelo TikTok, pela Vercel nem pelo ManyChat. Todas essas marcas pertencem aos seus donos.",
+      ],
+    },
+    {
+      title: "Seus dados",
+      body: [
+        "Os dados dos seus contatos, mensagens e contas ficam guardados apenas no banco de dados da sua instalação. O paidbyfacu não os recebe, não os vê e não os guarda.",
+        "Você é o responsável por tratar esses dados conforme as leis de proteção de dados que se aplicarem a você e por atender aos pedidos das pessoas que queiram que você apague os seus.",
+      ],
+    },
+    {
+      title: "Atualizações automáticas",
+      body: [
+        "Se você as ativar, a sua cópia do FChat se atualiza sozinha com as versões novas do repositório oficial. Cada versão pode mudar, acrescentar ou remover funções. Você pode desativá-las quando quiser e revisar cada mudança no GitHub antes de ela chegar.",
+      ],
+    },
+    {
+      title: "Propriedade intelectual",
+      body: [
+        "O código do FChat é aberto nos termos da sua licença. Os nomes e logotipos do FChat e do paidbyfacu são reservados: você não pode usá-los para apresentar como oficial uma cópia modificada nem para promover outro produto ou serviço.",
+      ],
+    },
+    {
+      title: "Mudanças nestes termos",
+      body: [
+        "Estes termos podem mudar com uma nova versão do FChat. Se mudarem, o painel pedirá que você os aceite de novo antes de continuar usando-o.",
+      ],
+    },
+    {
+      title: "Aceitação",
+      body: [
+        "Ao criar a sua conta de administrador ou ao clicar em «Aceito», você confirma que leu estes termos, que os entende e que os aceita. Se não concordar, não instale nem use o FChat.",
+      ],
+    },
+  ],
+}
+
+export const TERMS: Record<Locale, Terms> = { es, en, pt }

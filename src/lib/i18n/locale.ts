@@ -1,8 +1,8 @@
 // Languages the dashboard speaks. The proxy picks one for every request, from the
 // language cookie saved in Settings or, without it, from the browser's Accept-Language,
-// and serves the page under /en or /es without changing the address.
+// and serves the page under /en, /es or /pt without changing the address.
 
-export const LOCALES = ["en", "es"] as const
+export const LOCALES = ["en", "es", "pt"] as const
 export type Locale = (typeof LOCALES)[number]
 
 /** Used when the browser asks for a language FChat does not have. */
@@ -45,12 +45,12 @@ export function plural(n: number, one: string, other: string, vars: Record<strin
   return fmt(n === 1 ? one : other, { n, ...vars })
 }
 
-/** Wraps a quoted word the way each language writes it: «link» in Spanish, “link” in English. */
+/** Wraps a quoted word the way each language writes it: «link» in Spanish, “link” in English and Portuguese. */
 export function quote(locale: Locale, text: string): string {
   return locale === "es" ? `«${text}»` : `“${text}”`
 }
 
 /** BCP 47 tag for Intl dates and numbers. */
 export function intlLocale(locale: Locale): string {
-  return locale === "es" ? "es-AR" : "en-US"
+  return locale === "es" ? "es-AR" : locale === "pt" ? "pt-BR" : "en-US"
 }

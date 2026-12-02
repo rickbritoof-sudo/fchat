@@ -29,7 +29,7 @@ function isPage(pathname: string) {
 /** /inbox → /es/inbox, keeping the query. A path that already has a language stays as is. */
 function withLocale(req: NextRequest) {
   const { pathname } = req.nextUrl
-  if (!isPage(pathname) || /^\/(en|es)(\/|$)/.test(pathname)) return NextResponse.next()
+  if (!isPage(pathname) || /^\/(en|es|pt)(\/|$)/.test(pathname)) return NextResponse.next()
   const locale = pickLocale(req.cookies.get(LOCALE_COOKIE)?.value, req.headers.get("accept-language"))
   const url = req.nextUrl.clone()
   url.pathname = `/${locale}${pathname === "/" ? "" : pathname}`

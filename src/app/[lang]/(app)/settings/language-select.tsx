@@ -6,7 +6,7 @@ import { useT } from "@/components/i18n"
 import { LOCALE_COOKIE } from "@/lib/i18n/locale"
 import { setLanguage } from "./actions"
 
-const NAMES = { en: "English", es: "Español" } as const
+const NAMES = { en: "English", es: "Español", pt: "Português (Brasil)" } as const
 
 /** Saves the dashboard language in a cookie. "auto" deletes it, so the browser decides again. */
 export function LanguageSelect() {
