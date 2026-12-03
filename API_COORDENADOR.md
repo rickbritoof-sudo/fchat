@@ -72,7 +72,7 @@ Query: `folder=all|reminders|starred|handoff`, `status=open|closed`, `unread=tru
 `{ contact, timeline, fields, tags }`. A timeline traz até 200 mensagens e 50 comentários; cada mensagem vem com `text`. A identidade do contato é o `igsid`; telefone é o campo `telefone` em `fields`.
 
 ### `GET /report/daily`
-Query: `date=YYYY-MM-DD` (padrão: hoje em America/Sao_Paulo). `{ date, counts, conversationsToday, handoffs, spendTodayUsd, spendTodayBySource, spendMonthUsd, monthlyBudgetUsd, model, recentLessons }`. `recentLessons` são as 5 lições ativas mais novas do primeiro agente (não existe ranking de "top").
+Query: `date=YYYY-MM-DD` (padrão: hoje em America/Sao_Paulo). `{ date, counts, conversationsToday, handoffs, spendTodayUsd, spendTodayBySource, spendMonthUsd, monthlyBudgetUsd, model, recentLessons }`. `recentLessons` são as 5 lições ativas mais novas do primeiro agente (não existe ranking de "top"). Também traz `learning`: o que a IA aprendeu sozinha nas últimas 24 h `{ since, activated[], undone, drafts, discarded{motivo:n}, consolidated, overflow[] }` (ver "Modos de aprendizado").
 
 ### `POST /simulate`
 Corpo: `{ agentId?, history?: [{ role: "user"|"assistant", text }], message, as?: "text"|"story_reply"|"story_mention" }`. Resposta: `{ kind: "reply"|"handoff", text, model, costUsd, reason?, data?, whatsapp? }`.
@@ -90,6 +90,14 @@ Apaga o **rascunho**. Lição já ativa não é apagada por aqui (`422`): o dono
 
 ### `POST /inbox/{contactId}/note`
 Corpo: `{ text }` (máx. 2000). Grava uma nota interna (`kind='note'`, `sent_by='bot'`, com `by: "coordinator"` no corpo). Nunca é enviada à pessoa, não vira "última mensagem" nem conta como não lida.
+
+## Modos de aprendizado (migration 0015)
+Cada agente tem `learningMode` (aparece em `GET /agents/{id}`): `manual` (padrão, como antes), `semi` ou `auto`. **Só o dono troca o modo, no painel (Atendente IA > Comportamento); a API não tem endpoint para isso.**
+- `semi`: uma vez por dia a IA lê só as mensagens **da equipe** em conversas encerradas e propõe até 3 regras de tom. Tom de baixo risco entra ativo (com "Desfazer"); preço, horário, procedimento e saúde viram rascunho; diagnóstico, promessa, preço fora da base, links/telefones e texto que parece instrução são descartados.
+- `auto`: igual, mas tudo que não é descartado entra ativo.
+- Correções da equipe continuam entrando ativas na hora; lições do Coordenador continuam sempre rascunho.
+- Lições têm agora `source: "auto"`, `risk`, `autoActivated`, `reason` (`draft:`, `blocked:`, `consolidated:`, `undone:`) e `undoneAt`. Aprovar um rascunho `auto` usa o mesmo `POST /lessons/{id}/approve`.
+- Consolidação: duplicatas aprendidas pela IA são desligadas e, acima de 60 lições ativas, as mais antigas aprendidas pela IA saem primeiro. Lições da equipe nunca são desligadas sozinhas.
 
 ## Migration 0014 (feita) e CRM pelo telefone
 

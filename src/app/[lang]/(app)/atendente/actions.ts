@@ -9,7 +9,8 @@ import { requireUser } from "@/server/session"
 import { fmt } from "@/lib/i18n/locale"
 import { runTurn } from "@/server/ai/assistant"
 import { AiError, FREE_ROUTER, httpOpenRouter, isEmptyAnswer, isPrivacyBlock, listModels } from "@/server/ai/openrouter"
-import { addLesson, deleteLesson, updateLesson, type Lesson } from "@/server/ai/lessons"
+import { addLesson, deleteLesson, undoLesson, updateLesson, type Lesson } from "@/server/ai/lessons"
+import { cleanLearningMode } from "@/server/ai/guardrails"
 import { draftKnowledge, ImportError, readInstagram, readWebsite } from "@/server/ai/import"
 import { MAX_KNOWLEDGE, type HistoryItem } from "@/server/ai/prompt"
 import { cleanWhatsappNumber, DEFAULT_WHATSAPP_BUTTON, validWhatsappNumber, whatsappLink, whatsappMessage, type ContactData } from "@/server/ai/contact-data"
@@ -142,6 +143,7 @@ export async function saveAgentBehavior(_prev: SettingsState, form: FormData): P
     followupInstruction: text(form, "followupInstruction", 1000),
     audioMode: String(form.get("audioMode") ?? "transcribe") as AudioMode,
     schedule,
+    learningMode: cleanLearningMode(form.get("learningMode")),
   })
   if (!ok) return { error: t.agentNotFound }
   refresh()
@@ -338,6 +340,15 @@ export async function editLesson(id: string, patch: { question?: string; answer?
   const t = (await getActionT()).t.ai
   if (patch.answer !== undefined && !patch.answer.trim()) return { ok: false, error: t.lessonEmpty }
   const ok = await updateLesson(await getDb(), user.id, id, patch)
+  refresh()
+  return ok ? { ok: true } : { ok: false, error: t.lessonNotFound }
+}
+
+/** Undo of a lesson the AI learned by itself: off, and never learned again. */
+export async function undoAutoLesson(id: string): Promise<LessonResult> {
+  const user = await requireUser()
+  const t = (await getActionT()).t.ai
+  const ok = await undoLesson(await getDb(), user.id, id)
   refresh()
   return ok ? { ok: true } : { ok: false, error: t.lessonNotFound }
 }

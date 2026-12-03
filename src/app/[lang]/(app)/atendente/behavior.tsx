@@ -9,6 +9,7 @@ import { keepValues } from "@/lib/keep-values"
 import { fmt } from "@/lib/i18n/locale"
 import type { AudioMode } from "@/server/ai/settings"
 import type { Schedule } from "@/server/ai/schedule"
+import type { LearningMode } from "@/server/ai/guardrails"
 import { saveAgentBehavior } from "./actions"
 import { useAgent } from "./agent-context"
 import { cls, useSettingsForm } from "./forms"
@@ -20,6 +21,7 @@ export type BehaviorValues = {
   followupInstruction: string
   audioMode: AudioMode
   schedule: Schedule
+  learningMode: LearningMode
 }
 
 // Monday first, as people read a work week
@@ -145,6 +147,17 @@ export function BehaviorForm({ values, timeZone }: { values: BehaviorValues; tim
               <p className="text-xs text-muted-foreground">{fmt(a.hoursTz, { tz: timeZone })}</p>
             )}
           </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="ai-learning" className="grid gap-3">
+        {heading("ai-learning", a.learnTitle, a.learnText)}
+        <div className={section}>
+          <RadioGroup name="learningMode" defaultValue={values.learningMode} aria-labelledby="ai-learning" className="gap-4">
+            <Choice value="manual" title={a.learnManual} hint={a.learnManualHint} />
+            <Choice value="semi" title={a.learnSemi} hint={a.learnSemiHint} />
+            <Choice value="auto" title={a.learnAuto} hint={a.learnAutoHint} />
+          </RadioGroup>
         </div>
       </section>
 
