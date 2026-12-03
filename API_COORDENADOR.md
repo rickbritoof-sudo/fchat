@@ -1,0 +1,95 @@
+# API do Coordenador — Plugchat v1
+
+Especificação da API que o **assistente pessoal do dono** (o "coordenador", fora do Plugchat) usa para consultar a instalação sem navegador. Ele lê, testa no simulador e relata. **Nunca responde DM**: quem responde DM em tempo real é o modelo de runtime dentro do Plugchat (`src/server/ai/openrouter.ts`).
+
+1 instalação (Vercel + Neon) = 1 cliente = 1 `user_id`. Não é multi-tenant.
+
+## Estado de cada endpoint
+
+| Endpoint | Estado |
+|---|---|
+| `GET /health` | **feito** |
+| `GET /agents` | **feito** |
+| `GET /agents/{agentId}` | **feito** |
+| `GET /agents/{agentId}/lessons` | **feito** |
+| `GET /inbox` | **feito** |
+| `GET /inbox/{contactId}` | **feito** |
+| `GET /report/daily` | **feito** |
+| `POST /simulate` | **feito** (não envia nada) |
+| `POST /lessons` (rascunho, `enabled=false`) | planejado, depois da leitura validada |
+| `POST /lessons/{id}/approve` e `/reject` | planejado |
+| `POST /inbox/{contactId}/note` | planejado |
+| `POST /crm/sync` | planejado, só quando o CRM existir (depende da migration 0014) |
+
+Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
+
+## Autenticação
+
+- Variável `PLUGCHAT_COORDINATOR_SECRET` na Vercel da instalação (nunca no repo nem no painel).
+- Header `Authorization: Bearer <segredo>`, comparado com `safeEqual` (igual ao `/api/cron`).
+- Sem segredo configurado: `503 coordinator_not_configured`. A API nunca fica aberta.
+- 1 chave = 1 instalação. Rotacionar = trocar a variável e fazer redeploy.
+- Limite: 60 requisições por minuto (`429` com `Retry-After`). É por instância do servidor (melhor esforço), porque instâncias na Vercel não compartilham memória.
+- Nunca devolve: chave OpenRouter, tokens da Meta, `TOKEN_ENC_KEY`, senhas. Só `hasKey` / `keyFromEnv`.
+- Log: só `método /caminho status`. Sem header, sem corpo de mensagens.
+
+## Formato
+
+Base: `https://<dominio>/api/coordinator/v1`
+
+Sucesso: `{ "ok": true, ... }`. Erro: `{ "ok": false, "error": { "code", "message" } }`.
+
+| HTTP | `code` | Quando |
+|---|---|---|
+| 401 | `unauthorized` | sem header ou segredo errado |
+| 403 | `forbidden` | agente/contato de outro dono |
+| 404 | `not_found` | endpoint, agente ou contato inexistente |
+| 405 | `method_not_allowed` | método não suportado num endpoint conhecido |
+| 422 | `validation` | parâmetro ou corpo inválido |
+| 429 | `rate_limited` | acima de 60 req/min |
+| 503 | `coordinator_not_configured` | sem `PLUGCHAT_COORDINATOR_SECRET` |
+| 503 | `unavailable` | a IA não pode responder (`no_key`, `no_model`, `budget`); nada é enviado |
+| 500 | `internal` | erro inesperado: o coordenador deve dizer "não consegui ler agora" e nunca inventar dados |
+
+## Endpoints feitos
+
+### `GET /health`
+`{ version, agents, accountsConnected, aiEnabled, hasKey, keyFromEnv, model, monthSpendUsd, monthlyBudgetUsd }`. `aiEnabled` = algum agente ligado.
+
+### `GET /agents`
+`{ agents: [{ id, name, enabled, accounts: [{ id, username, platform, agentId }] }] }`.
+
+### `GET /agents/{agentId}`
+Base, tom e comportamento do agente: `id, name, enabled, assistantName, businessName, knowledge, tone, handoffMessage, maxReplies, fillContacts, whatsappNumber, whatsappButton, whatsappMessage, answerAll, followup*, audioMode, schedule` e o que é global (`model, fallbackModel, monthlyBudgetUsd, privacyStrict, hasKey, keyFromEnv`).
+
+### `GET /agents/{agentId}/lessons`
+Query: `enabled=true|false`, `limit` (padrão 60, máx. 500). `{ lessons: [{ id, kind, question, answer, enabled, source, createdAt }] }`.
+
+### `GET /inbox`
+Query: `folder=all|reminders|starred|handoff`, `status=open|closed`, `unread=true|false`, `sort=new|old`, `q`, `limit` (padrão 50, máx. 100). `{ counts, conversations }` (mesmos dados da caixa de entrada do painel).
+
+### `GET /inbox/{contactId}`
+`{ contact, timeline, fields, tags }`. A timeline traz até 200 mensagens e 50 comentários; cada mensagem vem com `text`. A identidade do contato é o `igsid`; telefone é o campo `telefone` em `fields`.
+
+### `GET /report/daily`
+Query: `date=YYYY-MM-DD` (padrão: hoje em America/Sao_Paulo). `{ date, counts, conversationsToday, handoffs, spendTodayUsd, spendTodayBySource, spendMonthUsd, monthlyBudgetUsd, model, recentLessons }`. `recentLessons` são as 5 lições ativas mais novas do primeiro agente (não existe ranking de "top").
+
+### `POST /simulate`
+Corpo: `{ agentId?, history?: [{ role: "user"|"assistant", text }], message, as?: "text"|"story_reply"|"story_mention" }`. Resposta: `{ kind: "reply"|"handoff", text, model, costUsd, reason?, data?, whatsapp? }`.
+
+Faz o mesmo turno do Simulador do painel (`runTurn` com `source: "simulator"`): nada é enviado, nenhum contato nem mensagem é criado. Custa como DM real (registrado como `simulator` em `ai_usage`). Valem os mesmos limites: até 16 mensagens de histórico (2000 caracteres cada), `max_replies`, regras fixas de `rules.ts` (urgência, humano, reclamação, desconto) antes do modelo, sem chave/modelo/teto devolve `503 unavailable`.
+
+## Planejado (não construído)
+
+- **Lição em rascunho:** `POST /lessons` cria com `enabled=false`; só `approve` (dono) liga. Hoje `ai_lessons.source` aceita `manual|inbox|simulator`; será preciso um valor para o coordenador.
+- **Nota interna:** `POST /inbox/{contactId}/note` grava `messages` com `kind='note'` (nunca enviada).
+- **CRM pelo telefone (migration 0014):** `contacts.phone_e164` (único por instalação) + tabela `crm_links` (`contact_id`, `crm_system`, `external_crm_id`, `created_at`, único por contato+sistema). `POST /crm/sync` é idempotente por `phone_e164 + contactId`. WhatsApp inbound fica fora da v1 (hoje é só o botão `wa.me`).
+- **MCP:** servidor pequeno que repassa as mesmas chamadas HTTP desta API (nunca o banco), com a mesma chave.
+- Modelo/teto por agente (hoje são globais), voz de saída, auto-onboarding.
+
+## Regras do produto
+
+- 1 conta = 1 agente; 1 agente = N contas do mesmo negócio e nicho; no máximo 10 agentes.
+- O modelo entra num único lugar (`openrouter.ts`); o campo Modelo do painel é um id de modelo de API, nunca o assistente pessoal.
+- Aprendizado é assistido: nada vai ao prompt sem aprovação de uma pessoa.
+- Janela da Meta de 24h; follow-up 1 por janela, nunca depois de 23h.

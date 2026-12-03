@@ -3,7 +3,7 @@
 
 import { getMessages } from "@/lib/i18n"
 import { fmt, type Locale } from "@/lib/i18n/locale"
-import { getDb } from "./db"
+import { getDb, type Db } from "./db"
 
 export type InboxFolder = "all" | "reminders" | "starred" | "handoff"
 export type InboxStatus = "open" | "closed"
@@ -37,8 +37,8 @@ export type InboxRow = {
   ai_handoff_reason: string | null
 }
 
-export async function listConversations(userId: string, f: InboxFilters, limit = 100) {
-  const db = await getDb()
+export async function listConversations(userId: string, f: InboxFilters, limit = 100, dbArg?: Db) {
+  const db = dbArg ?? (await getDb())
   const order = f.folder === "reminders" ? "c.remind_at asc" : f.sort === "old" ? "c.last_message_at asc" : "c.last_message_at desc"
   return db.query<InboxRow>(
     `select c.id, c.username, c.name, c.profile_pic_url, c.unread_count, c.last_message_at, c.last_inbound_at,
@@ -65,8 +65,8 @@ export async function listConversations(userId: string, f: InboxFilters, limit =
 
 export type InboxCounts = { open: number; closed: number; reminders: number; starred: number; unread: number; handoff: number }
 
-export async function inboxCounts(userId: string): Promise<InboxCounts> {
-  const db = await getDb()
+export async function inboxCounts(userId: string, dbArg?: Db): Promise<InboxCounts> {
+  const db = dbArg ?? (await getDb())
   const [r] = await db.query<InboxCounts>(
     `select
        count(*) filter (where c.inbox_status = 'open')::int open,
@@ -104,8 +104,8 @@ export type ConversationContact = {
   whatsapp_sent_at: Date | null
 }
 
-export async function getConversationContact(userId: string, contactId: string) {
-  const db = await getDb()
+export async function getConversationContact(userId: string, contactId: string, dbArg?: Db) {
+  const db = dbArg ?? (await getDb())
   const [c] = await db.query<ConversationContact>(
     `select c.id, c.igsid, c.username, c.name, c.profile_pic_url, c.follows_business, c.opted_in, c.last_inbound_at,
        c.unread_count, c.starred, c.remind_at, c.inbox_status, c.created_at, acc.username account, acc.id account_id,
@@ -135,8 +135,8 @@ export type TimelineItem =
   | { type: "comment"; id: string; at: Date; text: string; status: string; automation: string | null }
 
 /** Messages and comments of one person, oldest first. */
-export async function conversationTimeline(userId: string, contactId: string, limit = 200): Promise<TimelineItem[]> {
-  const db = await getDb()
+export async function conversationTimeline(userId: string, contactId: string, limit = 200, dbArg?: Db): Promise<TimelineItem[]> {
+  const db = dbArg ?? (await getDb())
   const [messages, comments] = await Promise.all([
     db.query<{
       id: string

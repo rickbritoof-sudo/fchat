@@ -1,0 +1,305 @@
+// Coordinator API v1 (read-only + simulate). An outside assistant (the owner's personal
+// agent) asks about the installation without a browser. It never answers DMs: it reads
+// and tests. Everything is for the installation's owner (one installation = one user).
+// The handler is a pure function of the request so it is tested without HTTP.
+
+import { safeEqual } from "./crypto"
+import type { Db } from "./db"
+import { conversationTimeline, getConversationContact, inboxCounts, listConversations, messageText, type InboxFilters } from "./inbox"
+import { listAgents, ownAgent } from "./ai/agents"
+import { listLessons, MAX_LESSONS_IN_PROMPT } from "./ai/lessons"
+import { runTurn } from "./ai/assistant"
+import type { AiClient } from "./ai/openrouter"
+import type { HistoryItem } from "./ai/prompt"
+import { getAiSettings, monthSpend } from "./ai/settings"
+import { listTriggers, MENTION_TEXT, pickTrigger, situation, type InboundKind } from "./ai/triggers"
+
+export const COORDINATOR_TZ = "America/Sao_Paulo"
+export const RATE_LIMIT_PER_MIN = 60
+
+export type CoordinatorRequest = {
+  method: string
+  /** Path after /api/coordinator/v1, already split: ["agents", "<id>", "lessons"]. */
+  path: string[]
+  query: URLSearchParams
+  body: unknown
+  authorization: string | null
+}
+
+export type CoordinatorResponse = { status: number; body: unknown; headers?: Record<string, string> }
+
+export type CoordinatorDeps = {
+  db: Db
+  /** PLUGCHAT_COORDINATOR_SECRET; undefined = the API is closed (503). */
+  secret: string | undefined
+  ai: AiClient
+  encKey: string
+  version: string
+  limiter?: RateLimiter
+  now?: () => Date
+}
+
+/** Best-effort per server instance: serverless instances do not share memory. */
+export class RateLimiter {
+  private start = 0
+  private count = 0
+  constructor(private max = RATE_LIMIT_PER_MIN) {}
+  /** Seconds to wait when over the limit; 0 = go ahead. */
+  hit(nowMs: number): number {
+    if (nowMs - this.start >= 60_000) {
+      this.start = nowMs
+      this.count = 0
+    }
+    this.count++
+    return this.count > this.max ? Math.ceil((this.start + 60_000 - nowMs) / 1000) : 0
+  }
+}
+
+const fail = (status: number, code: string, message: string, headers?: Record<string, string>): CoordinatorResponse => ({
+  status,
+  body: { ok: false, error: { code, message } },
+  headers,
+})
+const ok = (data: Record<string, unknown>): CoordinatorResponse => ({ status: 200, body: { ok: true, ...data } })
+
+const UUID = /^[0-9a-f-]{36}$/i
+
+/** The owner of the installation: the only user. */
+async function ownerId(db: Db): Promise<string | null> {
+  const [u] = await db.query<{ id: string }>(`select id from users order by created_at limit 1`)
+  return u?.id ?? null
+}
+
+/** The agent's id, or the error response (404 not there, 403 it belongs to someone else). */
+async function agentOr(db: Db, userId: string, raw: string | null | undefined): Promise<{ id: string } | CoordinatorResponse> {
+  const id = await ownAgent(db, userId, raw ?? undefined)
+  if (id) return { id }
+  if (raw && UUID.test(raw)) {
+    const [other] = await db.query(`select 1 from ai_agents where id = $1`, [raw])
+    if (other) return fail(403, "forbidden", "that agent does not belong to this installation's owner")
+  }
+  return fail(404, "not_found", "agent not found")
+}
+
+const isFail = (x: unknown): x is CoordinatorResponse => typeof x === "object" && x !== null && "status" in x && "body" in x
+
+function intParam(v: string | null, def: number, min: number, max: number) {
+  const n = Number(v)
+  return v !== null && Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : def
+}
+
+export async function handleCoordinator(deps: CoordinatorDeps, req: CoordinatorRequest): Promise<CoordinatorResponse> {
+  const endpoint = `${req.method} /${req.path.join("/")}`
+  const res = await dispatch(deps, req).catch((e) => {
+    console.error("[coordinator] internal error", endpoint, String(e))
+    return fail(500, "internal", "unexpected error")
+  })
+  // no secret, no header and no message bodies in the log
+  console.log("[coordinator]", endpoint, res.status)
+  return res
+}
+
+async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise<CoordinatorResponse> {
+  const { db } = deps
+  if (!deps.secret) return fail(503, "coordinator_not_configured", "PLUGCHAT_COORDINATOR_SECRET is not set")
+  if (!req.authorization || !safeEqual(req.authorization, `Bearer ${deps.secret}`)) {
+    return fail(401, "unauthorized", "missing or wrong secret")
+  }
+  const wait = (deps.limiter ?? defaultLimiter).hit((deps.now?.() ?? new Date()).getTime())
+  if (wait > 0) return fail(429, "rate_limited", "too many requests", { "Retry-After": String(wait) })
+
+  const userId = await ownerId(db)
+  if (!userId) return fail(503, "unavailable", "the installation has no owner yet")
+
+  const [a, b, c] = req.path
+  const get = req.method === "GET"
+  const post = req.method === "POST"
+
+  if (get && a === "health" && !b) return health(deps, userId)
+  if (get && a === "agents" && !b) return ok({ agents: await listAgents(db, userId) })
+  if (get && a === "agents" && b && !c) return agentDetail(db, userId, b)
+  if (get && a === "agents" && b && c === "lessons" && req.path.length === 3) return lessons(db, userId, b, req.query)
+  if (get && a === "inbox" && !b) return inbox(db, userId, req.query)
+  if (get && a === "inbox" && b && !c) return contactDetail(db, userId, b)
+  if (get && a === "report" && b === "daily" && !c) return dailyReport(db, userId, req.query)
+  if (post && a === "simulate" && !b) return simulate(deps, userId, req.body)
+
+  const known = ["health", "agents", "inbox", "report", "simulate"]
+  if (known.includes(a ?? "") && !get && !post) return fail(405, "method_not_allowed", "method not allowed")
+  return fail(404, "not_found", "no such endpoint")
+}
+
+const defaultLimiter = new RateLimiter()
+
+async function health(deps: CoordinatorDeps, userId: string): Promise<CoordinatorResponse> {
+  const { db } = deps
+  const [agents, s, spend, [acc]] = await Promise.all([
+    listAgents(db, userId),
+    getAiSettings(db, userId),
+    monthSpend(db, userId, deps.now?.()),
+    db.query<{ n: number }>(`select count(*)::int n from ig_accounts where user_id = $1 and status <> 'disconnected'`, [userId]),
+  ])
+  return ok({
+    version: deps.version,
+    agents: agents.length,
+    accountsConnected: acc?.n ?? 0,
+    aiEnabled: agents.some((x) => x.enabled),
+    hasKey: s.hasKey,
+    keyFromEnv: s.keyFromEnv,
+    model: s.model,
+    monthSpendUsd: spend,
+    monthlyBudgetUsd: s.monthlyBudgetUsd,
+  })
+}
+
+async function agentDetail(db: Db, userId: string, raw: string): Promise<CoordinatorResponse> {
+  const ag = await agentOr(db, userId, raw)
+  if (isFail(ag)) return ag
+  const [row] = await db.query<{ name: string }>(`select name from ai_agents where id = $1`, [ag.id])
+  const s = await getAiSettings(db, userId, ag.id)
+  // getAiSettings never carries the OpenRouter key, only hasKey
+  return ok({ id: ag.id, name: row?.name ?? "", ...s })
+}
+
+async function lessons(db: Db, userId: string, raw: string, q: URLSearchParams): Promise<CoordinatorResponse> {
+  const ag = await agentOr(db, userId, raw)
+  if (isFail(ag)) return ag
+  const en = q.get("enabled")
+  if (en !== null && en !== "true" && en !== "false") return fail(422, "validation", "enabled must be true or false")
+  const limit = intParam(q.get("limit"), MAX_LESSONS_IN_PROMPT, 1, 500)
+  // filter before limiting: ask for everything the database allows, then cut
+  const all = await listLessons(db, userId, { agentId: ag.id, enabledOnly: en === "true" })
+  const list = (en === "false" ? all.filter((l) => !l.enabled) : all).slice(0, limit)
+  return ok({ lessons: list })
+}
+
+async function inbox(db: Db, userId: string, q: URLSearchParams): Promise<CoordinatorResponse> {
+  const folder = q.get("folder") ?? "all"
+  const status = q.get("status") ?? "open"
+  const sort = q.get("sort") ?? "new"
+  const unread = q.get("unread")
+  if (!["all", "reminders", "starred", "handoff"].includes(folder)) return fail(422, "validation", "invalid folder")
+  if (!["open", "closed"].includes(status)) return fail(422, "validation", "invalid status")
+  if (!["new", "old"].includes(sort)) return fail(422, "validation", "invalid sort")
+  if (unread !== null && unread !== "true" && unread !== "false") return fail(422, "validation", "unread must be true or false")
+  const f: InboxFilters = {
+    folder: folder as InboxFilters["folder"],
+    status: status as InboxFilters["status"],
+    sort: sort as InboxFilters["sort"],
+    unread: unread === "true",
+    q: (q.get("q") ?? "").trim().slice(0, 60),
+  }
+  const [counts, rows] = await Promise.all([inboxCounts(userId, db), listConversations(userId, f, intParam(q.get("limit"), 50, 1, 100), db)])
+  return ok({ counts, conversations: rows })
+}
+
+async function contactDetail(db: Db, userId: string, id: string): Promise<CoordinatorResponse> {
+  if (!UUID.test(id)) return fail(404, "not_found", "contact not found")
+  const contact = await getConversationContact(userId, id, db)
+  if (!contact) {
+    const [other] = await db.query(`select 1 from contacts where id = $1`, [id])
+    return other ? fail(403, "forbidden", "that contact does not belong to this installation's owner") : fail(404, "not_found", "contact not found")
+  }
+  const [timeline, fields, tags, [extra]] = await Promise.all([
+    conversationTimeline(userId, id, 200, db),
+    db.query<{ key: string; value: string }>(
+      `select f.key, v.value from contact_field_values v join custom_fields f on f.id = v.field_id where v.contact_id = $1`,
+      [id],
+    ),
+    db.query<{ name: string; by_ai: boolean }>(
+      `select t.name, ct.by_ai from contact_tags ct join tags t on t.id = ct.tag_id where ct.contact_id = $1 order by ct.created_at`,
+      [id],
+    ),
+    db.query<{ ai_summary: string | null }>(`select ai_summary from contacts where id = $1`, [id]),
+  ])
+  return ok({
+    contact: { ...contact, ai_summary: extra?.ai_summary ?? null },
+    timeline: timeline.map((t) => (t.type === "message" ? { ...t, text: messageText(t.kind, (t.body ?? {}) as Record<string, unknown>) } : t)),
+    fields: Object.fromEntries(fields.map((x) => [x.key, x.value])),
+    tags: tags.map((x) => ({ name: x.name, byAi: x.by_ai })),
+  })
+}
+
+async function dailyReport(db: Db, userId: string, q: URLSearchParams): Promise<CoordinatorResponse> {
+  const date = q.get("date")
+  if (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail(422, "validation", "date must be YYYY-MM-DD")
+  // the day, in the clinic's time zone: [from, to)
+  const [day] = await db.query<{ d: string; from: Date; to: Date }>(
+    `select d::text d, (d::timestamp at time zone $2) "from", ((d + 1)::timestamp at time zone $2) "to"
+     from (select coalesce($1::date, (now() at time zone $2)::date) d) x`,
+    [date, COORDINATOR_TZ],
+  ).catch(() => [undefined])
+  if (!day) return fail(422, "validation", "invalid date")
+  const [counts, [conv], handoffs, usage, s, spendMonth, recent] = await Promise.all([
+    inboxCounts(userId, db),
+    db.query<{ n: number }>(
+      `select count(*)::int n from contacts c join ig_accounts acc on acc.id = c.ig_account_id
+       where acc.user_id = $1 and c.last_message_at >= $2 and c.last_message_at < $3`,
+      [userId, day.from, day.to],
+    ),
+    db.query<{ contactId: string; username: string | null; reason: string | null; at: Date }>(
+      `select c.id "contactId", c.username, c.ai_handoff_reason reason, c.ai_handoff_at "at"
+       from contacts c join ig_accounts acc on acc.id = c.ig_account_id
+       where acc.user_id = $1 and c.ai_handoff_at >= $2 and c.ai_handoff_at < $3 order by c.ai_handoff_at`,
+      [userId, day.from, day.to],
+    ),
+    db.query<{ source: string; usd: string | null }>(
+      `select source, sum(cost_usd) usd from ai_usage where user_id = $1 and created_at >= $2 and created_at < $3 group by source`,
+      [userId, day.from, day.to],
+    ),
+    getAiSettings(db, userId),
+    monthSpend(db, userId),
+    listLessons(db, userId, { enabledOnly: true, limit: 5 }),
+  ])
+  const bySource = Object.fromEntries(usage.map((u) => [u.source, Number(u.usd ?? 0)]))
+  return ok({
+    date: day.d,
+    counts: { open: counts.open, unread: counts.unread, handoff: counts.handoff },
+    conversationsToday: conv?.n ?? 0,
+    handoffs,
+    spendTodayUsd: Object.values(bySource).reduce((a, b) => a + b, 0),
+    spendTodayBySource: bySource,
+    spendMonthUsd: spendMonth,
+    monthlyBudgetUsd: s.monthlyBudgetUsd,
+    model: s.model,
+    // the newest enabled lessons of the first agent (the data has no "top" ranking)
+    recentLessons: recent,
+  })
+}
+
+const KINDS: InboundKind[] = ["text", "story_reply", "story_mention"]
+
+/** Same turn as the dashboard simulator: nothing is sent to anyone. */
+async function simulate(deps: CoordinatorDeps, userId: string, raw: unknown): Promise<CoordinatorResponse> {
+  const { db } = deps
+  const b = (raw && typeof raw === "object" ? raw : null) as Record<string, unknown> | null
+  if (!b) return fail(422, "validation", "body must be a JSON object")
+  const message = typeof b.message === "string" ? b.message.trim().slice(0, 1000) : ""
+  const as = (b.as ?? "text") as InboundKind
+  if (!KINDS.includes(as)) return fail(422, "validation", "as must be text, story_reply or story_mention")
+  if (!message && as !== "story_mention") return fail(422, "validation", "message is required")
+  if (b.agentId !== undefined && typeof b.agentId !== "string") return fail(422, "validation", "agentId must be a string")
+  if (b.history !== undefined && !Array.isArray(b.history)) return fail(422, "validation", "history must be a list")
+  const ag = await agentOr(db, userId, b.agentId as string | undefined)
+  if (isFail(ag)) return ag
+  const history: HistoryItem[] = ((b.history as unknown[]) ?? []).slice(-16).map((h) => {
+    const x = (h ?? {}) as { role?: unknown; text?: unknown }
+    const out = x.role === "assistant" || x.role === "agent" || x.role === "out"
+    return { direction: out ? "out" : "in", text: String(x.text ?? "").slice(0, 2000), byAi: out }
+  })
+  const trigger = pickTrigger(await listTriggers(db, userId, ag.id), as, message)
+  const r = await runTurn(
+    { db, ai: deps.ai, encKey: deps.encKey, now: deps.now },
+    { userId, agentId: ag.id, source: "simulator", history, text: as === "story_mention" ? MENTION_TEXT : message, situation: situation(as, trigger) },
+  )
+  if (r.kind === "unavailable") return fail(503, "unavailable", `the AI cannot answer now (${r.why}); nothing was sent`)
+  return ok({
+    kind: r.kind,
+    text: r.text,
+    model: r.model ?? null,
+    costUsd: r.costUsd,
+    ...(r.kind === "handoff" ? { reason: r.reason } : {}),
+    ...(r.data ? { data: r.data } : {}),
+    ...(r.whatsapp ? { whatsapp: true } : {}),
+  })
+}
