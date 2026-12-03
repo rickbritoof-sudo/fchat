@@ -4,6 +4,7 @@
 import type { Db } from "./db"
 import { COORDINATOR_TZ, MAX_PENDING_DRAFTS } from "./coordinator"
 import { monthSpend } from "./ai/settings"
+import { learningSummary, type LearningSummary } from "./ai/learning"
 
 export type CoordinatorDraft = { id: string; kind: "example" | "rule"; question: string; answer: string; createdAt: Date; agent: string }
 export type CoordinatorNote = { id: string; text: string; at: Date; contactId: string; contact: string | null }
@@ -17,14 +18,15 @@ export type CoordinatorOverview = {
   spendTodayUsd: number
   spendMonthUsd: number
   monthlyBudgetUsd: number
+  learning: LearningSummary
 }
 
 export async function coordinatorOverview(db: Db, userId: string, configured: boolean, notesLimit = 10): Promise<CoordinatorOverview> {
-  const [drafts, notes, [today], month, [g]] = await Promise.all([
+  const [drafts, notes, [today], month, [g], learning] = await Promise.all([
     db.query<{ id: string; kind: "example" | "rule"; question: string; answer: string; created_at: Date; agent: string | null }>(
       `select l.id, l.kind, l.question, l.answer, l.created_at, a.name agent
        from ai_lessons l left join ai_agents a on a.id = l.agent_id
-       where l.user_id = $1 and l.source = 'coordinator' and not l.enabled
+       where l.user_id = $1 and l.source in ('coordinator','auto') and not l.enabled and l.undone_at is null and l.reason not like 'consolidated:%'
        order by l.created_at desc limit $2`,
       [userId, MAX_PENDING_DRAFTS],
     ),
@@ -42,6 +44,7 @@ export async function coordinatorOverview(db: Db, userId: string, configured: bo
     ),
     monthSpend(db, userId),
     db.query<{ monthly_budget_usd: string | number }>(`select monthly_budget_usd from ai_settings where user_id = $1`, [userId]),
+    learningSummary(db, userId),
   ])
   return {
     configured,
@@ -51,5 +54,6 @@ export async function coordinatorOverview(db: Db, userId: string, configured: bo
     spendTodayUsd: Number(today?.usd ?? 0),
     spendMonthUsd: month,
     monthlyBudgetUsd: Number(g?.monthly_budget_usd ?? 10),
+    learning,
   }
 }

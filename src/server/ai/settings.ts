@@ -5,6 +5,7 @@ import type { Db } from "../db"
 import { decrypt, encrypt } from "../crypto"
 import { ownAgent } from "./agents"
 import { cleanSchedule, type Schedule } from "./schedule"
+import { cleanLearningMode, type LearningMode } from "./guardrails"
 
 export type AiSettings = {
   enabled: boolean
@@ -40,6 +41,8 @@ export type AiSettings = {
   audioMode: AudioMode
   /** When the AI answers. */
   schedule: Schedule
+  /** How much the AI may learn by itself (see learning.ts). */
+  learningMode: LearningMode
 }
 
 export type AudioMode = "transcribe" | "ask_text" | "team"
@@ -77,6 +80,7 @@ type AgentRow = {
   followup_instruction: string
   audio_mode: AudioMode
   schedule: unknown
+  learning_mode: LearningMode
 }
 
 /**
@@ -115,6 +119,7 @@ export async function getAiSettings(db: Db, userId: string, agentId?: string | n
     followupInstruction: r?.followup_instruction ?? "",
     audioMode: r?.audio_mode ?? "transcribe",
     schedule: cleanSchedule(r?.schedule),
+    learningMode: cleanLearningMode(r?.learning_mode),
   }
 }
 
@@ -206,7 +211,7 @@ export async function monthSpend(db: Db, userId: string, now = new Date()): Prom
 
 export async function recordUsage(
   db: Db,
-  u: { userId: string; agentId?: string | null; contactId?: string | null; source: "dm" | "simulator" | "import" | "followup" | "audio"; model: string; promptTokens: number; completionTokens: number; costUsd: number },
+  u: { userId: string; agentId?: string | null; contactId?: string | null; source: "dm" | "simulator" | "import" | "followup" | "audio" | "learning"; model: string; promptTokens: number; completionTokens: number; costUsd: number },
 ) {
   await db.query(
     `insert into ai_usage (user_id, agent_id, contact_id, source, model, prompt_tokens, completion_tokens, cost_usd)
@@ -215,7 +220,8 @@ export async function recordUsage(
   )
 }
 
-export type BehaviorInput = Pick<AiSettings, "followupEnabled" | "followupHours" | "followupMax" | "followupInstruction" | "audioMode" | "schedule">
+export type BehaviorInput = Pick<AiSettings, "followupEnabled" | "followupHours" | "followupMax" | "followupInstruction" | "audioMode" | "schedule"> &
+  Partial<Pick<AiSettings, "learningMode">>
 
 export const FOLLOWUP_HOURS = { min: 1, max: 20 }
 export const FOLLOWUP_MAX = { min: 1, max: 5 }
@@ -227,7 +233,7 @@ export async function saveBehavior(db: Db, userId: string, agentId: string | und
   const clamp = (n: number, r: { min: number; max: number }) => Math.min(r.max, Math.max(r.min, Math.round(n)))
   await db.query(
     `update ai_agents set followup_enabled = $2, followup_hours = $3, followup_max = $4, followup_instruction = $5,
-       audio_mode = $6, schedule = $7 where id = $1`,
+       audio_mode = $6, schedule = $7, learning_mode = coalesce($8, learning_mode) where id = $1`,
     [
       id,
       b.followupEnabled,
@@ -236,6 +242,7 @@ export async function saveBehavior(db: Db, userId: string, agentId: string | und
       b.followupInstruction.trim().slice(0, 1000),
       ["transcribe", "ask_text", "team"].includes(b.audioMode) ? b.audioMode : "transcribe",
       JSON.stringify(cleanSchedule(b.schedule)),
+      b.learningMode === undefined ? null : cleanLearningMode(b.learningMode),
     ],
   )
   return true

@@ -47,6 +47,40 @@ async function Content() {
         </Banner>
       )}
 
+      <section aria-labelledby="coord-learn" className="grid gap-3">
+        <h2 id="coord-learn" className="text-lg">
+          {a.coordLearnTitle}
+        </h2>
+        <div className="grid gap-2 rounded-md bg-card p-4 text-sm shadow-card sm:p-5">
+          {(() => {
+            const l = o.learning
+            const discarded = Object.values(l.discarded).reduce((x, y) => x + y, 0)
+            const lines = [
+              l.activated.length && fmt(a.coordLearnActivated, { n: l.activated.length }),
+              l.drafts && fmt(a.coordLearnDrafts, { n: l.drafts }),
+              discarded && fmt(a.coordLearnDiscarded, { n: discarded }),
+              l.consolidated && fmt(a.coordLearnConsolidated, { n: l.consolidated, max: 60 }),
+              l.undone && fmt(a.coordLearnUndone, { n: l.undone }),
+              ...l.overflow.map((x) => fmt(a.coordLearnOverflow, { agent: x.agent, n: x.lessons })),
+            ].filter(Boolean) as string[]
+            return (
+              <>
+                {lines.length === 0 ? <p className="text-muted-foreground">{a.coordLearnEmpty}</p> : <ul className="grid gap-1">{lines.map((x) => <li key={x}>{x}</li>)}</ul>}
+                {l.activated.length > 0 && (
+                  <ul className="mt-1 grid gap-1 border-t pt-2 text-muted-foreground">
+                    {l.activated.map((x) => (
+                      <li key={x.id} className="whitespace-pre-wrap">
+                        • {x.text}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )
+          })()}
+        </div>
+      </section>
+
       <section aria-labelledby="coord-drafts" className="grid gap-3">
         <h2 id="coord-drafts" className="text-lg">
           {fmt(a.coordDraftsTitle, { n: o.drafts.length })}

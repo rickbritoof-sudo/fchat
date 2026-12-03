@@ -7,6 +7,7 @@ import { safeEqual } from "./crypto"
 import type { Db } from "./db"
 import { conversationTimeline, getConversationContact, inboxCounts, listConversations, messageText, type InboxFilters } from "./inbox"
 import { listAgents, ownAgent } from "./ai/agents"
+import { learningSummary } from "./ai/learning"
 import { addLesson, deleteLesson, listLessons, MAX_LESSON_TEXT, MAX_LESSONS_IN_PROMPT, updateLesson } from "./ai/lessons"
 import { runTurn } from "./ai/assistant"
 import type { AiClient } from "./ai/openrouter"
@@ -235,7 +236,7 @@ async function dailyReport(db: Db, userId: string, q: URLSearchParams): Promise<
     [date, COORDINATOR_TZ],
   ).catch(() => [undefined])
   if (!day) return fail(422, "validation", "invalid date")
-  const [counts, [conv], handoffs, usage, s, spendMonth, recent] = await Promise.all([
+  const [counts, [conv], handoffs, usage, s, spendMonth, recent, learning] = await Promise.all([
     inboxCounts(userId, db),
     db.query<{ n: number }>(
       `select count(*)::int n from contacts c join ig_accounts acc on acc.id = c.ig_account_id
@@ -255,6 +256,7 @@ async function dailyReport(db: Db, userId: string, q: URLSearchParams): Promise<
     getAiSettings(db, userId),
     monthSpend(db, userId),
     listLessons(db, userId, { enabledOnly: true, limit: 5 }),
+    learningSummary(db, userId),
   ])
   const bySource = Object.fromEntries(usage.map((u) => [u.source, Number(u.usd ?? 0)]))
   return ok({
@@ -269,6 +271,8 @@ async function dailyReport(db: Db, userId: string, q: URLSearchParams): Promise<
     model: s.model,
     // the newest enabled lessons of the first agent (the data has no "top" ranking)
     recentLessons: recent,
+    // what the AI learned by itself in the last 24 h, drafts waiting and what the guardrails threw away
+    learning,
   })
 }
 

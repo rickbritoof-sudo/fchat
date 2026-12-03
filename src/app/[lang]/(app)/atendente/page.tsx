@@ -147,6 +147,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/[lang]/aten
                       followupInstruction: s.followupInstruction,
                       audioMode: s.audioMode,
                       schedule: s.schedule,
+                      learningMode: s.learningMode,
                     }}
                   />
                 ),
@@ -158,7 +159,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/[lang]/aten
                 ),
                 triggers: <Triggers triggers={triggers} answerAll={s.answerAll} aiOn={s.enabled} />,
                 lessons: (
-                  <Lessons lessons={lessons.map((l) => ({ id: l.id, kind: l.kind, question: l.question, answer: l.answer, enabled: l.enabled, source: l.source }))} />
+                  <Lessons lessons={lessons.map((l) => ({ id: l.id, kind: l.kind, question: l.question, answer: l.answer, enabled: l.enabled, source: l.source, risk: l.risk, autoActivated: l.autoActivated, reason: l.reason }))} />
                 ),
               }}
             />
