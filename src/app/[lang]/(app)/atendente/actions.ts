@@ -12,12 +12,13 @@ import { AiError, FREE_ROUTER, httpOpenRouter, isEmptyAnswer, isPrivacyBlock, li
 import { addLesson, deleteLesson, updateLesson, type Lesson } from "@/server/ai/lessons"
 import { draftKnowledge, ImportError, readInstagram, readWebsite } from "@/server/ai/import"
 import { MAX_KNOWLEDGE, type HistoryItem } from "@/server/ai/prompt"
+import { cleanWhatsappNumber, DEFAULT_WHATSAPP_BUTTON, validWhatsappNumber, whatsappLink, whatsappMessage, type ContactData } from "@/server/ai/contact-data"
 import { DEFAULT_MODEL, getAiSettings, getApiKey, saveAiSettings, saveApiKey, setAiEnabled } from "@/server/ai/settings"
 
 export type SettingsState = {
   ok?: boolean
   error?: string
-  field?: "model" | "fallbackModel" | "knowledge" | "monthlyBudgetUsd" | "maxReplies"
+  field?: "model" | "fallbackModel" | "knowledge" | "monthlyBudgetUsd" | "maxReplies" | "whatsappNumber"
 }
 
 const MODEL_RE = /^[\w.-]+\/[\w.:~-]+$/
@@ -44,6 +45,8 @@ export async function saveSettings(_prev: SettingsState, form: FormData): Promis
   if (knowledge.length > MAX_KNOWLEDGE) return { error: fmt(t.errKnowledgeLong, { n: MAX_KNOWLEDGE }), field: "knowledge" }
   if (!Number.isFinite(budget) || budget < 0 || budget > 1000) return { error: t.errBudget, field: "monthlyBudgetUsd" }
   if (!Number.isInteger(maxReplies) || maxReplies < 0 || maxReplies > 50) return { error: t.errMaxReplies, field: "maxReplies" }
+  const whatsappNumber = cleanWhatsappNumber(text(form, "whatsappNumber", 40))
+  if (whatsappNumber && !validWhatsappNumber(whatsappNumber)) return { error: t.errWhatsapp, field: "whatsappNumber" }
 
   const db = await getDb()
   await saveAiSettings(db, user.id, {
@@ -57,6 +60,10 @@ export async function saveSettings(_prev: SettingsState, form: FormData): Promis
     monthlyBudgetUsd: Math.round(budget * 100) / 100,
     maxReplies,
     privacyStrict: form.get("privacyStrict") === "on",
+    fillContacts: form.get("fillContacts") === "on",
+    whatsappNumber,
+    whatsappButton: text(form, "whatsappButton", 20),
+    whatsappMessage: text(form, "whatsappMessage", 500),
   })
   refresh()
   return { ok: true }
@@ -100,9 +107,11 @@ export async function toggleAi(enabled: boolean): Promise<ToggleResult> {
 }
 
 export type SimMessage = { direction: "in" | "out"; text: string }
+/** What the AI would save in the contact, and the WhatsApp button it would send. */
+export type SimExtras = { data?: ContactData | null; whatsapp?: { title: string; url: string; message: string } | null }
 export type SimResult =
-  | { kind: "reply"; text: string; model: string; costUsd: number }
-  | { kind: "handoff"; text: string; reason: string; costUsd: number }
+  | ({ kind: "reply"; text: string; model: string; costUsd: number } & SimExtras)
+  | ({ kind: "handoff"; text: string; reason: string; costUsd: number } & SimExtras)
   | { kind: "error"; error: string }
 
 /** One turn of the simulator: the conversation lives only in the browser. */
@@ -124,11 +133,22 @@ export async function simulate(history: SimMessage[], message: string): Promise<
     if (r.kind === "unavailable") {
       return { kind: "error", error: r.why === "no_key" ? t.simNoKey : r.why === "no_model" ? t.simNoModel : t.simBudget }
     }
+    const extras: SimExtras = { data: r.data ?? null, whatsapp: null }
+    if (r.whatsapp) {
+      const s = await getAiSettings(await getDb(), user.id)
+      const message = whatsappMessage(s.whatsappMessage, {
+        nome: r.data?.fields.nome,
+        interesse: r.data?.fields.interesse,
+        telefone: r.data?.fields.telefone,
+        resumo: r.data?.summary,
+      })
+      extras.whatsapp = { title: s.whatsappButton.trim() || DEFAULT_WHATSAPP_BUTTON, url: whatsappLink(s.whatsappNumber, message), message }
+    }
     if (r.kind === "handoff") {
       const reason = t[`reason_${r.reason}` as keyof typeof t] ?? r.reason
-      return { kind: "handoff", text: r.text, reason, costUsd: r.costUsd }
+      return { kind: "handoff", text: r.text, reason, costUsd: r.costUsd, ...extras }
     }
-    return r
+    return { kind: "reply", text: r.text, model: r.model, costUsd: r.costUsd, ...extras }
   } catch (e) {
     if (isPrivacyBlock(e)) return { kind: "error", error: t.errPrivacyBlock }
     if (isEmptyAnswer(e)) return { kind: "error", error: t.errEmptyAnswer }

@@ -1,17 +1,24 @@
+import Link from "next/link"
 import { Suspense } from "react"
-import { UsersIcon } from "lucide-react"
+import { BotIcon, MessageCircleIcon, SearchIcon, UsersIcon, XIcon } from "lucide-react"
+import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { EmptyState } from "@/components/mc/feedback"
 import { Page, PageHeader } from "@/components/mc/page-header"
 import { timeAgo } from "@/lib/format"
+import { cn } from "@/lib/utils"
 import { fmt } from "@/lib/i18n/locale"
 import type { Messages } from "@/lib/i18n"
+import { getDb } from "@/server/db"
 import { getT, pageTitle } from "@/server/i18n"
-import { listContacts } from "@/server/queries"
+import { listContactsWithData, listUserFields, listUserTags } from "@/server/contact-fields"
 import { requireUser } from "@/server/session"
+import { ContactTabs } from "./tabs"
 
 export const generateMetadata = pageTitle((t) => t.contacts.title)
+
+type Params = { q?: string; tag?: string }
 
 function windowText(last: Date | null, t: Messages["contacts"]) {
   if (!last) return { text: t.neverWrote, open: false }
@@ -19,56 +26,147 @@ function windowText(last: Date | null, t: Messages["contacts"]) {
   return left > 0 ? { text: fmt(t.windowOpen, { h: Math.floor(left) }), open: true } : { text: t.windowClosed, open: false }
 }
 
-async function List() {
+const PHONE = ["telefone", "celular", "whatsapp"]
+
+function query(p: { q?: string; tag?: string }) {
+  const s = new URLSearchParams()
+  if (p.q) s.set("q", p.q)
+  if (p.tag) s.set("tag", p.tag)
+  const str = s.toString()
+  return str ? `/contacts?${str}` : "/contacts"
+}
+
+async function List({ searchParams }: { searchParams: Promise<Params> }) {
+  const p = await searchParams
+  const q = (p.q ?? "").trim().slice(0, 60)
+  const tag = (p.tag ?? "").trim().slice(0, 40)
   const user = await requireUser()
-  const [rows, { locale, t: all }] = await Promise.all([listContacts(user.id), getT()])
+  const db = await getDb()
+  const [rows, tags, fields, { locale, t: all }] = await Promise.all([
+    listContactsWithData(db, user.id, { q, tag }),
+    listUserTags(db, user.id),
+    listUserFields(db, user.id),
+    getT(),
+  ])
   const t = all.contacts
-  if (!rows.length) {
-    return <EmptyState icon={UsersIcon} title={t.emptyTitle} description={t.emptyText} />
-  }
+  // name and phone have their own columns; interest plus up to two extra fields come after
+  const extra = fields.filter((f) => f.key !== "nome" && !PHONE.includes(f.key)).slice(0, 3)
+  const phoneKey = fields.find((f) => PHONE.includes(f.key))?.key ?? "telefone"
   return (
-    <div className="overflow-x-auto rounded-md bg-card shadow-card">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t.user}</TableHead>
-            <TableHead>{t.follows}</TableHead>
-            <TableHead>{t.tapped}</TableHead>
-            <TableHead>{t.window}</TableHead>
-            <TableHead>{t.since}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((c) => {
-            const w = windowText(c.last_inbound_at, t)
-            return (
-              <TableRow key={c.id}>
-                <TableCell className="max-w-64">
-                  <span className="block truncate font-medium">{c.username ? `@${c.username}` : `ID ${c.igsid}`}</span>
-                  <span className="text-xs text-muted-foreground">{fmt(t.onAccount, { account: c.account })}</span>
-                </TableCell>
-                <TableCell>
-                  {c.follows_business === null ? <span className="text-muted-foreground">{t.unchecked}</span> : c.follows_business ? t.yes : t.no}
-                </TableCell>
-                <TableCell>{c.opted_in ? t.yes : t.no}</TableCell>
-                <TableCell className={w.open ? "text-success" : "text-muted-foreground"}>{w.text}</TableCell>
-                <TableCell className="whitespace-nowrap text-muted-foreground">{timeAgo(c.created_at, locale)}</TableCell>
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <form action="/contacts" className="relative min-w-0 flex-1 sm:max-w-xs">
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input name="q" defaultValue={q} placeholder={t.search} aria-label={t.search} className="pl-8" />
+          {tag && <input type="hidden" name="tag" value={tag} />}
+        </form>
+        {tags.length > 0 && (
+          <nav aria-label={t.filterByTag} className="flex flex-wrap gap-1">
+            {tags.slice(0, 20).map((tg) => {
+              const active = tg.name === tag
+              return (
+                <Link
+                  key={tg.name}
+                  href={query({ q, tag: active ? undefined : tg.name })}
+                  aria-current={active ? "true" : undefined}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs hover:bg-muted",
+                    active && "border-primary bg-primary text-primary-foreground hover:bg-primary-hover",
+                  )}
+                >
+                  {tg.name} <span className={active ? "" : "text-muted-foreground"}>{tg.contacts}</span>
+                  {active && <XIcon className="size-3" aria-hidden />}
+                </Link>
+              )
+            })}
+          </nav>
+        )}
+      </div>
+      {!rows.length ? (
+        q || tag ? (
+          <EmptyState icon={SearchIcon} title={t.noResults} description={t.noResultsText} />
+        ) : (
+          <EmptyState icon={UsersIcon} title={t.emptyTitle} description={t.emptyText} />
+        )
+      ) : (
+        <div className="overflow-x-auto rounded-md bg-card shadow-card">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t.user}</TableHead>
+                <TableHead>{t.phone}</TableHead>
+                {extra.map((f) => (
+                  <TableHead key={f.key}>{f.label}</TableHead>
+                ))}
+                <TableHead>{t.tagsTitle}</TableHead>
+                <TableHead>{t.window}</TableHead>
+                <TableHead>{t.since}</TableHead>
               </TableRow>
-            )
-          })}
-        </TableBody>
-      </Table>
-    </div>
+            </TableHeader>
+            <TableBody>
+              {rows.map((c) => {
+                const w = windowText(c.last_inbound_at, t)
+                const name = c.fields.nome || c.name
+                return (
+                  <TableRow key={c.id}>
+                    <TableCell className="max-w-64">
+                      <Link href={`/inbox?c=${c.id}`} className="block truncate font-medium hover:underline">
+                        {name || (c.username ? `@${c.username}` : `ID ${c.igsid}`)}
+                      </Link>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {name && c.username ? `@${c.username} · ` : ""}
+                        {fmt(t.onAccount, { account: c.account })}
+                      </span>
+                      {c.ai_summary && (
+                        <span className="mt-0.5 flex items-start gap-1 text-xs whitespace-normal text-muted-foreground" title={t.summary}>
+                          <BotIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
+                          <span className="line-clamp-2">{c.ai_summary}</span>
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {c.fields[phoneKey] ?? <span className="text-muted-foreground">·</span>}
+                      {c.whatsapp_sent_at && (
+                        <span className="flex items-center gap-1 text-xs text-success" title={t.whatsappSentShort}>
+                          <MessageCircleIcon className="size-3" aria-hidden /> {t.whatsappSentShort}
+                        </span>
+                      )}
+                    </TableCell>
+                    {extra.map((f) => (
+                      <TableCell key={f.key} className="max-w-48">
+                        <span className="line-clamp-2 whitespace-normal">{c.fields[f.key] ?? <span className="text-muted-foreground">·</span>}</span>
+                      </TableCell>
+                    ))}
+                    <TableCell className="max-w-56">
+                      <span className="flex flex-wrap gap-1">
+                        {c.tags.map((tg) => (
+                          <Link key={tg} href={query({ q, tag: tg })} className="rounded-full bg-muted px-2 py-0.5 text-xs hover:bg-accent">
+                            {tg}
+                          </Link>
+                        ))}
+                      </span>
+                    </TableCell>
+                    <TableCell className={w.open ? "text-success" : "text-muted-foreground"}>{w.text}</TableCell>
+                    <TableCell className="whitespace-nowrap text-muted-foreground">{timeAgo(c.created_at, locale)}</TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </>
   )
 }
 
-export default async function ContactsPage() {
+export default async function ContactsPage({ searchParams }: PageProps<"/[lang]/contacts">) {
   const { t } = await getT()
   return (
     <Page>
       <PageHeader title={t.contacts.title} description={t.contacts.description} />
+      <ContactTabs current="/contacts" />
       <Suspense fallback={<Skeleton className="h-64 bg-muted" />}>
-        <List />
+        <List searchParams={searchParams as Promise<Params>} />
       </Suspense>
     </Page>
   )

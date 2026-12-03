@@ -3,14 +3,18 @@
 
 import type { Db } from "../db"
 import type { AiClient } from "./openrouter"
-import { buildMessages, type HistoryItem } from "./prompt"
+import { buildMessages, type HistoryItem, type PromptConfig } from "./prompt"
 import { detectHandoff, parseModelAnswer, type HandoffReason } from "./rules"
 import { listLessons, MAX_LESSONS_IN_PROMPT } from "./lessons"
+import { extractData, extractWhatsapp, validWhatsappNumber, type ContactData } from "./contact-data"
 import { DEFAULT_HANDOFF_MESSAGE, getApiKey, getAiSettings, monthSpend, recordUsage, type AiSettings } from "./settings"
 
+/** What comes with an answer: the data the AI found and whether to send the WhatsApp button. */
+type Extras = { data?: ContactData | null; whatsapp?: boolean }
+
 export type TurnResult =
-  | { kind: "reply"; text: string; model: string; costUsd: number }
-  | { kind: "handoff"; reason: HandoffReason; text: string; model?: string; costUsd: number }
+  | ({ kind: "reply"; text: string; model: string; costUsd: number } & Extras)
+  | ({ kind: "handoff"; reason: HandoffReason; text: string; model?: string; costUsd: number } & Extras)
   /** The AI cannot run: no key, no model or the monthly limit was reached. Nothing is sent. */
   | { kind: "unavailable"; why: "no_key" | "no_model" | "budget" }
 
@@ -30,12 +34,19 @@ export async function runTurn(
     text: string
     /** For the simulator: settings not saved yet. */
     override?: Partial<AiSettings>
+    /** What is already known about the contact (real DMs). */
+    contact?: PromptConfig["contact"]
   },
 ): Promise<TurnResult> {
   const s = { ...(await getAiSettings(deps.db, opts.userId)), ...opts.override }
+  const hasWhatsapp = validWhatsappNumber(s.whatsappNumber)
 
   const rule = detectHandoff(opts.text)
-  if (rule) return { kind: "handoff", reason: rule, text: handoffText(s), costUsd: 0 }
+  // asked for a person or urgent: the WhatsApp button goes with the notice, when there is one
+  if (rule) {
+    const whatsapp = hasWhatsapp && (rule === "asked_human" || rule === "urgent")
+    return { kind: "handoff", reason: rule, text: handoffText(s), costUsd: 0, ...(whatsapp ? { whatsapp } : {}) }
+  }
 
   // too many AI answers in a row without the patient getting what they need
   const streak = trailingAiReplies(opts.history)
@@ -52,7 +63,7 @@ export async function runTurn(
   const res = await deps.ai.chat({
     apiKey,
     models: [s.model, s.fallbackModel].filter((m) => m.trim()),
-    messages: buildMessages({ ...s, lessons }, opts.history, opts.text),
+    messages: buildMessages({ ...s, lessons, whatsapp: hasWhatsapp, contact: opts.contact }, opts.history, opts.text),
     privacy: s.privacyStrict,
   })
   await recordUsage(deps.db, {
@@ -64,9 +75,13 @@ export async function runTurn(
     completionTokens: res.completionTokens,
     costUsd: res.costUsd,
   })
-  const parsed = parseModelAnswer(res.text)
-  if (parsed.handoff) return { kind: "handoff", reason: "unknown", text: parsed.text || handoffText(s), model: res.model, costUsd: res.costUsd }
-  return { kind: "reply", text: parsed.text, model: res.model, costUsd: res.costUsd }
+  const { text: withoutData, data } = extractData(res.text)
+  const wa = extractWhatsapp(withoutData)
+  const parsed = parseModelAnswer(wa.text)
+  const extras: Extras = { data: s.fillContacts ? data : null, whatsapp: hasWhatsapp && wa.whatsapp }
+  if (parsed.handoff) return { kind: "handoff", reason: "unknown", text: parsed.text || handoffText(s), model: res.model, costUsd: res.costUsd, ...extras }
+  if (!parsed.text && !extras.whatsapp) return { kind: "handoff", reason: "unknown", text: handoffText(s), model: res.model, costUsd: res.costUsd, ...extras }
+  return { kind: "reply", text: parsed.text, model: res.model, costUsd: res.costUsd, ...extras }
 }
 
 /** AI answers since a person last wrote in the conversation (or since it started). */
