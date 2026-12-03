@@ -3,6 +3,7 @@
 
 import type { ChatMessage } from "./openrouter"
 import { HANDOFF_MARKER } from "./rules"
+import { DATA_MARKER, DEFAULT_FIELDS, WHATSAPP_MARKER, type FieldDef } from "./contact-data"
 
 export type PromptConfig = {
   assistantName: string
@@ -11,6 +12,36 @@ export type PromptConfig = {
   tone: string
   /** What the team taught: rules to follow and approved answers. */
   lessons?: { kind: "example" | "rule"; question: string; answer: string }[]
+  /** Ask the model for the hidden data line (fields, tags, summary). */
+  fillContacts?: boolean
+  /** The clinic has a WhatsApp: the model may send the button. */
+  whatsapp?: boolean
+  /** What is already known about this contact, and the tags in use. */
+  contact?: {
+    fields: (FieldDef & { value: string | null })[]
+    tags: string[]
+    accountTags: string[]
+  }
+}
+
+function dataBlock(c: PromptConfig): string[] {
+  if (!c.fillContacts) return []
+  const fields = c.contact?.fields.length ? c.contact.fields : DEFAULT_FIELDS.map((f) => ({ ...f, value: null }))
+  const known = fields.filter((f) => f.value).map((f) => `${f.key}: ${f.value}`)
+  const example = JSON.stringify({ campos: { nome: "Maria", interesse: "curso de toxina botulínica" }, etiquetas: ["aluna toxina"], resumo: "Quero saber as datas da próxima turma de toxina." })
+  return [
+    "",
+    "FICHA DO CONTATO (a pessoa não vê esta parte)",
+    `No fim de TODA resposta, numa linha separada, escreva ${DATA_MARKER} seguido de um JSON com o que a pessoa disse até agora nesta conversa. Exemplo:`,
+    `${DATA_MARKER} ${example}`,
+    `- "campos": use só estas chaves: ${fields.map((f) => `${f.key} (${f.label})`).join(", ")}. Coloque só o que a pessoa escreveu; nunca invente nem deduza. Sem informação, deixe de fora.`,
+    `- "etiquetas": 1 ou 2 etiquetas curtas, em minúsculas, que digam quem é a pessoa e o que ela quer: "aluna <curso>" para quem quer fazer um curso, "paciente <procedimento>" para quem quer um tratamento (ex.: "aluna toxina", "paciente lábios"). Use uma etiqueta que já existe quando servir.`,
+    `- "resumo": uma frase, na primeira pessoa, como se fosse a pessoa falando com a secretária, com o que ela quer (ex.: "Quero agendar avaliação de lentes para sábado de manhã."). Vazio se ainda não dá para saber.`,
+    ...(c.contact?.accountTags.length ? [`Etiquetas que já existem: ${c.contact.accountTags.slice(0, 60).join(", ")}`] : []),
+    ...(known.length ? [`Já sabemos: ${known.join("; ")}`] : []),
+    ...(c.contact?.tags.length ? [`Etiquetas deste contato: ${c.contact.tags.join(", ")}`] : []),
+    "Não repita os dados da ficha na resposta para a pessoa.",
+  ]
 }
 
 /** Max characters of lessons sent to the model. */
@@ -55,7 +86,9 @@ export function systemPrompt(c: PromptConfig): string {
     "1. Use somente as informações da BASE DE CONHECIMENTO e das respostas aprovadas pela equipe, abaixo. Nunca invente preços, horários, endereços, nomes, procedimentos, prazos ou disponibilidade.",
     `2. Se a resposta não estiver na base, ou se a pessoa precisar de algo que só a equipe resolve (confirmar ou remarcar horário, avaliar um caso, orçamento personalizado, pagamento), comece a resposta com ${HANDOFF_MARKER} e escreva uma frase curta avisando que vai chamar alguém da equipe.`,
     "3. Não dê diagnóstico nem orientação de saúde além do que está na base. Em caso de dor, sangramento, inchaço ou urgência, use " + HANDOFF_MARKER + ".",
-    `4. Para agendar: pergunte o nome, o procedimento de interesse e o melhor dia e horário. Com essas informações, use ${HANDOFF_MARKER} para a equipe confirmar.`,
+    c.whatsapp
+      ? `4. Quando a pessoa quiser agendar, se matricular, garantir vaga, pagar ou falar com a equipe: se ainda não souber, pergunte o nome e o curso ou procedimento de interesse (uma pergunta por vez). Quando souber o interesse, escreva uma frase curta convidando a continuar pelo WhatsApp da clínica e termine com ${WHATSAPP_MARKER}. O sistema manda um botão que abre o WhatsApp com uma mensagem pronta. Não escreva número nem link.`
+      : `4. Para agendar: pergunte o nome, o procedimento de interesse e o melhor dia e horário. Com essas informações, use ${HANDOFF_MARKER} para a equipe confirmar.`,
     "5. Escreva como numa conversa de direct: no máximo 3 frases curtas, sem markdown, sem listas longas, no máximo 1 emoji.",
     "6. Responda no idioma da pessoa.",
     "7. Se perguntarem, diga que é uma assistente virtual. Nunca finja ser uma pessoa.",
@@ -67,6 +100,7 @@ export function systemPrompt(c: PromptConfig): string {
     '"""',
     c.knowledge.trim().slice(0, MAX_KNOWLEDGE) || "(vazia: chame a equipe para qualquer pergunta)",
     '"""',
+    ...dataBlock(c),
   ].join("\n")
 }
 

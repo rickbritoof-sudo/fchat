@@ -103,6 +103,10 @@ async function Content() {
             monthlyBudgetUsd: s.monthlyBudgetUsd,
             maxReplies: s.maxReplies,
             privacyStrict: s.privacyStrict,
+            fillContacts: s.fillContacts,
+            whatsappNumber: s.whatsappNumber,
+            whatsappButton: s.whatsappButton,
+            whatsappMessage: s.whatsappMessage,
           }}
           freeModels={freeModels}
           hasInstagram={ig.length > 0}
@@ -117,7 +121,7 @@ async function Content() {
         <div className="grid gap-3 rounded-md bg-card p-4 shadow-card sm:p-5">
           <p className="text-sm text-muted-foreground">{a.rulesText}</p>
           <ul className="grid gap-2 text-sm">
-            {[a.ruleAsked, a.ruleUrgent, a.ruleComplaint, a.ruleDiscount, a.ruleUnknown, a.ruleTooMany, a.ruleHuman].map((r) => (
+            {[a.ruleAsked, a.ruleUrgent, a.ruleComplaint, a.ruleDiscount, a.ruleUnknown, a.ruleTooMany, a.ruleHuman, ...(s.whatsappNumber ? [a.ruleWhatsapp] : [])].map((r) => (
               <li key={r} className="flex items-start gap-2">
                 <UserRoundIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
                 {r}

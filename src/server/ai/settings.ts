@@ -19,6 +19,14 @@ export type AiSettings = {
   maxReplies: number
   /** Only providers that do not store the conversations. */
   privacyStrict: boolean
+  /** After each answer, save the name, phone, interest and tags found in the conversation. */
+  fillContacts: boolean
+  /** Clinic's WhatsApp, digits with country code. Empty = no WhatsApp button. */
+  whatsappNumber: string
+  /** Text of the button. Empty = default. */
+  whatsappButton: string
+  /** What the person sends to the clinic. {nome} {interesse} {resumo} {telefone}. Empty = default. */
+  whatsappMessage: string
 }
 
 export const DEFAULT_MODEL = "openrouter/free"
@@ -40,6 +48,10 @@ type Row = {
   monthly_budget_usd: string | number
   max_replies: number
   privacy_strict: boolean
+  fill_contacts: boolean
+  whatsapp_number: string
+  whatsapp_button: string
+  whatsapp_message: string
 }
 
 export async function getAiSettings(db: Db, userId: string): Promise<AiSettings> {
@@ -58,23 +70,35 @@ export async function getAiSettings(db: Db, userId: string): Promise<AiSettings>
     monthlyBudgetUsd: Number(r?.monthly_budget_usd ?? 10),
     maxReplies: r?.max_replies ?? 10,
     privacyStrict: r?.privacy_strict ?? true,
+    fillContacts: r?.fill_contacts ?? true,
+    whatsappNumber: r?.whatsapp_number ?? "",
+    whatsappButton: r?.whatsapp_button ?? "",
+    whatsappMessage: r?.whatsapp_message ?? "",
   }
 }
 
-export type AiSettingsInput = Omit<AiSettings, "hasKey" | "keyFromEnv" | "enabled">
+export type AiSettingsInput = Omit<AiSettings, "hasKey" | "keyFromEnv" | "enabled" | "fillContacts" | "whatsappNumber" | "whatsappButton" | "whatsappMessage"> &
+  Partial<Pick<AiSettings, "fillContacts" | "whatsappNumber" | "whatsappButton" | "whatsappMessage">>
 
 export async function saveAiSettings(db: Db, userId: string, s: AiSettingsInput) {
   await db.query(
     `insert into ai_settings (user_id, model, fallback_model, assistant_name, business_name, knowledge, tone,
-                              handoff_message, monthly_budget_usd, max_replies, privacy_strict)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                              handoff_message, monthly_budget_usd, max_replies, privacy_strict,
+                              fill_contacts, whatsapp_number, whatsapp_button, whatsapp_message)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
      on conflict (user_id) do update set
        model = excluded.model, fallback_model = excluded.fallback_model,
        assistant_name = excluded.assistant_name, business_name = excluded.business_name,
        knowledge = excluded.knowledge, tone = excluded.tone, handoff_message = excluded.handoff_message,
        monthly_budget_usd = excluded.monthly_budget_usd, max_replies = excluded.max_replies,
-       privacy_strict = excluded.privacy_strict`,
-    [userId, s.model, s.fallbackModel, s.assistantName, s.businessName, s.knowledge, s.tone, s.handoffMessage, s.monthlyBudgetUsd, s.maxReplies, s.privacyStrict],
+       privacy_strict = excluded.privacy_strict, fill_contacts = excluded.fill_contacts,
+       whatsapp_number = excluded.whatsapp_number, whatsapp_button = excluded.whatsapp_button,
+       whatsapp_message = excluded.whatsapp_message`,
+    [
+      userId, s.model, s.fallbackModel, s.assistantName, s.businessName, s.knowledge, s.tone, s.handoffMessage,
+      s.monthlyBudgetUsd, s.maxReplies, s.privacyStrict,
+      s.fillContacts ?? true, (s.whatsappNumber ?? "").replace(/\D/g, ""), s.whatsappButton ?? "", s.whatsappMessage ?? "",
+    ],
   )
 }
 

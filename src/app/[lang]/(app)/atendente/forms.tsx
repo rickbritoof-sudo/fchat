@@ -107,6 +107,10 @@ export type SettingsValues = {
   monthlyBudgetUsd: number
   maxReplies: number
   privacyStrict: boolean
+  fillContacts: boolean
+  whatsappNumber: string
+  whatsappButton: string
+  whatsappMessage: string
 }
 
 export function SettingsForm({
@@ -275,6 +279,42 @@ export function SettingsForm({
           {hint("maxReplies", a.maxRepliesHint)}
         </label>
       </div>
+      <fieldset className="grid gap-4 rounded-md border p-3 sm:p-4">
+        <legend className="px-1 text-sm font-medium">{a.leadsTitle}</legend>
+        <label className="flex items-start gap-2 text-sm font-medium">
+          <Checkbox name="fillContacts" defaultChecked={values.fillContacts} className="mt-0.5" />
+          <span className="grid gap-0.5">
+            {a.fillContactsLabel}
+            <span className="text-xs font-normal text-muted-foreground">{a.fillContactsHint}</span>
+          </span>
+        </label>
+        <p className="text-xs text-muted-foreground">{a.whatsappText}</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className={cls}>
+            {a.whatsappNumber}
+            <Input
+              name="whatsappNumber"
+              defaultValue={values.whatsappNumber}
+              inputMode="tel"
+              autoComplete="off"
+              placeholder="5511999999999"
+              maxLength={40}
+              aria-invalid={!!err("whatsappNumber") || undefined}
+            />
+            {hint("whatsappNumber", a.whatsappNumberHint)}
+          </label>
+          <label className={cls}>
+            {a.whatsappButton}
+            <Input name="whatsappButton" defaultValue={values.whatsappButton} placeholder={a.whatsappButtonPlaceholder} maxLength={20} />
+            {hint(undefined, a.whatsappButtonHint)}
+          </label>
+        </div>
+        <label className={cls}>
+          {a.whatsappMessage}
+          <Textarea name="whatsappMessage" defaultValue={values.whatsappMessage} placeholder={a.whatsappMessagePlaceholder} maxLength={500} className="font-normal" />
+          {hint(undefined, a.whatsappMessageHint)}
+        </label>
+      </fieldset>
       {state.error && !state.field && (
         <p role="alert" className="text-sm text-destructive">
           {state.error}

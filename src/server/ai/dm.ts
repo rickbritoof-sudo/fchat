@@ -14,7 +14,18 @@ import type { IgRecipient, InstagramClient } from "../instagram"
 import type { AiClient } from "./openrouter"
 import { runTurn } from "./assistant"
 import { bodyText, HISTORY_LIMIT, type HistoryItem } from "./prompt"
-import { getAiSettings } from "./settings"
+import { getAiSettings, type AiSettings } from "./settings"
+import {
+  applyContactData,
+  contactState,
+  DEFAULT_WHATSAPP_BUTTON,
+  validWhatsappNumber,
+  whatsappLink,
+  whatsappMessage,
+  type ContactData,
+  type ContactState,
+} from "./contact-data"
+import type { IgMessage } from "../instagram"
 
 export const HUMAN_PAUSE_MS = 24 * 3600_000
 
@@ -53,15 +64,37 @@ export async function answerDm(deps: DmDeps, account: Account, token: string, co
     // the message that just arrived is already stored: it goes as the question, not as history
     if (history.at(-1)?.direction === "in" && history.at(-1)?.text === text) history.pop()
 
+    const state = settings.fillContacts || validWhatsappNumber(settings.whatsappNumber) ? await contactState(db, c.id, account.id) : null
     const r = await runTurn(
       { db, ai: deps.ai, encKey: deps.encKey, now: deps.now },
-      { userId: account.user_id, contactId: c.id, source: "dm", history, text },
+      {
+        userId: account.user_id,
+        contactId: c.id,
+        source: "dm",
+        history,
+        text,
+        contact: state
+          ? { fields: state.fields, tags: state.tags.map((t) => t.name), accountTags: state.accountTags }
+          : undefined,
+      },
     )
     if (r.kind === "unavailable") {
       deps.log?.("ai unavailable", { why: r.why })
       return
     }
-    await sendAi(deps, account, token, c, r.text)
+    if (r.data) {
+      const inbound = [...history.filter((h) => h.direction === "in").map((h) => h.text), text].join("\n")
+      const written = await applyContactData(db, { id: c.id, accountId: account.id }, r.data, inbound).catch((e) => {
+        deps.log?.("ai contact data failed", { contact: c.id, error: String(e) })
+        return null
+      })
+      if (written && (written.fields.length || written.tags.length)) deps.log?.("ai filled contact", { contact: c.id, ...written })
+    }
+    const button =
+      r.whatsapp && validWhatsappNumber(settings.whatsappNumber)
+        ? await whatsappButton(db, settings, c.id, account, r.data ?? null, state)
+        : null
+    await sendAi(deps, account, token, c, r.text, button)
     if (r.kind === "handoff") {
       await db.query(`update contacts set ai_mode = 'human', ai_handoff_reason = $2, ai_handoff_at = now() where id = $1`, [c.id, r.reason])
       deps.log?.("ai handoff", { contact: c.id, reason: r.reason })
@@ -75,16 +108,49 @@ export async function answerDm(deps: DmDeps, account: Account, token: string, co
   }
 }
 
-async function sendAi(deps: DmDeps, account: Account, token: string, c: ContactRow, text: string) {
-  const message = { text: text.slice(0, 1000) }
+/** Default text over the button when the model wrote nothing. */
+export const WHATSAPP_INVITE = "Para continuar, é só tocar no botão abaixo e falar com a nossa equipe pelo WhatsApp 😊"
+
+async function sendAi(deps: DmDeps, account: Account, token: string, c: ContactRow, text: string, button: { title: string; url: string } | null) {
+  const message: IgMessage = button
+    ? {
+        attachment: {
+          type: "template",
+          payload: { template_type: "button", text: (text.trim() || WHATSAPP_INVITE).slice(0, 640), buttons: [{ type: "web_url", ...button }] },
+        },
+      }
+    : { text: text.slice(0, 1000) }
   const recipient: IgRecipient = { id: c.igsid }
   const res = await deps.ig.sendMessage(token, account.ig_user_id, recipient, message)
   await deps.db.query(
-    `insert into messages (contact_id, direction, mid, kind, body, sent_by, ai) values ($1, 'out', $2, 'text', $3, 'bot', true)
+    `insert into messages (contact_id, direction, mid, kind, body, sent_by, ai) values ($1, 'out', $2, $3, $4, 'bot', true)
      on conflict do nothing`,
-    [c.id, res.message_id ?? null, JSON.stringify(message)],
+    [c.id, res.message_id ?? null, button ? "template" : "text", JSON.stringify(message)],
   )
-  await deps.db.query(`update contacts set last_message_at = now() where id = $1`, [c.id])
+  await deps.db.query(`update contacts set last_message_at = now()${button ? ", whatsapp_sent_at = now()" : ""} where id = $1`, [c.id])
+}
+
+/** The button that opens the clinic's WhatsApp with a message carrying what the person wants. */
+async function whatsappButton(
+  db: Db,
+  s: AiSettings,
+  contactId: string,
+  account: Account,
+  data: ContactData | null,
+  before: ContactState | null,
+): Promise<{ title: string; url: string }> {
+  // what is saved now (after this answer's data) wins over the model's raw guess
+  const after = await contactState(db, contactId, account.id).catch(() => before)
+  const value = (key: string) => after?.fields.find((f) => f.key === key)?.value ?? null
+  const [acc] = await db.query<{ platform: string | null }>(`select platform from ig_accounts where id = $1`, [account.id]).catch(() => [])
+  const message = whatsappMessage(s.whatsappMessage, {
+    nome: value("nome"),
+    interesse: value("interesse") ?? data?.fields.interesse ?? null,
+    telefone: value("telefone"),
+    resumo: data?.summary || after?.summary || null,
+    canal: acc?.platform === "facebook" ? "Facebook" : "Instagram",
+  })
+  return { title: (s.whatsappButton.trim() || DEFAULT_WHATSAPP_BUTTON).slice(0, 20), url: whatsappLink(s.whatsappNumber, message) }
 }
 
 /** The last messages of the conversation, oldest first. */

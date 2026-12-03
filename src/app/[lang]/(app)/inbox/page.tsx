@@ -40,6 +40,8 @@ import { requireUser } from "@/server/session"
 import { AiStrip, AutoRefresh, TeachAiMessage, ConversationActions, FilterMenu, InboxComposer, MarkRead, ScrollToEnd } from "./inbox-client"
 import { getDb } from "@/server/db"
 import { getAiSettings } from "@/server/ai/settings"
+import { contactState } from "@/server/ai/contact-data"
+import { ContactCard } from "../contacts/contact-client"
 
 export const generateMetadata = pageTitle((t) => t.inbox.title)
 
@@ -567,7 +569,7 @@ function SystemLine({ icon: Icon, children }: { icon: React.ComponentType<{ clas
   )
 }
 
-function ContactPanel({
+async function ContactPanel({
   contact,
   name,
   c,
@@ -577,6 +579,7 @@ function ContactPanel({
   c: Ctx
 }) {
   const { t } = c
+  const state = await contactState(await getDb(), contact.id, contact.account_id)
   const rows = [
     { label: t.channel, value: tf(t.channelValue, { account: contact.account }) },
     { label: t.follows, value: contact.follows_business === null ? t.notChecked : contact.follows_business ? t.yes : t.no },
@@ -610,9 +613,15 @@ function ContactPanel({
           </div>
         ))}
       </dl>
-      <div className="mt-6 grid gap-1 rounded-md bg-subtle p-3 text-xs text-muted-foreground">
-        <p className="font-semibold text-foreground">{t.tagsTitle}</p>
-        <p>{t.tagsText}</p>
+      <div className="mt-6 border-t border-border pt-4">
+        <ContactCard
+          key={contact.id}
+          contactId={contact.id}
+          fields={state.fields.map((f) => ({ key: f.key, label: f.label, value: f.value, byAi: f.byAi }))}
+          tags={state.tags}
+          summary={state.summary}
+          whatsappSent={contact.whatsapp_sent_at ? fmt(c, contact.whatsapp_sent_at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null}
+        />
       </div>
     </aside>
   )

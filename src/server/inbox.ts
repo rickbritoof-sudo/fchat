@@ -101,6 +101,7 @@ export type ConversationContact = {
   ai_mode: "auto" | "human"
   ai_handoff_reason: string | null
   ai_handoff_at: Date | null
+  whatsapp_sent_at: Date | null
 }
 
 export async function getConversationContact(userId: string, contactId: string) {
@@ -108,7 +109,7 @@ export async function getConversationContact(userId: string, contactId: string) 
   const [c] = await db.query<ConversationContact>(
     `select c.id, c.igsid, c.username, c.name, c.profile_pic_url, c.follows_business, c.opted_in, c.last_inbound_at,
        c.unread_count, c.starred, c.remind_at, c.inbox_status, c.created_at, acc.username account, acc.id account_id,
-       c.ai_mode, c.ai_handoff_reason, c.ai_handoff_at
+       c.ai_mode, c.ai_handoff_reason, c.ai_handoff_at, c.whatsapp_sent_at
      from contacts c join ig_accounts acc on acc.id = c.ig_account_id
      where acc.user_id = $1 and c.id = $2`,
     [userId, contactId],
