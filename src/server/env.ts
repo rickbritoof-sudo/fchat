@@ -17,6 +17,8 @@ export const env = {
   ownerPassword: () => process.env.OWNER_PASSWORD,
   /** Secret for /api/cron. Vercel sends it automatically if the variable is named CRON_SECRET. */
   cronSecret: () => process.env.CRON_SECRET,
+  /** Secret for /api/coordinator/v1. Without it that API answers 503 and stays closed. */
+  coordinatorSecret: () => process.env.PLUGCHAT_COORDINATOR_SECRET?.trim() || undefined,
   /** Instagram token pasted by hand, without OAuth. */
   igAccessToken: () => process.env.IG_ACCESS_TOKEN?.trim() || undefined,
 }
