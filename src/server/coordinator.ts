@@ -7,7 +7,7 @@ import { safeEqual } from "./crypto"
 import type { Db } from "./db"
 import { conversationTimeline, getConversationContact, inboxCounts, listConversations, messageText, type InboxFilters } from "./inbox"
 import { listAgents, ownAgent } from "./ai/agents"
-import { listLessons, MAX_LESSONS_IN_PROMPT } from "./ai/lessons"
+import { addLesson, deleteLesson, listLessons, MAX_LESSON_TEXT, MAX_LESSONS_IN_PROMPT, updateLesson } from "./ai/lessons"
 import { runTurn } from "./ai/assistant"
 import type { AiClient } from "./ai/openrouter"
 import type { HistoryItem } from "./ai/prompt"
@@ -123,8 +123,13 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (get && a === "inbox" && b && !c) return contactDetail(db, userId, b)
   if (get && a === "report" && b === "daily" && !c) return dailyReport(db, userId, req.query)
   if (post && a === "simulate" && !b) return simulate(deps, userId, req.body)
+  if (post && a === "lessons" && !b) return proposeLesson(db, userId, req.body)
+  if (post && a === "lessons" && b && (c === "approve" || c === "reject") && req.path.length === 3) {
+    return c === "approve" ? approveLesson(db, userId, b, req.body) : rejectLesson(db, userId, b)
+  }
+  if (post && a === "inbox" && b && c === "note" && req.path.length === 3) return addNote(db, userId, b, req.body)
 
-  const known = ["health", "agents", "inbox", "report", "simulate"]
+  const known = ["health", "agents", "inbox", "report", "simulate", "lessons"]
   if (known.includes(a ?? "") && !get && !post) return fail(405, "method_not_allowed", "method not allowed")
   return fail(404, "not_found", "no such endpoint")
 }
@@ -302,4 +307,83 @@ async function simulate(deps: CoordinatorDeps, userId: string, raw: unknown): Pr
     ...(r.data ? { data: r.data } : {}),
     ...(r.whatsapp ? { whatsapp: true } : {}),
   })
+}
+
+/** Drafts waiting for the owner: more than this and the coordinator must wait for an answer. */
+export const MAX_PENDING_DRAFTS = 50
+export const MAX_NOTE_TEXT = 2000
+
+const object = (raw: unknown) => (raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null)
+
+/** A lesson proposed by the coordinator: always a draft, it only reaches the prompt after approval. */
+async function proposeLesson(db: Db, userId: string, raw: unknown): Promise<CoordinatorResponse> {
+  const b = object(raw)
+  if (!b) return fail(422, "validation", "body must be a JSON object")
+  if (b.kind !== "example" && b.kind !== "rule") return fail(422, "validation", "kind must be example or rule")
+  const answer = typeof b.answer === "string" ? b.answer.trim() : ""
+  const question = typeof b.question === "string" ? b.question.trim() : ""
+  if (!answer) return fail(422, "validation", "answer is required")
+  if (b.question !== undefined && typeof b.question !== "string") return fail(422, "validation", "question must be text")
+  if (answer.length > MAX_LESSON_TEXT || question.length > MAX_LESSON_TEXT) return fail(422, "validation", `texts are limited to ${MAX_LESSON_TEXT} characters`)
+  if (b.kind === "example" && !question) return fail(422, "validation", "an example needs the question it answers")
+  if (b.agentId !== undefined && typeof b.agentId !== "string") return fail(422, "validation", "agentId must be a string")
+  const ag = await agentOr(db, userId, b.agentId as string | undefined)
+  if (isFail(ag)) return ag
+  const [pending] = await db.query<{ n: number }>(
+    `select count(*)::int n from ai_lessons where user_id = $1 and source = 'coordinator' and not enabled`,
+    [userId],
+  )
+  if ((pending?.n ?? 0) >= MAX_PENDING_DRAFTS) return fail(422, "validation", "too many drafts waiting for the owner: approve or reject some first")
+  // the source is always "coordinator" and enabled is always false, whatever the body says
+  const l = await addLesson(db, userId, { kind: b.kind, question, answer, source: "coordinator", enabled: false }, ag.id)
+  return { status: 201, body: { ok: true, ...l } }
+}
+
+type LessonOwner = { user_id: string; enabled: boolean }
+
+async function lessonOr(db: Db, userId: string, id: string): Promise<LessonOwner | CoordinatorResponse> {
+  if (!UUID.test(id)) return fail(404, "not_found", "lesson not found")
+  const [l] = await db.query<LessonOwner>(`select user_id, enabled from ai_lessons where id = $1`, [id])
+  if (!l) return fail(404, "not_found", "lesson not found")
+  if (l.user_id !== userId) return fail(403, "forbidden", "that lesson does not belong to this installation's owner")
+  return l
+}
+
+/** The owner said yes (the coordinator relays it): the lesson starts reaching the prompt. */
+async function approveLesson(db: Db, userId: string, id: string, raw: unknown): Promise<CoordinatorResponse> {
+  const l = await lessonOr(db, userId, id)
+  if (isFail(l)) return l
+  if (object(raw)?.confirmedByOwner !== true) {
+    return fail(422, "validation", "send { confirmedByOwner: true } only after the owner said yes")
+  }
+  await updateLesson(db, userId, id, { enabled: true })
+  return ok({ id, enabled: true })
+}
+
+/** The owner said no: the draft is deleted. An active lesson is not deleted here (the dashboard does that). */
+async function rejectLesson(db: Db, userId: string, id: string): Promise<CoordinatorResponse> {
+  const l = await lessonOr(db, userId, id)
+  if (isFail(l)) return l
+  if (l.enabled) return fail(422, "validation", "the lesson is active; turn it off in the dashboard")
+  await deleteLesson(db, userId, id)
+  return ok({ id, deleted: true })
+}
+
+/** Internal note on a conversation: only the team sees it, it is never sent to the person. */
+async function addNote(db: Db, userId: string, contactId: string, raw: unknown): Promise<CoordinatorResponse> {
+  const b = object(raw)
+  const text = typeof b?.text === "string" ? b.text.trim() : ""
+  if (!text) return fail(422, "validation", "text is required")
+  if (text.length > MAX_NOTE_TEXT) return fail(422, "validation", `the note is limited to ${MAX_NOTE_TEXT} characters`)
+  if (!UUID.test(contactId)) return fail(404, "not_found", "contact not found")
+  const contact = await getConversationContact(userId, contactId, db)
+  if (!contact) {
+    const [other] = await db.query(`select 1 from contacts where id = $1`, [contactId])
+    return other ? fail(403, "forbidden", "that contact does not belong to this installation's owner") : fail(404, "not_found", "contact not found")
+  }
+  const [m] = await db.query<{ id: string }>(
+    `insert into messages (contact_id, direction, kind, body, sent_by) values ($1, 'out', 'note', $2, 'bot') returning id`,
+    [contactId, JSON.stringify({ text, by: "coordinator" })],
+  )
+  return { status: 201, body: { ok: true, id: m.id } }
 }
