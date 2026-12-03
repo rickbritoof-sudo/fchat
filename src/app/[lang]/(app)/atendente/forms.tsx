@@ -1,16 +1,17 @@
 "use client"
 
-import { useActionState, useEffect, useOptimistic, useRef, useTransition } from "react"
-import { CheckIcon } from "lucide-react"
+import { useActionState, useEffect, useOptimistic, useRef, useState, useTransition } from "react"
+import { CheckIcon, SparklesIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { useT } from "@/components/i18n"
 import { keepValues } from "@/lib/keep-values"
 import { fmt } from "@/lib/i18n/locale"
-import { removeKey, saveKey, saveSettings, toggleAi, type KeyState, type SettingsState } from "./actions"
+import { importKnowledge, removeKey, saveKey, saveSettings, toggleAi, type KeyState, type SettingsState } from "./actions"
 
 export function AiToggle({ enabled, canEnable }: { enabled: boolean; canEnable: boolean }) {
   const { t } = useT()
@@ -101,11 +102,24 @@ export type SettingsValues = {
   handoffMessage: string
   monthlyBudgetUsd: number
   maxReplies: number
+  privacyStrict: boolean
 }
 
-export function SettingsForm({ values, models }: { values: SettingsValues; models: { id: string; label: string }[] }) {
+export function SettingsForm({
+  values,
+  models,
+  freeModels,
+  hasInstagram,
+}: {
+  values: SettingsValues
+  models: { id: string; label: string }[]
+  freeModels: string[]
+  hasInstagram: boolean
+}) {
   const { t } = useT()
   const a = t.ai
+  const [knowledge, setKnowledge] = useState(values.knowledge)
+  const [model, setModel] = useState(values.model)
   const [state, action, pending] = useActionState<SettingsState, FormData>(saveSettings, {})
   useEffect(() => {
     if (state.ok) toast.success(a.saved)
@@ -135,7 +149,15 @@ export function SettingsForm({ values, models }: { values: SettingsValues; model
         </label>
         <label className={cls}>
           {a.model}
-          <Input name="model" defaultValue={values.model} list="ai-models" autoComplete="off" spellCheck={false} aria-invalid={!!err("model") || undefined} />
+          <Input
+            name="model"
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            list="ai-models"
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={!!err("model") || undefined}
+          />
           {hint("model", a.modelHint)}
         </label>
         <label className={cls}>
@@ -156,11 +178,44 @@ export function SettingsForm({ values, models }: { values: SettingsValues; model
           ))}
         </datalist>
       </div>
+      <div className="grid gap-2 rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
+        <p>{a.freeHint}</p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span>{a.freeModels}</span>
+          {freeModels.map((id) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setModel(id)}
+              aria-pressed={model === id}
+              className="rounded-full border px-2 py-0.5 font-mono text-[11px] hover:bg-accent aria-pressed:border-primary aria-pressed:text-foreground"
+            >
+              {id}
+            </button>
+          ))}
+        </div>
+        <label className="flex items-start gap-2 pt-1 text-sm font-medium text-foreground">
+          <Checkbox name="privacyStrict" defaultChecked={values.privacyStrict} className="mt-0.5" />
+          <span className="grid gap-0.5">
+            {a.privacyLabel}
+            <span className="text-xs font-normal text-muted-foreground">{a.privacyHint}</span>
+          </span>
+        </label>
+      </div>
+      <ImportPanel hasInstagram={hasInstagram} onDraft={(draft, mode) => setKnowledge((k) => (mode === "append" && k.trim() ? `${k.trim()}\n\n${draft}` : draft))} />
       <label className={cls}>
-        {a.knowledge}
+        <span className="flex flex-wrap items-center justify-between gap-2">
+          {a.knowledge}
+          {!knowledge.trim() && (
+            <Button type="button" size="sm" variant="outline" onClick={() => setKnowledge(a.template)}>
+              {a.templateButton}
+            </Button>
+          )}
+        </span>
         <Textarea
           name="knowledge"
-          defaultValue={values.knowledge}
+          value={knowledge}
+          onChange={(e) => setKnowledge(e.target.value)}
           placeholder={a.knowledgePlaceholder}
           className="min-h-64 font-normal"
           aria-invalid={!!err("knowledge") || undefined}
@@ -209,6 +264,92 @@ export function SettingsForm({ values, models }: { values: SettingsValues; model
         </Button>
       </div>
     </form>
+  )
+}
+
+function ImportPanel({ hasInstagram, onDraft }: { hasInstagram: boolean; onDraft: (draft: string, mode: "replace" | "append") => void }) {
+  const { t } = useT()
+  const a = t.ai
+  const [url, setUrl] = useState("")
+  const [useIg, setUseIg] = useState(hasInstagram)
+  const [pending, start] = useTransition()
+  const [draft, setDraft] = useState<{ text: string; sources: string[] } | null>(null)
+  const [error, setError] = useState("")
+  const run = () =>
+    start(async () => {
+      setError("")
+      const r = await importKnowledge(url, useIg).catch(() => ({ ok: false as const, error: a.importFetch }))
+      if (r.ok) setDraft({ text: r.draft, sources: r.sources })
+      else setError(r.error)
+    })
+  const use = (mode: "replace" | "append") => {
+    if (!draft) return
+    onDraft(draft.text, mode)
+    setDraft(null)
+    toast.success(a.importDone)
+  }
+  return (
+    <details className="group rounded-md border p-3 open:pb-4">
+      <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+        <SparklesIcon className="size-4 text-primary" aria-hidden />
+        {a.importTitle}
+      </summary>
+      <div className="mt-3 grid gap-3">
+        <p className="text-xs text-muted-foreground">{a.importText}</p>
+        <label className="grid gap-1.5 text-sm font-medium">
+          {a.importUrl}
+          <Input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault()
+                run()
+              }
+            }}
+            placeholder={a.importUrlPlaceholder}
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+        <label className="flex items-start gap-2 text-sm font-medium">
+          <Checkbox checked={useIg} onCheckedChange={(v) => setUseIg(v === true)} disabled={!hasInstagram} className="mt-0.5" />
+          <span className="grid gap-0.5">
+            {a.importUseInstagram}
+            <span className="text-xs font-normal text-muted-foreground">{hasInstagram ? a.importInstagramHint : a.importNoInstagram}</span>
+          </span>
+        </label>
+        <div>
+          <Button type="button" variant="outline" loading={pending} onClick={run}>
+            <SparklesIcon aria-hidden /> {a.importRun}
+          </Button>
+        </div>
+        {error && (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        )}
+        {draft && (
+          <div className="grid gap-2 rounded-md bg-muted/50 p-3">
+            <p className="text-sm font-medium">{fmt(a.importDraftTitle, { sources: draft.sources.join(" + ") })}</p>
+            <p className="text-xs text-muted-foreground">{a.importDraftHint}</p>
+            <Textarea value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} className="min-h-48 bg-background font-normal" />
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" onClick={() => use("replace")}>
+                {a.importReplace}
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => use("append")}>
+                {a.importAppend}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(null)}>
+                {a.importDiscard}
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </details>
   )
 }
 

@@ -27,7 +27,7 @@ export class AiError extends Error {
 }
 
 export interface AiClient {
-  chat(opts: { apiKey: string; models: string[]; messages: ChatMessage[]; maxTokens?: number }): Promise<ChatResult>
+  chat(opts: { apiKey: string; models: string[]; messages: ChatMessage[]; maxTokens?: number; privacy?: boolean }): Promise<ChatResult>
 }
 
 export type ModelInfo = { id: string; name: string; promptPerM: number; completionPerM: number }
@@ -38,7 +38,7 @@ const base = () => (process.env.OPENROUTER_BASE_URL?.trim() || "https://openrout
 export function httpOpenRouter(opts: { appUrl?: string; fetchImpl?: typeof fetch } = {}): AiClient {
   const fetchImpl = opts.fetchImpl ?? fetch
   return {
-    async chat({ apiKey, models, messages, maxTokens = 600 }) {
+    async chat({ apiKey, models, messages, maxTokens = 600, privacy = true }) {
       const list = models.map((m) => m.trim()).filter(Boolean)
       if (!list.length) throw new AiError("no model", 400)
       const res = await fetchImpl(`${base()}/chat/completions`, {
@@ -56,8 +56,8 @@ export function httpOpenRouter(opts: { appUrl?: string; fetchImpl?: typeof fetch
           messages,
           temperature: 0.3,
           max_tokens: maxTokens,
-          // patient messages: only providers that do not store or train on the data
-          provider: { data_collection: "deny" },
+          // patient messages: by default only providers that do not store or train on the data
+          ...(privacy ? { provider: { data_collection: "deny" } } : {}),
         }),
         signal: AbortSignal.timeout(45_000),
       })
@@ -82,6 +82,14 @@ export function httpOpenRouter(opts: { appUrl?: string; fetchImpl?: typeof fetch
     },
   }
 }
+
+/** The free router: OpenRouter picks one of its free models for each request. */
+export const FREE_ROUTER = "openrouter/free"
+
+export const isFreeModel = (id: string) => id === FREE_ROUTER || id.endsWith(":free")
+
+/** OpenRouter's answer when no provider of the model accepts the privacy filter. */
+export const isPrivacyBlock = (e: unknown) => e instanceof AiError && /data policy|privacy|no endpoints found/i.test(e.message)
 
 /** Public list of models with prices in US$ per million tokens. Empty if OpenRouter does not answer. */
 export async function listModels(fetchImpl: typeof fetch = fetch): Promise<ModelInfo[]> {

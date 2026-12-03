@@ -18,7 +18,8 @@ import { useT } from "@/components/i18n"
 import { fmt } from "@/lib/i18n/locale"
 import { toast } from "sonner"
 import { BotIcon, UserRoundIcon } from "lucide-react"
-import { addNote, markRead, sendReply, setAiMode, setConversationStatus, setReminder, toggleStar } from "./actions"
+import { TeachAnswer } from "../atendente/teach"
+import { addNote, learnFromAiMessage, markRead, sendReply, setAiMode, setConversationStatus, setReminder, toggleStar } from "./actions"
 
 /** Fetches the inbox again every few seconds while the tab is visible. */
 export function AutoRefresh({ every = 8000 }: { every?: number }) {
@@ -260,6 +261,11 @@ export function InboxComposer({ id, hoursLeft, name }: { id: string; hoursLeft: 
       )}
     </form>
   )
+}
+
+/** Approve or correct an AI answer from the conversation: it becomes an example the AI follows. */
+export function TeachAiMessage({ id, answer }: { id: string; answer: string }) {
+  return <TeachAnswer answer={answer} save={(corrected) => learnFromAiMessage(id, corrected)} />
 }
 
 /** Strip above the composer: whether the AI is answering this conversation, with the button to change it. */

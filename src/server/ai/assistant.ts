@@ -5,6 +5,7 @@ import type { Db } from "../db"
 import type { AiClient } from "./openrouter"
 import { buildMessages, type HistoryItem } from "./prompt"
 import { detectHandoff, parseModelAnswer, type HandoffReason } from "./rules"
+import { listLessons, MAX_LESSONS_IN_PROMPT } from "./lessons"
 import { DEFAULT_HANDOFF_MESSAGE, getApiKey, getAiSettings, monthSpend, recordUsage, type AiSettings } from "./settings"
 
 export type TurnResult =
@@ -47,10 +48,12 @@ export async function runTurn(
     return { kind: "unavailable", why: "budget" }
   }
 
+  const lessons = await listLessons(deps.db, opts.userId, { enabledOnly: true, limit: MAX_LESSONS_IN_PROMPT })
   const res = await deps.ai.chat({
     apiKey,
     models: [s.model, s.fallbackModel].filter((m) => m.trim()),
-    messages: buildMessages(s, opts.history, opts.text),
+    messages: buildMessages({ ...s, lessons }, opts.history, opts.text),
+    privacy: s.privacyStrict,
   })
   await recordUsage(deps.db, {
     userId: opts.userId,

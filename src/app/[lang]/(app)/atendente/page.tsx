@@ -6,9 +6,11 @@ import { Page, PageHeader } from "@/components/mc/page-header"
 import { getDb } from "@/server/db"
 import { getT, pageTitle } from "@/server/i18n"
 import { requireUser } from "@/server/session"
-import { listModels } from "@/server/ai/openrouter"
+import { FREE_ROUTER, isFreeModel, listModels } from "@/server/ai/openrouter"
+import { listLessons } from "@/server/ai/lessons"
 import { getAiSettings, monthSpend } from "@/server/ai/settings"
 import { AiToggle, KeyForm, SettingsForm, Spend } from "./forms"
+import { Lessons } from "./lessons"
 import { Simulator } from "./simulator"
 
 export const generateMetadata = pageTitle((t) => t.ai.title)
@@ -19,7 +21,14 @@ async function Content() {
   const [user, { t }] = await Promise.all([requireUser(), getT()])
   const a = t.ai
   const db = await getDb()
-  const [s, spent, models] = await Promise.all([getAiSettings(db, user.id), monthSpend(db, user.id), listModels()])
+  const [s, spent, models, lessons, ig] = await Promise.all([
+    getAiSettings(db, user.id),
+    monthSpend(db, user.id),
+    listModels(),
+    listLessons(db, user.id),
+    db.query(`select 1 from ig_accounts where user_id = $1 and platform = 'instagram' and status = 'ok' limit 1`, [user.id]),
+  ])
+  const freeModels = [FREE_ROUTER, ...models.filter((m) => m.id !== FREE_ROUTER && isFreeModel(m.id)).map((m) => m.id)].slice(0, 6)
   const budgetReached = s.monthlyBudgetUsd > 0 && spent >= s.monthlyBudgetUsd
   const canEnable = s.hasKey && !!s.model
   return (
@@ -71,6 +80,13 @@ async function Content() {
         <Simulator />
       </section>
 
+      <section aria-labelledby="ai-lessons" className="grid gap-3 md:max-w-3xl">
+        <h2 id="ai-lessons" className="text-lg">
+          {a.lessonsTitle}
+        </h2>
+        <Lessons lessons={lessons.map((l) => ({ id: l.id, kind: l.kind, question: l.question, answer: l.answer, enabled: l.enabled, source: l.source }))} />
+      </section>
+
       <section aria-labelledby="ai-settings" className="grid gap-3 md:max-w-3xl">
         <h2 id="ai-settings" className="text-lg">
           {a.settingsTitle}
@@ -86,7 +102,10 @@ async function Content() {
             handoffMessage: s.handoffMessage,
             monthlyBudgetUsd: s.monthlyBudgetUsd,
             maxReplies: s.maxReplies,
+            privacyStrict: s.privacyStrict,
           }}
+          freeModels={freeModels}
+          hasInstagram={ig.length > 0}
           models={models.map((m) => ({ id: m.id, label: `${m.name} · US$ ${usd(m.promptPerM)} / ${usd(m.completionPerM)}` }))}
         />
       </section>

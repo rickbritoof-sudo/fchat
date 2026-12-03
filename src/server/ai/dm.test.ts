@@ -92,6 +92,7 @@ describe("AI in direct messages", () => {
       handoffMessage: "Já chamo a equipe!",
       monthlyBudgetUsd: 10,
       maxReplies: 10,
+      privacyStrict: true,
     })
     await saveApiKey(db, userId, "sk-or-v1-x", KEY)
   })

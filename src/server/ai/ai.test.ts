@@ -31,6 +31,7 @@ const BASE = {
   handoffMessage: "",
   monthlyBudgetUsd: 5,
   maxReplies: 10,
+  privacyStrict: true,
 }
 
 describe("handoff rules", () => {
@@ -107,7 +108,7 @@ describe("settings and turns", () => {
     const s = await getAiSettings(db, userId)
     expect(s.enabled).toBe(false)
     expect(s.hasKey).toBe(false)
-    expect(s.model).toBe("")
+    expect(s.model).toBe("openrouter/free")
   })
 
   it("saves the settings and keeps the key encrypted", async () => {

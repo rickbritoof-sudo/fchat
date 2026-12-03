@@ -7,11 +7,12 @@ import { Input } from "@/components/ui/input"
 import { useT } from "@/components/i18n"
 import { fmt } from "@/lib/i18n/locale"
 import { cn } from "@/lib/utils"
-import { simulate, type SimMessage } from "./actions"
+import { saveLesson, simulate, type SimMessage } from "./actions"
+import { TeachAnswer } from "./teach"
 
 type Line =
   | { kind: "in"; text: string }
-  | { kind: "out"; text: string; meta?: string }
+  | { kind: "out"; text: string; meta?: string; question?: string }
   | { kind: "note"; text: string; tone: "handoff" | "error" }
 
 export function Simulator() {
@@ -40,7 +41,7 @@ export function Simulator() {
       setLines((ls) => {
         if (r.kind === "error") return [...ls, { kind: "note", tone: "error", text: r.error }]
         const meta = r.kind === "reply" ? fmt(a.simCost, { model: r.model, cost: r.costUsd.toFixed(4) }) : undefined
-        const out: Line[] = [{ kind: "out", text: r.text, meta }]
+        const out: Line[] = [{ kind: "out", text: r.text, meta, question: r.kind === "reply" ? text : undefined }]
         if (r.kind === "handoff") out.push({ kind: "note", tone: "handoff", text: fmt(a.simHandoff, { reason: r.reason }) })
         return [...ls, ...out]
       })
@@ -75,6 +76,12 @@ export function Simulator() {
                 {l.text}
               </p>
               {l.kind === "out" && l.meta && <span className="text-[11px] text-muted-foreground">{l.meta}</span>}
+              {l.kind === "out" && l.question && (
+                <TeachAnswer
+                  answer={l.text}
+                  save={(corrected) => saveLesson({ kind: "example", question: l.question, answer: corrected ?? l.text, source: "simulator" })}
+                />
+              )}
             </div>
           ),
         )}

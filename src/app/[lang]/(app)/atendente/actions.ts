@@ -8,9 +8,11 @@ import { getActionT } from "@/server/i18n"
 import { requireUser } from "@/server/session"
 import { fmt } from "@/lib/i18n/locale"
 import { runTurn } from "@/server/ai/assistant"
-import { AiError, httpOpenRouter, listModels } from "@/server/ai/openrouter"
+import { AiError, FREE_ROUTER, httpOpenRouter, isPrivacyBlock, listModels } from "@/server/ai/openrouter"
+import { addLesson, deleteLesson, updateLesson, type Lesson } from "@/server/ai/lessons"
+import { draftKnowledge, ImportError, readInstagram, readWebsite } from "@/server/ai/import"
 import { MAX_KNOWLEDGE, type HistoryItem } from "@/server/ai/prompt"
-import { getAiSettings, saveAiSettings, saveApiKey, setAiEnabled } from "@/server/ai/settings"
+import { DEFAULT_MODEL, getAiSettings, getApiKey, saveAiSettings, saveApiKey, setAiEnabled } from "@/server/ai/settings"
 
 export type SettingsState = {
   ok?: boolean
@@ -24,7 +26,7 @@ const text = (form: FormData, k: string, max: number) => String(form.get(k) ?? "
 export async function saveSettings(_prev: SettingsState, form: FormData): Promise<SettingsState> {
   const user = await requireUser()
   const t = (await getActionT()).t.ai
-  const model = text(form, "model", 120)
+  const model = text(form, "model", 120) || DEFAULT_MODEL
   const fallbackModel = text(form, "fallbackModel", 120)
   const knowledge = String(form.get("knowledge") ?? "").trim()
   const budget = Number(String(form.get("monthlyBudgetUsd") ?? "").replace(",", "."))
@@ -35,7 +37,7 @@ export async function saveSettings(_prev: SettingsState, form: FormData): Promis
   // checks the ids against OpenRouter's list; if the list cannot be read, it trusts the format
   const known = await listModels()
   if (known.length) {
-    const ids = new Set(known.map((m) => m.id))
+    const ids = new Set([...known.map((m) => m.id), FREE_ROUTER])
     if (model && !ids.has(model)) return { error: t.errModelUnknown, field: "model" }
     if (fallbackModel && !ids.has(fallbackModel)) return { error: t.errModelUnknown, field: "fallbackModel" }
   }
@@ -54,9 +56,8 @@ export async function saveSettings(_prev: SettingsState, form: FormData): Promis
     handoffMessage: text(form, "handoffMessage", 500),
     monthlyBudgetUsd: Math.round(budget * 100) / 100,
     maxReplies,
+    privacyStrict: form.get("privacyStrict") === "on",
   })
-  // without a model the AI cannot answer: it is turned off so nobody is left waiting
-  if (!model) await setAiEnabled(db, user.id, false)
   refresh()
   return { ok: true }
 }
@@ -129,9 +130,87 @@ export async function simulate(history: SimMessage[], message: string): Promise<
     }
     return r
   } catch (e) {
+    if (isPrivacyBlock(e)) return { kind: "error", error: t.errPrivacyBlock }
     const msg = e instanceof AiError ? e.message : String(e)
     return { kind: "error", error: fmt(t.simError, { error: msg.slice(0, 200) }) }
   } finally {
     refresh()
   }
+}
+
+// ─── fill with AI ────────────────────────────────────────────────────────
+
+export type ImportResult = { ok: true; draft: string; sources: string[] } | { ok: false; error: string }
+
+/** Reads the website and/or the connected Instagram and returns a draft. Nothing is saved. */
+export async function importKnowledge(url: string, useInstagram: boolean): Promise<ImportResult> {
+  const user = await requireUser()
+  const t = (await getActionT()).t.ai
+  const db = await getDb()
+  const encKey = await secrets.tokenEncKey()
+  const s = await getAiSettings(db, user.id)
+  const apiKey = await getApiKey(db, user.id, encKey)
+  if (!apiKey) return { ok: false, error: t.simNoKey }
+  if (!url.trim() && !useInstagram) return { ok: false, error: t.importNeedSource }
+  const parts: string[] = []
+  const used: string[] = []
+  try {
+    if (url.trim()) {
+      parts.push(await readWebsite(url.slice(0, 300)))
+      used.push(t.importFromSite)
+    }
+    if (useInstagram) {
+      parts.push(await readInstagram(db, user.id, encKey, { apiVersion: env.apiVersion() }))
+      used.push(t.importFromInstagram)
+    }
+    const draft = await draftKnowledge(
+      { db, ai: httpOpenRouter({ appUrl: env.publicUrl() }) },
+      {
+        userId: user.id,
+        apiKey,
+        models: [s.model, s.fallbackModel].filter(Boolean),
+        privacy: s.privacyStrict,
+        businessName: s.businessName,
+        sources: parts.join("\n\n"),
+      },
+    )
+    return { ok: true, draft, sources: used }
+  } catch (e) {
+    if (e instanceof ImportError) {
+      const msg = { bad_url: t.importBadUrl, blocked: t.importBlocked, fetch: t.importFetch, empty: t.importFetch, no_instagram: t.importNoInstagram, instagram_fetch: t.importInstagramFetch }[e.code]
+      return { ok: false, error: msg }
+    }
+    if (isPrivacyBlock(e)) return { ok: false, error: t.errPrivacyBlock }
+    return { ok: false, error: fmt(t.simError, { error: (e instanceof AiError ? e.message : String(e)).slice(0, 200) }) }
+  }
+}
+
+// ─── lessons (the AI's "brain") ──────────────────────────────────────────
+
+export type LessonResult = { ok: true } | { ok: false; error: string }
+
+export async function saveLesson(input: { kind: Lesson["kind"]; question?: string; answer: string; source?: "manual" | "simulator" }): Promise<LessonResult> {
+  const user = await requireUser()
+  const t = (await getActionT()).t.ai
+  const kind = input.kind === "rule" ? "rule" : "example"
+  if (!input.answer?.trim()) return { ok: false, error: t.lessonEmpty }
+  if (kind === "example" && !input.question?.trim()) return { ok: false, error: t.lessonNeedQuestion }
+  await addLesson(await getDb(), user.id, { kind, question: input.question, answer: input.answer, source: input.source === "simulator" ? "simulator" : "manual" })
+  refresh()
+  return { ok: true }
+}
+
+export async function editLesson(id: string, patch: { question?: string; answer?: string; enabled?: boolean }): Promise<LessonResult> {
+  const user = await requireUser()
+  const t = (await getActionT()).t.ai
+  if (patch.answer !== undefined && !patch.answer.trim()) return { ok: false, error: t.lessonEmpty }
+  const ok = await updateLesson(await getDb(), user.id, id, patch)
+  refresh()
+  return ok ? { ok: true } : { ok: false, error: t.lessonNotFound }
+}
+
+export async function removeLesson(id: string): Promise<void> {
+  const user = await requireUser()
+  await deleteLesson(await getDb(), user.id, id)
+  refresh()
 }

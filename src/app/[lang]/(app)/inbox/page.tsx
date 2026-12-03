@@ -37,7 +37,7 @@ import {
 } from "@/server/inbox"
 import { listAccounts } from "@/server/queries"
 import { requireUser } from "@/server/session"
-import { AiStrip, AutoRefresh, ConversationActions, FilterMenu, InboxComposer, MarkRead, ScrollToEnd } from "./inbox-client"
+import { AiStrip, AutoRefresh, TeachAiMessage, ConversationActions, FilterMenu, InboxComposer, MarkRead, ScrollToEnd } from "./inbox-client"
 import { getDb } from "@/server/db"
 import { getAiSettings } from "@/server/ai/settings"
 
@@ -548,6 +548,7 @@ function TimelineRow({ item, c, account }: { item: TimelineItem; c: Ctx; account
         )}{" "}
         {time}
       </span>
+      {item.ai && !item.error && <TeachAiMessage id={item.id} answer={text} />}
       {item.error && (
         <span className="flex items-center gap-1 text-xs text-destructive">
           <AlertCircleIcon className="size-3.5" aria-hidden /> {tf(t.notSent, { error: item.error.message ?? t.igError })}
