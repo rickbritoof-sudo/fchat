@@ -4,6 +4,7 @@ import {
   AlertCircleIcon,
   ArrowLeftIcon,
   BellIcon,
+  BotIcon,
   ExternalLinkIcon,
   InboxIcon,
   MessageCircleIcon,
@@ -36,21 +37,23 @@ import {
 } from "@/server/inbox"
 import { listAccounts } from "@/server/queries"
 import { requireUser } from "@/server/session"
-import { AutoRefresh, ConversationActions, FilterMenu, InboxComposer, MarkRead, ScrollToEnd } from "./inbox-client"
+import { AiStrip, AutoRefresh, ConversationActions, FilterMenu, InboxComposer, MarkRead, ScrollToEnd } from "./inbox-client"
+import { getDb } from "@/server/db"
+import { getAiSettings } from "@/server/ai/settings"
 
 export const generateMetadata = pageTitle((t) => t.inbox.title)
 
 type T = Messages["inbox"]
 
 /** What every piece of the inbox needs to render text: the language, its texts and the time zone. */
-type Ctx = { locale: Locale; t: T; tz: string }
+type Ctx = { locale: Locale; t: T; tz: string; ai: Messages["ai"] }
 
 type Params = { c?: string; f?: string; st?: string; unread?: string; sort?: string; q?: string }
 
 function parse(p: Params): InboxFilters & { contact: string | null } {
   return {
     contact: p.c && /^[0-9a-f-]{36}$/i.test(p.c) ? p.c : null,
-    folder: p.f === "reminders" || p.f === "starred" ? p.f : "all",
+    folder: p.f === "reminders" || p.f === "starred" || p.f === "handoff" ? p.f : "all",
     status: p.st === "closed" ? "closed" : "open",
     unread: p.unread === "1",
     sort: p.sort === "old" ? "old" : "new",
@@ -145,17 +148,17 @@ async function Inbox({ searchParams }: { searchParams: Promise<Params> }) {
   ])
   const now = new Date()
   const t = all.inbox
-  const c: Ctx = { locale, t, tz: user.timezone }
+  const c: Ctx = { locale, t, tz: user.timezone, ai: all.ai }
 
   return (
     <>
       <AutoRefresh />
-      <Folders f={f} counts={counts} accounts={accounts.length} t={t} soon={all.common.comingSoon} />
+      <Folders f={f} counts={counts} accounts={accounts.length} t={t} ai={all.ai} soon={all.common.comingSoon} />
       <section
         aria-label={t.conversations}
         className={cn("flex w-full min-w-0 flex-col border-r border-border bg-card md:w-80 md:shrink-0", contact && "hidden md:flex")}
       >
-        <Toolbar f={f} counts={counts} t={t} soon={all.common.comingSoon} />
+        <Toolbar f={f} counts={counts} t={t} ai={all.ai} soon={all.common.comingSoon} />
         {rows.length ? (
           <ul className="min-h-0 flex-1 overflow-y-auto">
             {rows.map((r) => (
@@ -177,11 +180,12 @@ async function Inbox({ searchParams }: { searchParams: Promise<Params> }) {
 
 type Counts = Awaited<ReturnType<typeof inboxCounts>>
 
-function Folders({ f, counts, accounts, t, soon }: { f: ReturnType<typeof parse>; counts: Counts; accounts: number; t: T; soon: string }) {
+function Folders({ f, counts, accounts, t, ai, soon }: { f: ReturnType<typeof parse>; counts: Counts; accounts: number; t: T; ai: Messages["ai"]; soon: string }) {
   const items = [
     { key: "all", label: t.allChats, icon: MessagesSquareIcon, n: f.status === "closed" ? counts.closed : counts.open },
     { key: "reminders", label: t.reminders, icon: BellIcon, n: counts.reminders },
     { key: "starred", label: t.starred, icon: StarIcon, n: counts.starred },
+    { key: "handoff", label: ai.inboxFolder, icon: BotIcon, n: counts.handoff },
   ] as const
   return (
     <nav aria-label={t.folders} className="hidden w-56 shrink-0 flex-col gap-6 overflow-y-auto border-r border-border p-3 lg:flex">
@@ -226,19 +230,20 @@ function Folders({ f, counts, accounts, t, soon }: { f: ReturnType<typeof parse>
   )
 }
 
-function Toolbar({ f, counts, t, soon }: { f: ReturnType<typeof parse>; counts: Counts; t: T; soon: string }) {
+function Toolbar({ f, counts, t, ai, soon }: { f: ReturnType<typeof parse>; counts: Counts; t: T; ai: Messages["ai"]; soon: string }) {
   return (
     <div className="grid gap-2 border-b border-border p-3">
       <div className="flex items-center gap-1">
         <h1 className="sr-only lg:hidden">{t.title}</h1>
         <FilterMenu
           className="-ml-2 text-base font-semibold"
-          label={f.folder === "reminders" ? t.reminders : f.folder === "starred" ? t.starred : f.status === "closed" ? t.closedChats : t.openChats}
+          label={f.folder === "reminders" ? t.reminders : f.folder === "starred" ? t.starred : f.folder === "handoff" ? ai.inboxFolder : f.status === "closed" ? t.closedChats : t.openChats}
           items={[
             { label: `${t.openChats} · ${counts.open}`, href: hrefWith(f, { st: null, f: null, c: null }), active: f.folder === "all" && f.status === "open" },
             { label: `${t.closedChats} · ${counts.closed}`, href: hrefWith(f, { st: "closed", f: null, c: null }), active: f.folder === "all" && f.status === "closed" },
             { label: `${t.reminders} · ${counts.reminders}`, href: hrefWith(f, { f: "reminders", c: null }), active: f.folder === "reminders" },
             { label: `${t.starred} · ${counts.starred}`, href: hrefWith(f, { f: "starred", c: null }), active: f.folder === "starred" },
+            { label: `${ai.inboxFolder} · ${counts.handoff}`, href: hrefWith(f, { f: "handoff", c: null }), active: f.folder === "handoff" },
           ]}
         />
         <Link
@@ -323,6 +328,7 @@ function ConversationLink({ row, href, active, time, now, c }: { row: InboxRow; 
           </span>
           {row.starred && <StarIcon className="size-3.5 shrink-0 fill-current text-[#e5a50a]" aria-label={t.favorite} />}
           {row.remind_at && <BellIcon className="size-3.5 shrink-0 text-primary" aria-label={t.withReminder} />}
+          {row.ai_mode === "human" && row.ai_handoff_reason && <BotIcon className="size-3.5 shrink-0 text-warning" aria-label={c.ai.listHandoff} />}
           {row.unread_count > 0 && (
             <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-pill bg-primary px-1.5 text-[0.6875rem] font-semibold text-primary-foreground">
               <span className="sr-only">{t.unreadSr}</span>
@@ -395,8 +401,14 @@ async function Conversation({
   contact: NonNullable<Awaited<ReturnType<typeof getConversationContact>>>
   back: string
 }) {
-  const items = await conversationTimeline(userId, contact.id)
+  const [items, aiOn] = await Promise.all([
+    conversationTimeline(userId, contact.id),
+    getDb().then((db) => getAiSettings(db, userId)).then((s) => s.enabled),
+  ])
   const { t } = c
+  const aiReason = contact.ai_handoff_reason ? (c.ai[`reason_${contact.ai_handoff_reason}` as keyof Messages["ai"]] ?? contact.ai_handoff_reason) : null
+  const aiText =
+    contact.ai_mode === "auto" ? c.ai.stripAuto : aiReason ? tf(c.ai.stripHandoff, { reason: aiReason }) : c.ai.stripHuman
   const name = displayName(contact, t)
   const hoursLeft = windowLeft(contact.last_inbound_at, now)
   const remind = contact.remind_at ? fmt(c, contact.remind_at, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null
@@ -456,6 +468,7 @@ async function Conversation({
             <p className="pt-10 text-center text-sm text-muted-foreground">{t.noMessages}</p>
           )}
         </ScrollToEnd>
+        {(aiOn || contact.ai_mode === "human") && <AiStrip id={contact.id} mode={contact.ai_mode} text={aiText} />}
         <InboxComposer id={contact.id} hoursLeft={hoursLeft} name={name} />
       </div>
       <ContactPanel contact={contact} name={name} c={c} />
@@ -496,7 +509,15 @@ function TimelineRow({ item, c, account }: { item: TimelineItem; c: Ctx; account
     messageText(item.kind, b) ||
     (item.kind === "media" ? (mine ? t.youSentFile : t.sentFile) : item.kind === "story_reply" ? t.storyReply : t.message)
   const buttons = messageButtons(item.body)
-  const by = !mine ? null : item.sent_by === "human" ? t.you : item.automation ? tf(t.automationNamed, { name: item.automation }) : t.automation
+  const by = !mine
+    ? null
+    : item.ai
+      ? c.ai.byAi
+      : item.sent_by === "human"
+        ? t.you
+        : item.automation
+          ? tf(t.automationNamed, { name: item.automation })
+          : t.automation
   return (
     <div className={cn("grid max-w-[85%] gap-1 sm:max-w-[70%]", mine ? "ml-auto justify-items-end" : "justify-items-start")}>
       {item.kind === "private_reply" && <span className="text-[0.6875rem] text-muted-foreground">{t.privateReply}</span>}
@@ -521,7 +542,7 @@ function TimelineRow({ item, c, account }: { item: TimelineItem; c: Ctx; account
       <span className="flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
         {by && (
           <>
-            {item.sent_by !== "human" && <ZapIcon className="size-3" aria-hidden />}
+            {item.ai ? <BotIcon className="size-3" aria-hidden /> : item.sent_by !== "human" && <ZapIcon className="size-3" aria-hidden />}
             {by} ·
           </>
         )}{" "}

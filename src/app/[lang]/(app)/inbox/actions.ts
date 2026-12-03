@@ -60,7 +60,12 @@ export async function sendReply(contactId: string, text: string): Promise<ReplyR
        on conflict do nothing`,
       [c.id, res.message_id ?? null, JSON.stringify(message)],
     )
-    await db.query(`update contacts set last_message_at = now(), unread_count = 0 where id = $1`, [c.id])
+    // a person answered: the AI leaves this conversation to the team (it comes back after 24 h)
+    await db.query(
+      `update contacts set last_message_at = now(), unread_count = 0, ai_mode = 'human', ai_handoff_reason = null, ai_handoff_at = now()
+       where id = $1`,
+      [c.id],
+    )
     refresh()
     return { ok: true }
   } catch (e) {
@@ -143,5 +148,17 @@ export async function setReminder(contactId: string, hours: number | null) {
   const c = await owned(contactId)
   const at = hours ? new Date(Date.now() + Math.min(Math.max(hours, 1), 24 * 30) * 3600_000) : null
   await (await getDb()).query(`update contacts set remind_at = $2 where id = $1`, [c.id, at])
+  refresh()
+}
+
+/** Gives the conversation back to the AI ("auto") or keeps it with the team ("human"). */
+export async function setAiMode(contactId: string, mode: "auto" | "human") {
+  const c = await owned(contactId)
+  await (await getDb()).query(
+    mode === "auto"
+      ? `update contacts set ai_mode = 'auto', ai_handoff_reason = null, ai_handoff_at = null where id = $1`
+      : `update contacts set ai_mode = 'human', ai_handoff_reason = null, ai_handoff_at = now() where id = $1`,
+    [c.id],
+  )
   refresh()
 }

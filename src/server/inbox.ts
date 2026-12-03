@@ -5,7 +5,7 @@ import { getMessages } from "@/lib/i18n"
 import { fmt, type Locale } from "@/lib/i18n/locale"
 import { getDb } from "./db"
 
-export type InboxFolder = "all" | "reminders" | "starred"
+export type InboxFolder = "all" | "reminders" | "starred" | "handoff"
 export type InboxStatus = "open" | "closed"
 export type InboxSort = "new" | "old"
 
@@ -33,6 +33,8 @@ export type InboxRow = {
   last_direction: "in" | "out" | null
   last_body: unknown
   last_sent_by: string | null
+  ai_mode: "auto" | "human"
+  ai_handoff_reason: string | null
 }
 
 export async function listConversations(userId: string, f: InboxFilters, limit = 100) {
@@ -40,7 +42,7 @@ export async function listConversations(userId: string, f: InboxFilters, limit =
   const order = f.folder === "reminders" ? "c.remind_at asc" : f.sort === "old" ? "c.last_message_at asc" : "c.last_message_at desc"
   return db.query<InboxRow>(
     `select c.id, c.username, c.name, c.profile_pic_url, c.unread_count, c.last_message_at, c.last_inbound_at,
-       c.starred, c.remind_at, c.inbox_status, acc.username account,
+       c.starred, c.remind_at, c.inbox_status, acc.username account, c.ai_mode, c.ai_handoff_reason,
        m.kind last_kind, m.direction last_direction, m.body last_body, m.sent_by last_sent_by
      from contacts c
      join ig_accounts acc on acc.id = c.ig_account_id
@@ -51,6 +53,7 @@ export async function listConversations(userId: string, f: InboxFilters, limit =
      where acc.user_id = $1 and c.last_message_at is not null
        and ($2 <> 'starred' or c.starred)
        and ($2 <> 'reminders' or c.remind_at is not null)
+       and ($2 <> 'handoff' or (c.ai_mode = 'human' and c.ai_handoff_reason is not null))
        and ($2 = 'reminders' or c.inbox_status = $3)
        and (not $4 or c.unread_count > 0)
        and ($5 = '' or c.username ilike '%' || $5 || '%' or c.name ilike '%' || $5 || '%')
@@ -60,7 +63,7 @@ export async function listConversations(userId: string, f: InboxFilters, limit =
   )
 }
 
-export type InboxCounts = { open: number; closed: number; reminders: number; starred: number; unread: number }
+export type InboxCounts = { open: number; closed: number; reminders: number; starred: number; unread: number; handoff: number }
 
 export async function inboxCounts(userId: string): Promise<InboxCounts> {
   const db = await getDb()
@@ -70,12 +73,13 @@ export async function inboxCounts(userId: string): Promise<InboxCounts> {
        count(*) filter (where c.inbox_status = 'closed')::int closed,
        count(*) filter (where c.remind_at is not null)::int reminders,
        count(*) filter (where c.starred)::int starred,
-       count(*) filter (where c.inbox_status = 'open' and c.unread_count > 0)::int unread
+       count(*) filter (where c.inbox_status = 'open' and c.unread_count > 0)::int unread,
+       count(*) filter (where c.inbox_status = 'open' and c.ai_mode = 'human' and c.ai_handoff_reason is not null)::int handoff
      from contacts c join ig_accounts acc on acc.id = c.ig_account_id
      where acc.user_id = $1 and c.last_message_at is not null`,
     [userId],
   )
-  return r ?? { open: 0, closed: 0, reminders: 0, starred: 0, unread: 0 }
+  return r ?? { open: 0, closed: 0, reminders: 0, starred: 0, unread: 0, handoff: 0 }
 }
 
 export type ConversationContact = {
@@ -94,13 +98,17 @@ export type ConversationContact = {
   created_at: Date
   account: string
   account_id: string
+  ai_mode: "auto" | "human"
+  ai_handoff_reason: string | null
+  ai_handoff_at: Date | null
 }
 
 export async function getConversationContact(userId: string, contactId: string) {
   const db = await getDb()
   const [c] = await db.query<ConversationContact>(
     `select c.id, c.igsid, c.username, c.name, c.profile_pic_url, c.follows_business, c.opted_in, c.last_inbound_at,
-       c.unread_count, c.starred, c.remind_at, c.inbox_status, c.created_at, acc.username account, acc.id account_id
+       c.unread_count, c.starred, c.remind_at, c.inbox_status, c.created_at, acc.username account, acc.id account_id,
+       c.ai_mode, c.ai_handoff_reason, c.ai_handoff_at
      from contacts c join ig_accounts acc on acc.id = c.ig_account_id
      where acc.user_id = $1 and c.id = $2`,
     [userId, contactId],
@@ -119,6 +127,7 @@ export type TimelineItem =
       sent_by: string | null
       error: { message?: string } | null
       automation: string | null
+      ai: boolean
     }
   | { type: "comment"; id: string; at: Date; text: string; status: string; automation: string | null }
 
@@ -135,9 +144,10 @@ export async function conversationTimeline(userId: string, contactId: string, li
       sent_by: string | null
       error: { message?: string } | null
       automation: string | null
+      ai: boolean
     }>(
       `select * from (
-         select m.id, m.created_at at, m.direction, m.kind, m.body, m.sent_by, m.error, a.name automation
+         select m.id, m.created_at at, m.direction, m.kind, m.body, m.sent_by, m.error, m.ai, a.name automation
          from messages m
          join contacts c on c.id = m.contact_id
          join ig_accounts acc on acc.id = c.ig_account_id

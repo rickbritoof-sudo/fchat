@@ -21,7 +21,7 @@ export const FB_SCOPES = [
   "pages_messaging",
 ]
 
-export const FB_WEBHOOK_FIELDS = ["feed", "messages", "messaging_postbacks"]
+export const FB_WEBHOOK_FIELDS = ["feed", "messages", "messaging_postbacks", "message_echoes"]
 
 /** Page tokens do not expire: a far date keeps the token renewal away from them. */
 export const FB_TOKEN_SECONDS = 10 * 365 * 86400

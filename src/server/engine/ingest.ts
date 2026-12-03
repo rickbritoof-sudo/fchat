@@ -59,8 +59,12 @@ export function toIngestItems(body: unknown): IngestItem[] {
       }
     }
     for (const m of e.messaging ?? []) {
-      // "read" events and echoes of our own sends are not stored
-      if (m.read || m.message?.is_echo) continue
+      if (m.read) continue
+      // echoes: copies of what the business sent, from FChat or from the Instagram/Facebook app
+      if (m.message?.is_echo) {
+        if (m.message.mid) items.push({ dedupe_key: `echo:${m.message.mid}`, ig_user_id: ig, field: "echo", payload: m })
+        continue
+      }
       if (m.postback) {
         const key = m.postback.mid ?? `${m.sender?.id}:${m.timestamp}:${m.postback.payload}`
         items.push({ dedupe_key: `postback:${key}`, ig_user_id: ig, field: "messaging_postbacks", payload: m })
