@@ -81,7 +81,7 @@ export function AgentCards({ agents, current }: { agents: AgentView[]; current: 
   )
 }
 
-export type AgentTab = "overview" | "knowledge" | "simulator" | "triggers" | "lessons"
+export type AgentTab = "overview" | "knowledge" | "behavior" | "simulator" | "triggers" | "lessons"
 
 /** The agent's sections as tabs; every panel stays mounted so unsaved edits survive a switch. */
 export function AgentTabs({ panels }: { panels: Record<AgentTab, ReactNode> }) {
@@ -92,7 +92,7 @@ export function AgentTabs({ panels }: { panels: Record<AgentTab, ReactNode> }) {
   useEffect(() => {
     const fromHash = () => {
       const h = window.location.hash.slice(1)
-      const map: Record<string, AgentTab> = { gatilhos: "triggers", base: "knowledge", simulador: "simulator", aprendizados: "lessons" }
+      const map: Record<string, AgentTab> = { gatilhos: "triggers", base: "knowledge", comportamento: "behavior", simulador: "simulator", aprendizados: "lessons" }
       if (map[h]) setTab(map[h])
     }
     fromHash()
@@ -102,6 +102,7 @@ export function AgentTabs({ panels }: { panels: Record<AgentTab, ReactNode> }) {
   const labels: [AgentTab, string][] = [
     ["overview", a.tabOverview],
     ["knowledge", a.tabKnowledge],
+    ["behavior", a.tabBehavior],
     ["simulator", a.simTitle],
     ["triggers", a.tabTriggers],
     ["lessons", a.lessonsTitle],

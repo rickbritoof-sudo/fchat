@@ -32,7 +32,7 @@ export async function runTurn(
     /** The agent that answers (the first one when not given). */
     agentId?: string | null
     contactId?: string | null
-    source: "dm" | "simulator"
+    source: "dm" | "simulator" | "followup"
     history: HistoryItem[]
     text: string
     /** For the simulator: settings not saved yet. */

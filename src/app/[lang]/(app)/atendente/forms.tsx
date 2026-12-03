@@ -98,7 +98,7 @@ export function KeyForm({ hasKey }: { hasKey: boolean }) {
 /** Above this, free models get slow or answer empty. */
 const LONG_KNOWLEDGE = 12_000
 
-function useSettingsForm(save: (prev: SettingsState, form: FormData) => Promise<SettingsState>) {
+export function useSettingsForm(save: (prev: SettingsState, form: FormData) => Promise<SettingsState>) {
   const { t } = useT()
   const a = t.ai
   const [state, action, pending] = useActionState<SettingsState, FormData>(save, {})
@@ -131,7 +131,7 @@ function useSettingsForm(save: (prev: SettingsState, form: FormData) => Promise<
   return { a, action, err, hint, footer }
 }
 
-const cls = "grid gap-1.5 text-sm font-medium"
+export const cls = "grid gap-1.5 text-sm font-medium"
 
 export type ModelValues = { model: string; fallbackModel: string; monthlyBudgetUsd: number; privacyStrict: boolean }
 

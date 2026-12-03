@@ -4,6 +4,7 @@
 import type { Db } from "../db"
 import { decrypt, encrypt } from "../crypto"
 import { ownAgent } from "./agents"
+import { cleanSchedule, type Schedule } from "./schedule"
 
 export type AiSettings = {
   enabled: boolean
@@ -30,7 +31,18 @@ export type AiSettings = {
   whatsappMessage: string
   /** true = the AI answers every DM; false = only the ones that fire a trigger (and the rest of that conversation). */
   answerAll: boolean
+  /** Follow-up before the 24 h window closes. */
+  followupEnabled: boolean
+  followupHours: number
+  followupMax: number
+  followupInstruction: string
+  /** What to do with a voice message. */
+  audioMode: AudioMode
+  /** When the AI answers. */
+  schedule: Schedule
 }
+
+export type AudioMode = "transcribe" | "ask_text" | "team"
 
 export const DEFAULT_MODEL = "openrouter/free"
 
@@ -59,6 +71,12 @@ type AgentRow = {
   whatsapp_button: string
   whatsapp_message: string
   answer_all: boolean
+  followup_enabled: boolean
+  followup_hours: number
+  followup_max: number
+  followup_instruction: string
+  audio_mode: AudioMode
+  schedule: unknown
 }
 
 /**
@@ -91,6 +109,12 @@ export async function getAiSettings(db: Db, userId: string, agentId?: string | n
     whatsappButton: r?.whatsapp_button ?? "",
     whatsappMessage: r?.whatsapp_message ?? "",
     answerAll: r?.answer_all ?? true,
+    followupEnabled: r?.followup_enabled ?? false,
+    followupHours: r?.followup_hours ?? 4,
+    followupMax: r?.followup_max ?? 2,
+    followupInstruction: r?.followup_instruction ?? "",
+    audioMode: r?.audio_mode ?? "transcribe",
+    schedule: cleanSchedule(r?.schedule),
   }
 }
 
@@ -182,11 +206,37 @@ export async function monthSpend(db: Db, userId: string, now = new Date()): Prom
 
 export async function recordUsage(
   db: Db,
-  u: { userId: string; agentId?: string | null; contactId?: string | null; source: "dm" | "simulator" | "import"; model: string; promptTokens: number; completionTokens: number; costUsd: number },
+  u: { userId: string; agentId?: string | null; contactId?: string | null; source: "dm" | "simulator" | "import" | "followup" | "audio"; model: string; promptTokens: number; completionTokens: number; costUsd: number },
 ) {
   await db.query(
     `insert into ai_usage (user_id, agent_id, contact_id, source, model, prompt_tokens, completion_tokens, cost_usd)
      values ($1, $2, $3, $4, $5, $6, $7, $8)`,
     [u.userId, u.agentId ?? null, u.contactId ?? null, u.source, u.model, u.promptTokens, u.completionTokens, u.costUsd],
   )
+}
+
+export type BehaviorInput = Pick<AiSettings, "followupEnabled" | "followupHours" | "followupMax" | "followupInstruction" | "audioMode" | "schedule">
+
+export const FOLLOWUP_HOURS = { min: 1, max: 20 }
+export const FOLLOWUP_MAX = { min: 1, max: 5 }
+
+/** Follow-up, voice messages and office hours of an agent; false if it is not this user's. */
+export async function saveBehavior(db: Db, userId: string, agentId: string | undefined, b: BehaviorInput): Promise<boolean> {
+  const id = await ownAgent(db, userId, agentId)
+  if (!id) return false
+  const clamp = (n: number, r: { min: number; max: number }) => Math.min(r.max, Math.max(r.min, Math.round(n)))
+  await db.query(
+    `update ai_agents set followup_enabled = $2, followup_hours = $3, followup_max = $4, followup_instruction = $5,
+       audio_mode = $6, schedule = $7 where id = $1`,
+    [
+      id,
+      b.followupEnabled,
+      clamp(b.followupHours, FOLLOWUP_HOURS),
+      clamp(b.followupMax, FOLLOWUP_MAX),
+      b.followupInstruction.trim().slice(0, 1000),
+      ["transcribe", "ask_text", "team"].includes(b.audioMode) ? b.audioMode : "transcribe",
+      JSON.stringify(cleanSchedule(b.schedule)),
+    ],
+  )
+  return true
 }

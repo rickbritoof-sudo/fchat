@@ -32,7 +32,12 @@ export class AiError extends Error {
 
 export interface AiClient {
   chat(opts: { apiKey: string; models: string[]; messages: ChatMessage[]; maxTokens?: number; privacy?: boolean }): Promise<ChatResult>
+  /** Speech to text. Optional: without it voice messages are never transcribed (tests). */
+  transcribe?(opts: { apiKey: string; model: string; data: string; format: string }): Promise<{ text: string; costUsd: number }>
 }
+
+/** Speech-to-text model. Paid (cents per hour of audio): it needs credits on the OpenRouter key. */
+export const AUDIO_MODEL = "openai/whisper-large-v3"
 
 export type ModelInfo = { id: string; name: string; promptPerM: number; completionPerM: number }
 
@@ -102,6 +107,22 @@ export function httpOpenRouter(opts: { appUrl?: string; fetchImpl?: typeof fetch
           costUsd: Number(json.usage?.cost ?? 0) || 0,
         }
       }
+    },
+    async transcribe({ apiKey, model, data, format }) {
+      const res = await fetchImpl(`${base()}/audio/transcriptions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          ...(opts.appUrl ? { "HTTP-Referer": opts.appUrl } : {}),
+          "X-Title": "Plugchat",
+        },
+        body: JSON.stringify({ model, input_audio: { data, format } }),
+        signal: AbortSignal.timeout(60_000),
+      })
+      const json = (await res.json().catch(() => ({}))) as { text?: string; usage?: { cost?: number }; error?: { message?: string; code?: number | string } }
+      if (!res.ok || json.error) throw new AiError(json.error?.message ?? `HTTP ${res.status}`, res.ok ? 502 : res.status, json.error?.code)
+      return { text: (json.text ?? "").trim(), costUsd: Number(json.usage?.cost ?? 0) || 0 }
     },
   }
 }

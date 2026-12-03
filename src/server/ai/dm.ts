@@ -12,7 +12,9 @@
 import type { Db } from "../db"
 import type { IgRecipient, InstagramClient } from "../instagram"
 import type { AiClient } from "./openrouter"
-import { runTurn } from "./assistant"
+import { handoffText, runTurn } from "./assistant"
+import { AUDIO_ASK_TEXT, saveTranscript, transcribeVoice } from "./audio"
+import { aiActiveNow } from "./schedule"
 import { bodyText, HISTORY_LIMIT, type HistoryItem } from "./prompt"
 import { getAiSettings, type AiSettings } from "./settings"
 import { accountAgent } from "./agents"
@@ -52,18 +54,22 @@ export async function answerDm(
   account: Account,
   token: string,
   contactId: string,
-  text: string,
+  received: string,
   kind: InboundKind = "text",
+  opts: { audioUrl?: string } = {},
 ): Promise<void> {
   const { db } = deps
   const now = (deps.now ?? (() => new Date()))()
+  let text = received
   try {
-    if (!text.trim() && kind !== "story_mention") return
+    if (!text.trim() && kind !== "story_mention" && !opts.audioUrl) return
     // the agent of this account answers; an account with no agent has no AI
     const agentId = await accountAgent(db, account.id)
     if (!agentId) return
     const settings = await getAiSettings(db, account.user_id, agentId)
     if (!settings.enabled) return
+    // office hours: outside the agent's hours the team answers
+    if (settings.schedule.mode !== "always" && !aiActiveNow(settings.schedule, now, await userTimezone(db, account.user_id))) return
 
     const [c] = await db.query<ContactRow>(`select id, igsid, ai_mode, ai_handoff_at, blocked from contacts where id = $1`, [contactId])
     if (!c || c.blocked) return
@@ -74,6 +80,27 @@ export async function answerDm(
     // an automation is talking to this person (buttons, follow check...): it has priority
     const [run] = await db.query(`select 1 from flow_runs where contact_id = $1 and status in ('running','waiting') limit 1`, [c.id])
     if (run) return
+
+    // a voice message: transcribed and answered like text, or the person is asked to write
+    if (opts.audioUrl) {
+      if (!settings.answerAll && !(await aiTalkedRecently(db, c.id, now)) && settings.audioMode !== "transcribe") return
+      if (settings.audioMode === "team") {
+        await sendAi(deps, account, token, c, handoffText(settings), [], agentId)
+        await db.query(`update contacts set ai_mode = 'human', ai_handoff_reason = 'audio', ai_handoff_at = now() where id = $1`, [c.id])
+        return
+      }
+      const said =
+        settings.audioMode === "transcribe"
+          ? await transcribeVoice({ ...deps, log: deps.log }, { userId: account.user_id, agentId, contactId: c.id, url: opts.audioUrl })
+          : null
+      if (!said) {
+        if (!settings.answerAll && !(await aiTalkedRecently(db, c.id, now))) return
+        await sendAi(deps, account, token, c, AUDIO_ASK_TEXT, [], agentId)
+        return
+      }
+      await saveTranscript(db, c.id, said)
+      text = said
+    }
 
     // a keyword or a story: the team's instruction for that case goes to the AI
     let trigger = pickTrigger(await listTriggers(db, account.user_id, agentId), kind, text)
@@ -150,7 +177,7 @@ async function aiTalkedRecently(db: Db, contactId: string, now: Date): Promise<b
   return rows.length > 0
 }
 
-async function sendAi(
+export async function sendAi(
   deps: DmDeps,
   account: Account,
   token: string,
@@ -183,7 +210,7 @@ async function sendAi(
 }
 
 /** The button that opens the clinic's WhatsApp with a message carrying what the person wants. */
-async function whatsappButton(
+export async function whatsappButton(
   db: Db,
   s: AiSettings,
   contactId: string,
@@ -250,4 +277,9 @@ export async function onEcho(db: Db, account: { id: string }, m: EchoEvent): Pro
     `update contacts set ai_mode = 'human', ai_handoff_reason = null, ai_handoff_at = now(), last_message_at = now() where id = $1`,
     [c.id],
   )
+}
+
+export async function userTimezone(db: Db, userId: string): Promise<string> {
+  const [u] = await db.query<{ timezone: string }>(`select timezone from users where id = $1`, [userId])
+  return u?.timezone || "America/Sao_Paulo"
 }

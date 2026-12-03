@@ -141,6 +141,7 @@ export function buildMessages(c: PromptConfig, history: HistoryItem[], text: str
 
 /** The text of a stored message body, whatever its kind. */
 export function bodyText(body: unknown): string {
-  const b = body as { text?: string; attachment?: { payload?: { text?: string } } } | null
-  return b?.text ?? b?.attachment?.payload?.text ?? ""
+  const b = body as { text?: string; transcript?: string; attachment?: { payload?: { text?: string } } } | null
+  // a voice message counts as what was said in it
+  return b?.text || b?.transcript || b?.attachment?.payload?.text || ""
 }

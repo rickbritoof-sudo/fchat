@@ -17,6 +17,9 @@ import { fmt } from "@/lib/i18n/locale"
 import { Lessons } from "./lessons"
 import { Simulator } from "./simulator"
 import { Triggers } from "./triggers"
+import { BehaviorForm } from "./behavior"
+import { userTimezone } from "@/server/ai/dm"
+import { aiActiveNow } from "@/server/ai/schedule"
 import { listTriggers } from "@/server/ai/triggers"
 
 export const generateMetadata = pageTitle((t) => t.ai.title)
@@ -30,13 +33,15 @@ async function Content({ searchParams }: { searchParams: PageProps<"/[lang]/aten
   const [agents, accounts] = await Promise.all([listAgents(db, user.id), listAccounts(db, user.id)])
   const wanted = typeof sp.agente === "string" ? sp.agente : ""
   const agent = agents.find((x) => x.id === wanted) ?? agents[0]
-  const [s, spent, models, lessons, triggers] = await Promise.all([
+  const [s, spent, models, lessons, triggers, timeZone] = await Promise.all([
     getAiSettings(db, user.id, agent.id),
     monthSpend(db, user.id),
     listModels(),
     listLessons(db, user.id, { agentId: agent.id }),
     listTriggers(db, user.id, agent.id),
+    userTimezone(db, user.id),
   ])
+  const activeNow = aiActiveNow(s.schedule, new Date(), timeZone)
   const hasInstagram = agent.accounts.some((acc) => acc.platform === "instagram")
   const withoutAgent = accounts.filter((acc) => !acc.agentId).length
   const freeModels = [FREE_ROUTER, ...models.filter((m) => m.id !== FREE_ROUTER && isFreeModel(m.id)).map((m) => m.id)].slice(0, 6)
@@ -82,6 +87,9 @@ async function Content({ searchParams }: { searchParams: PageProps<"/[lang]/aten
                       {!agent.accounts.length && <Banner tone="warning" title={a.agentNeedAccount} />}
                       {!s.knowledge.trim() && <Banner tone="warning" title={a.needKnowledge} />}
                       {budgetReached && <Banner tone="warning" title={a.budgetReached} />}
+                      {s.enabled && s.schedule.mode !== "always" && (
+                        <p className="text-sm text-muted-foreground">{fmt(a.scheduleNow, { state: activeNow ? a.scheduleActive : a.scheduleIdle })}</p>
+                      )}
                     </div>
                     <section aria-labelledby="ai-accounts" className="grid gap-3">
                       <div className="grid gap-1">
@@ -125,6 +133,19 @@ async function Content({ searchParams }: { searchParams: PageProps<"/[lang]/aten
                       whatsappMessage: s.whatsappMessage,
                     }}
                     hasInstagram={hasInstagram}
+                  />
+                ),
+                behavior: (
+                  <BehaviorForm
+                    timeZone={timeZone}
+                    values={{
+                      followupEnabled: s.followupEnabled,
+                      followupHours: s.followupHours,
+                      followupMax: s.followupMax,
+                      followupInstruction: s.followupInstruction,
+                      audioMode: s.audioMode,
+                      schedule: s.schedule,
+                    }}
                   />
                 ),
                 simulator: (

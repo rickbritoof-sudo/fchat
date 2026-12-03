@@ -19,6 +19,7 @@ import {
   getAiSettings,
   getApiKey,
   saveAgentSettings,
+  saveBehavior,
   saveApiKey,
   saveModelSettings,
   setAiEnabled,
@@ -26,6 +27,8 @@ import {
 } from "@/server/ai/settings"
 import { cleanAgentName, createAgent, deleteAgent, MAX_AGENTS, ownAgent, renameAgent, setAccountAgent } from "@/server/ai/agents"
 import type { Db } from "@/server/db"
+import type { AudioMode } from "@/server/ai/settings"
+import type { Schedule } from "@/server/ai/schedule"
 import {
   addKeywordTrigger,
   cleanKeywords,
@@ -45,7 +48,7 @@ import {
 export type SettingsState = {
   ok?: boolean
   error?: string
-  field?: "model" | "fallbackModel" | "knowledge" | "monthlyBudgetUsd" | "maxReplies" | "whatsappNumber"
+  field?: "model" | "fallbackModel" | "knowledge" | "monthlyBudgetUsd" | "maxReplies" | "whatsappNumber" | "schedule"
 }
 
 const MODEL_RE = /^[\w.-]+\/[\w.:~-]+$/
@@ -113,6 +116,34 @@ export async function saveAgent(_prev: SettingsState, form: FormData): Promise<S
     whatsappButton: text(form, "whatsappButton", 20),
     whatsappMessage: text(form, "whatsappMessage", 500),
   })
+  refresh()
+  return { ok: true }
+}
+
+/** Follow-up, voice messages and office hours of one agent. */
+export async function saveAgentBehavior(_prev: SettingsState, form: FormData): Promise<SettingsState> {
+  const user = await requireUser()
+  const t = (await getActionT()).t.ai
+  const mode = String(form.get("scheduleMode") ?? "always") as Schedule["mode"]
+  const schedule: Schedule = {
+    mode: ["always", "outside", "inside"].includes(mode) ? mode : "always",
+    days: form.getAll("days").map(Number),
+    start: text(form, "start", 5),
+    end: text(form, "end", 5),
+  }
+  if (schedule.mode !== "always" && (!schedule.days.length || !schedule.start || schedule.start === schedule.end)) {
+    return { error: t.errSchedule, field: "schedule" }
+  }
+  const db = await getDb()
+  const ok = await saveBehavior(db, user.id, String(form.get("agentId") ?? ""), {
+    followupEnabled: form.get("followupEnabled") === "on",
+    followupHours: Number(form.get("followupHours")) || 4,
+    followupMax: Number(form.get("followupMax")) || 1,
+    followupInstruction: text(form, "followupInstruction", 1000),
+    audioMode: String(form.get("audioMode") ?? "transcribe") as AudioMode,
+    schedule,
+  })
+  if (!ok) return { error: t.agentNotFound }
   refresh()
   return { ok: true }
 }
