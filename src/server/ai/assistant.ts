@@ -36,6 +36,8 @@ export async function runTurn(
     override?: Partial<AiSettings>
     /** What is already known about the contact (real DMs). */
     contact?: PromptConfig["contact"]
+    /** What fired this answer: keyword, story reply or mention, with the team's instruction. */
+    situation?: PromptConfig["situation"]
   },
 ): Promise<TurnResult> {
   const s = { ...(await getAiSettings(deps.db, opts.userId)), ...opts.override }
@@ -63,7 +65,7 @@ export async function runTurn(
   const res = await deps.ai.chat({
     apiKey,
     models: [s.model, s.fallbackModel].filter((m) => m.trim()),
-    messages: buildMessages({ ...s, lessons, whatsapp: hasWhatsapp, contact: opts.contact }, opts.history, opts.text),
+    messages: buildMessages({ ...s, lessons, whatsapp: hasWhatsapp, contact: opts.contact, situation: opts.situation }, opts.history, opts.text),
     privacy: s.privacyStrict,
   })
   await recordUsage(deps.db, {

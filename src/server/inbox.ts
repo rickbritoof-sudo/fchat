@@ -186,7 +186,8 @@ export function messagePreview(kind: string | null, body: unknown, direction: "i
   const mine = direction === "out" ? t.previewYou : ""
   if (kind === "postback") return fmt(t.previewTapped, { title: String(b.title ?? t.previewAButton) })
   if (kind === "media") return direction === "out" ? t.previewYouFile : t.sentFile
-  if (kind === "story_reply") return t.storyReply
+  if (kind === "story_mention") return t.storyMention
+  if (kind === "story_reply") return text ? `${t.storyReply}: ${text}` : t.storyReply
   return text ? `${mine}${text}` : `${mine}${t.previewMessage}`
 }
 

@@ -26,6 +26,7 @@ import {
   type ContactState,
 } from "./contact-data"
 import type { IgMessage } from "../instagram"
+import { allowedNow, listTriggers, MENTION_TEXT, pickTrigger, recordHit, situation, validLink, type InboundKind } from "./triggers"
 
 export const HUMAN_PAUSE_MS = 24 * 3600_000
 
@@ -41,12 +42,22 @@ export type DmDeps = {
 type Account = { id: string; ig_user_id: string; user_id: string }
 type ContactRow = { id: string; igsid: string; ai_mode: "auto" | "human"; ai_handoff_at: Date | null; blocked: boolean }
 
-/** Answers a patient's DM with the AI, if it applies. Never throws: an AI problem must not lose the message. */
-export async function answerDm(deps: DmDeps, account: Account, token: string, contactId: string, text: string): Promise<void> {
+/**
+ * Answers a patient's DM with the AI, if it applies. Never throws: an AI problem must not lose the message.
+ * `kind` says whether the message is a reply to a story or a mention in one (see triggers.ts).
+ */
+export async function answerDm(
+  deps: DmDeps,
+  account: Account,
+  token: string,
+  contactId: string,
+  text: string,
+  kind: InboundKind = "text",
+): Promise<void> {
   const { db } = deps
   const now = (deps.now ?? (() => new Date()))()
   try {
-    if (!text.trim()) return
+    if (!text.trim() && kind !== "story_mention") return
     const settings = await getAiSettings(db, account.user_id)
     if (!settings.enabled) return
 
@@ -60,6 +71,15 @@ export async function answerDm(deps: DmDeps, account: Account, token: string, co
     const [run] = await db.query(`select 1 from flow_runs where contact_id = $1 and status in ('running','waiting') limit 1`, [c.id])
     if (run) return
 
+    // a keyword or a story: the team's instruction for that case goes to the AI
+    let trigger = pickTrigger(await listTriggers(db, account.user_id), kind, text)
+    if (trigger && !(await allowedNow(db, trigger, c.id, now))) trigger = null
+    // a mention has no text: it is answered only when the team turned that case on
+    if (kind === "story_mention" && !trigger) return
+    // "only triggers": other messages are answered only inside a conversation the AI is already having
+    if (!settings.answerAll && !trigger && !(await aiTalkedRecently(db, c.id, now))) return
+    const question = kind === "story_mention" ? MENTION_TEXT : text
+
     const history = await loadHistory(db, c.id)
     // the message that just arrived is already stored: it goes as the question, not as history
     if (history.at(-1)?.direction === "in" && history.at(-1)?.text === text) history.pop()
@@ -72,7 +92,8 @@ export async function answerDm(deps: DmDeps, account: Account, token: string, co
         contactId: c.id,
         source: "dm",
         history,
-        text,
+        text: question,
+        situation: situation(kind, trigger),
         contact: state
           ? { fields: state.fields, tags: state.tags.map((t) => t.name), accountTags: state.accountTags }
           : undefined,
@@ -90,11 +111,15 @@ export async function answerDm(deps: DmDeps, account: Account, token: string, co
       })
       if (written && (written.fields.length || written.tags.length)) deps.log?.("ai filled contact", { contact: c.id, ...written })
     }
-    const button =
-      r.whatsapp && validWhatsappNumber(settings.whatsappNumber)
-        ? await whatsappButton(db, settings, c.id, account, r.data ?? null, state)
-        : null
-    await sendAi(deps, account, token, c, r.text, button)
+    const buttons: { title: string; url: string }[] = []
+    if (trigger?.linkUrl && trigger.linkTitle && validLink(trigger.linkUrl) && r.kind === "reply") {
+      buttons.push({ title: trigger.linkTitle.slice(0, 20), url: trigger.linkUrl })
+    }
+    if (r.whatsapp && validWhatsappNumber(settings.whatsappNumber)) {
+      buttons.push(await whatsappButton(db, settings, c.id, account, r.data ?? null, state))
+    }
+    await sendAi(deps, account, token, c, r.text, buttons)
+    if (trigger) await recordHit(db, trigger.id, c.id)
     if (r.kind === "handoff") {
       await db.query(`update contacts set ai_mode = 'human', ai_handoff_reason = $2, ai_handoff_at = now() where id = $1`, [c.id, r.reason])
       deps.log?.("ai handoff", { contact: c.id, reason: r.reason })
@@ -111,12 +136,26 @@ export async function answerDm(deps: DmDeps, account: Account, token: string, co
 /** Default text over the button when the model wrote nothing. */
 export const WHATSAPP_INVITE = "Para continuar, é só tocar no botão abaixo e falar com a nossa equipe pelo WhatsApp 😊"
 
-async function sendAi(deps: DmDeps, account: Account, token: string, c: ContactRow, text: string, button: { title: string; url: string } | null) {
-  const message: IgMessage = button
+/** Whether the AI wrote to this person in the last 24 h: the conversation it is having goes on. */
+async function aiTalkedRecently(db: Db, contactId: string, now: Date): Promise<boolean> {
+  const rows = await db.query(`select 1 from messages where contact_id = $1 and direction = 'out' and ai and created_at > $2 limit 1`, [
+    contactId,
+    new Date(now.getTime() - 24 * 3600_000),
+  ])
+  return rows.length > 0
+}
+
+async function sendAi(deps: DmDeps, account: Account, token: string, c: ContactRow, text: string, buttons: { title: string; url: string }[]) {
+  const whatsapp = buttons.some((b) => b.url.startsWith("https://wa.me/"))
+  const message: IgMessage = buttons.length
     ? {
         attachment: {
           type: "template",
-          payload: { template_type: "button", text: (text.trim() || WHATSAPP_INVITE).slice(0, 640), buttons: [{ type: "web_url", ...button }] },
+          payload: {
+            template_type: "button",
+            text: (text.trim() || WHATSAPP_INVITE).slice(0, 640),
+            buttons: buttons.slice(0, 3).map((b) => ({ type: "web_url" as const, ...b })),
+          },
         },
       }
     : { text: text.slice(0, 1000) }
@@ -125,9 +164,9 @@ async function sendAi(deps: DmDeps, account: Account, token: string, c: ContactR
   await deps.db.query(
     `insert into messages (contact_id, direction, mid, kind, body, sent_by, ai) values ($1, 'out', $2, $3, $4, 'bot', true)
      on conflict do nothing`,
-    [c.id, res.message_id ?? null, button ? "template" : "text", JSON.stringify(message)],
+    [c.id, res.message_id ?? null, buttons.length ? "template" : "text", JSON.stringify(message)],
   )
-  await deps.db.query(`update contacts set last_message_at = now()${button ? ", whatsapp_sent_at = now()" : ""} where id = $1`, [c.id])
+  await deps.db.query(`update contacts set last_message_at = now()${whatsapp ? ", whatsapp_sent_at = now()" : ""} where id = $1`, [c.id])
 }
 
 /** The button that opens the clinic's WhatsApp with a message carrying what the person wants. */
