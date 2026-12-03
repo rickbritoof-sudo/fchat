@@ -20,7 +20,7 @@ export function generateStaticParams() {
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
   return {
-    title: { template: "%s · FChat", default: "FChat by paidbyfacu" },
+    title: { template: "%s · Plugchat", default: "Plugchat" },
     description: t.common.appDescription,
   };
 }
