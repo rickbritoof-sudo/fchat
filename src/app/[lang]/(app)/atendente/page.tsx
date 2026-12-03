@@ -1,5 +1,7 @@
 import { Suspense } from "react"
-import { BotIcon, ChevronRightIcon, UserRoundIcon } from "lucide-react"
+import Link from "next/link"
+import { BotIcon, ChevronRightIcon, PlugZapIcon, UserRoundIcon } from "lucide-react"
+import { buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Banner } from "@/components/mc/feedback"
 import { Page, PageHeader } from "@/components/mc/page-header"
@@ -208,7 +210,15 @@ export default async function AssistantPage({ searchParams }: PageProps<"/[lang]
   const { t } = await getT()
   return (
     <Page>
-      <PageHeader title={t.ai.title} description={t.ai.description} />
+      <PageHeader
+        title={t.ai.title}
+        description={t.ai.description}
+        action={
+          <Link href="/atendente/coordenador" className={buttonVariants({ variant: "outline" })}>
+            <PlugZapIcon aria-hidden /> {t.ai.coordTitle}
+          </Link>
+        }
+      />
       <Suspense fallback={<Skeleton className="h-96 bg-muted" />}>
         <Content searchParams={searchParams} />
       </Suspense>
