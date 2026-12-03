@@ -197,7 +197,7 @@ describe("the AI fills the contact and hands over to WhatsApp", () => {
   })
 
   it("without a WhatsApp number the marker is dropped and plain text goes out", async () => {
-    await db.query(`update ai_settings set whatsapp_number = ''`)
+    await db.query(`update ai_agents set whatsapp_number = ''`)
     answer = "Toque no botão! [WHATSAPP]"
     await hook(dm("u1", "quero agendar", "m1"))
     expect(ig.sent[0].message).toEqual({ text: "Toque no botão!" })

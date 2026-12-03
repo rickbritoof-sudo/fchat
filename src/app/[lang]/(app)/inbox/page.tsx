@@ -40,6 +40,7 @@ import { requireUser } from "@/server/session"
 import { AiStrip, AutoRefresh, TeachAiMessage, ConversationActions, FilterMenu, InboxComposer, MarkRead, ScrollToEnd } from "./inbox-client"
 import { getDb } from "@/server/db"
 import { getAiSettings } from "@/server/ai/settings"
+import { contactAgent } from "@/server/ai/agents"
 import { contactState } from "@/server/ai/contact-data"
 import { ContactCard } from "../contacts/contact-client"
 
@@ -405,7 +406,9 @@ async function Conversation({
 }) {
   const [items, aiOn] = await Promise.all([
     conversationTimeline(userId, contact.id),
-    getDb().then((db) => getAiSettings(db, userId)).then((s) => s.enabled),
+    getDb()
+      .then(async (db) => getAiSettings(db, userId, await contactAgent(db, userId, contact.id)))
+      .then((s) => s.enabled),
   ])
   const { t } = c
   const aiReason = contact.ai_handoff_reason ? (c.ai[`reason_${contact.ai_handoff_reason}` as keyof Messages["ai"]] ?? contact.ai_handoff_reason) : null
@@ -522,7 +525,9 @@ function TimelineRow({ item, c, account }: { item: TimelineItem; c: Ctx; account
   const by = !mine
     ? null
     : item.ai
-      ? c.ai.byAi
+      ? item.ai_agent
+        ? tf(c.ai.byAgent, { name: item.ai_agent })
+        : c.ai.byAi
       : item.sent_by === "human"
         ? t.you
         : item.automation

@@ -172,8 +172,8 @@ export async function learnFromAiMessage(messageId: string, corrected: string | 
   const user = await requireUser()
   const t = (await getActionT()).t.ai
   const db = await getDb()
-  const [m] = await db.query<{ contact_id: string; body: { text?: string }; created_at: Date }>(
-    `select m.contact_id, m.body, m.created_at from messages m
+  const [m] = await db.query<{ contact_id: string; body: { text?: string }; created_at: Date; agent_id: string | null }>(
+    `select m.contact_id, m.body, m.created_at, coalesce(m.ai_agent_id, acc.ai_agent_id) agent_id from messages m
      join contacts c on c.id = m.contact_id join ig_accounts acc on acc.id = c.ig_account_id
      where m.id = $1 and acc.user_id = $2 and m.ai`,
     [messageId, user.id],
@@ -186,7 +186,8 @@ export async function learnFromAiMessage(messageId: string, corrected: string | 
   const question = q?.body?.text?.trim() ?? ""
   const answer = (corrected ?? m.body?.text ?? "").trim()
   if (!question || !answer) return { ok: false, error: t.lessonEmpty }
-  await addLesson(db, user.id, { kind: "example", question, answer, source: "inbox" })
+  // the lesson goes to the agent that wrote the answer (or that answers this account now)
+  await addLesson(db, user.id, { kind: "example", question, answer, source: "inbox" }, m.agent_id ?? undefined)
   refresh()
   return { ok: true }
 }

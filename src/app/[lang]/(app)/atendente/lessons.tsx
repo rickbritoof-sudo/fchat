@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useT } from "@/components/i18n"
 import { cn } from "@/lib/utils"
 import { editLesson, removeLesson, saveLesson } from "./actions"
+import { useAgent } from "./agent-context"
 
 export type LessonView = { id: string; kind: "example" | "rule"; question: string; answer: string; enabled: boolean; source: "manual" | "inbox" | "simulator" }
 
@@ -34,6 +35,7 @@ export function Lessons({ lessons }: { lessons: LessonView[] }) {
 }
 
 function AddLesson() {
+  const agentId = useAgent()
   const { t } = useT()
   const a = t.ai
   const [kind, setKind] = useState<"rule" | "example">("rule")
@@ -42,7 +44,7 @@ function AddLesson() {
   const [pending, start] = useTransition()
   const add = () =>
     start(async () => {
-      const r = await saveLesson({ kind, question, answer, source: "manual" })
+      const r = await saveLesson(agentId, { kind, question, answer, source: "manual" })
       if (!r.ok) return void toast.error(r.error)
       setQuestion("")
       setAnswer("")

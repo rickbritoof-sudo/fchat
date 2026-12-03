@@ -3,6 +3,7 @@
 
 import type { Db } from "../db"
 import { decrypt, encrypt } from "../crypto"
+import { ownAgent } from "./agents"
 
 export type AiSettings = {
   enabled: boolean
@@ -37,42 +38,54 @@ export const DEFAULT_HANDOFF_MESSAGE = "Vou chamar alguém da nossa equipe para 
 
 const envKey = () => process.env.OPENROUTER_API_KEY?.trim() || undefined
 
-type Row = {
-  enabled: boolean
+type GlobalRow = {
   model: string
   fallback_model: string
   api_key_enc: Uint8Array | null
+  monthly_budget_usd: string | number
+  privacy_strict: boolean
+}
+
+type AgentRow = {
+  enabled: boolean
   assistant_name: string
   business_name: string
   knowledge: string
   tone: string
   handoff_message: string
-  monthly_budget_usd: string | number
   max_replies: number
-  privacy_strict: boolean
   fill_contacts: boolean
   whatsapp_number: string
   whatsapp_button: string
   whatsapp_message: string
-  answer_all?: boolean
+  answer_all: boolean
 }
 
-export async function getAiSettings(db: Db, userId: string): Promise<AiSettings> {
-  const [r] = await db.query<Row>(`select * from ai_settings where user_id = $1`, [userId])
+/**
+ * The settings an agent works with: the shared ones (key, model, limit, privacy) plus
+ * the agent's own. Without `agentId` it is the user's first agent; with null (an account
+ * with no agent) the AI is off.
+ */
+export async function getAiSettings(db: Db, userId: string, agentId?: string | null): Promise<AiSettings> {
+  const id = await ownAgent(db, userId, agentId)
+  const [[g], [r]] = await Promise.all([
+    db.query<GlobalRow>(`select model, fallback_model, api_key_enc, monthly_budget_usd, privacy_strict from ai_settings where user_id = $1`, [userId]),
+    id ? db.query<AgentRow>(`select * from ai_agents where id = $1`, [id]) : Promise.resolve([] as AgentRow[]),
+  ])
   return {
     enabled: r?.enabled ?? false,
-    model: r ? r.model : DEFAULT_MODEL,
-    fallbackModel: r?.fallback_model ?? "",
-    hasKey: !!envKey() || !!r?.api_key_enc,
+    model: g ? g.model : DEFAULT_MODEL,
+    fallbackModel: g?.fallback_model ?? "",
+    hasKey: !!envKey() || !!g?.api_key_enc,
     keyFromEnv: !!envKey(),
     assistantName: r?.assistant_name ?? "",
     businessName: r?.business_name ?? "",
     knowledge: r?.knowledge ?? "",
     tone: r?.tone ?? "",
     handoffMessage: r?.handoff_message ?? "",
-    monthlyBudgetUsd: Number(r?.monthly_budget_usd ?? 10),
+    monthlyBudgetUsd: Number(g?.monthly_budget_usd ?? 10),
     maxReplies: r?.max_replies ?? 10,
-    privacyStrict: r?.privacy_strict ?? true,
+    privacyStrict: g?.privacy_strict ?? true,
     fillContacts: r?.fill_contacts ?? true,
     whatsappNumber: r?.whatsapp_number ?? "",
     whatsappButton: r?.whatsapp_button ?? "",
@@ -81,45 +94,63 @@ export async function getAiSettings(db: Db, userId: string): Promise<AiSettings>
   }
 }
 
-export type AiSettingsInput = Omit<AiSettings, "hasKey" | "keyFromEnv" | "enabled" | "answerAll" | "fillContacts" | "whatsappNumber" | "whatsappButton" | "whatsappMessage"> &
+/** Shared by all agents: model, fallback, monthly limit and privacy. */
+export type ModelSettingsInput = Pick<AiSettings, "model" | "fallbackModel" | "monthlyBudgetUsd" | "privacyStrict">
+
+export async function saveModelSettings(db: Db, userId: string, s: ModelSettingsInput) {
+  await db.query(
+    `insert into ai_settings (user_id, model, fallback_model, monthly_budget_usd, privacy_strict) values ($1, $2, $3, $4, $5)
+     on conflict (user_id) do update set model = excluded.model, fallback_model = excluded.fallback_model,
+       monthly_budget_usd = excluded.monthly_budget_usd, privacy_strict = excluded.privacy_strict`,
+    [userId, s.model, s.fallbackModel, s.monthlyBudgetUsd, s.privacyStrict],
+  )
+}
+
+/** What each agent has of its own. */
+export type AgentSettingsInput = Pick<AiSettings, "assistantName" | "businessName" | "knowledge" | "tone" | "handoffMessage" | "maxReplies"> &
   Partial<Pick<AiSettings, "fillContacts" | "whatsappNumber" | "whatsappButton" | "whatsappMessage">>
 
-export async function saveAiSettings(db: Db, userId: string, s: AiSettingsInput) {
+/** Saves an agent's own settings; false if the agent is not this user's. */
+export async function saveAgentSettings(db: Db, userId: string, agentId: string | undefined, s: AgentSettingsInput): Promise<boolean> {
+  const id = await ownAgent(db, userId, agentId)
+  if (!id) return false
   await db.query(
-    `insert into ai_settings (user_id, model, fallback_model, assistant_name, business_name, knowledge, tone,
-                              handoff_message, monthly_budget_usd, max_replies, privacy_strict,
-                              fill_contacts, whatsapp_number, whatsapp_button, whatsapp_message)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-     on conflict (user_id) do update set
-       model = excluded.model, fallback_model = excluded.fallback_model,
-       assistant_name = excluded.assistant_name, business_name = excluded.business_name,
-       knowledge = excluded.knowledge, tone = excluded.tone, handoff_message = excluded.handoff_message,
-       monthly_budget_usd = excluded.monthly_budget_usd, max_replies = excluded.max_replies,
-       privacy_strict = excluded.privacy_strict, fill_contacts = excluded.fill_contacts,
-       whatsapp_number = excluded.whatsapp_number, whatsapp_button = excluded.whatsapp_button,
-       whatsapp_message = excluded.whatsapp_message`,
+    `update ai_agents set assistant_name = $2, business_name = $3, knowledge = $4, tone = $5, handoff_message = $6,
+       max_replies = $7, fill_contacts = $8, whatsapp_number = $9, whatsapp_button = $10, whatsapp_message = $11
+     where id = $1`,
     [
-      userId, s.model, s.fallbackModel, s.assistantName, s.businessName, s.knowledge, s.tone, s.handoffMessage,
-      s.monthlyBudgetUsd, s.maxReplies, s.privacyStrict,
+      id, s.assistantName, s.businessName, s.knowledge, s.tone, s.handoffMessage, s.maxReplies,
       s.fillContacts ?? true, (s.whatsappNumber ?? "").replace(/\D/g, ""), s.whatsappButton ?? "", s.whatsappMessage ?? "",
     ],
   )
+  return true
 }
 
-export async function setAiEnabled(db: Db, userId: string, enabled: boolean) {
-  await db.query(
-    `insert into ai_settings (user_id, enabled) values ($1, $2)
-     on conflict (user_id) do update set enabled = excluded.enabled`,
-    [userId, enabled],
-  )
+export type AiSettingsInput = ModelSettingsInput & AgentSettingsInput
+
+/** Both at once: the shared settings and the agent's (the first agent when none is given). */
+export async function saveAiSettings(db: Db, userId: string, s: AiSettingsInput, agentId?: string) {
+  await saveModelSettings(db, userId, s)
+  await saveAgentSettings(db, userId, agentId, s)
 }
 
-export async function setAnswerAll(db: Db, userId: string, answerAll: boolean) {
-  await db.query(
-    `insert into ai_settings (user_id, answer_all) values ($1, $2)
-     on conflict (user_id) do update set answer_all = excluded.answer_all`,
-    [userId, answerAll],
-  )
+export async function setAiEnabled(db: Db, userId: string, enabled: boolean, agentId?: string): Promise<boolean> {
+  const id = await ownAgent(db, userId, agentId)
+  if (!id) return false
+  await db.query(`update ai_agents set enabled = $2 where id = $1`, [id, enabled])
+  return true
+}
+
+/** Turns off every agent (when the key is removed). */
+export async function disableAllAgents(db: Db, userId: string) {
+  await db.query(`update ai_agents set enabled = false where user_id = $1`, [userId])
+}
+
+export async function setAnswerAll(db: Db, userId: string, answerAll: boolean, agentId?: string): Promise<boolean> {
+  const id = await ownAgent(db, userId, agentId)
+  if (!id) return false
+  await db.query(`update ai_agents set answer_all = $2 where id = $1`, [id, answerAll])
+  return true
 }
 
 /** Saves the key encrypted; an empty string removes it. */
@@ -151,11 +182,11 @@ export async function monthSpend(db: Db, userId: string, now = new Date()): Prom
 
 export async function recordUsage(
   db: Db,
-  u: { userId: string; contactId?: string | null; source: "dm" | "simulator" | "import"; model: string; promptTokens: number; completionTokens: number; costUsd: number },
+  u: { userId: string; agentId?: string | null; contactId?: string | null; source: "dm" | "simulator" | "import"; model: string; promptTokens: number; completionTokens: number; costUsd: number },
 ) {
   await db.query(
-    `insert into ai_usage (user_id, contact_id, source, model, prompt_tokens, completion_tokens, cost_usd)
-     values ($1, $2, $3, $4, $5, $6, $7)`,
-    [u.userId, u.contactId ?? null, u.source, u.model, u.promptTokens, u.completionTokens, u.costUsd],
+    `insert into ai_usage (user_id, agent_id, contact_id, source, model, prompt_tokens, completion_tokens, cost_usd)
+     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [u.userId, u.agentId ?? null, u.contactId ?? null, u.source, u.model, u.promptTokens, u.completionTokens, u.costUsd],
   )
 }

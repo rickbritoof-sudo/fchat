@@ -15,6 +15,7 @@ import type { AiClient } from "./openrouter"
 import { runTurn } from "./assistant"
 import { bodyText, HISTORY_LIMIT, type HistoryItem } from "./prompt"
 import { getAiSettings, type AiSettings } from "./settings"
+import { accountAgent } from "./agents"
 import {
   applyContactData,
   contactState,
@@ -58,7 +59,10 @@ export async function answerDm(
   const now = (deps.now ?? (() => new Date()))()
   try {
     if (!text.trim() && kind !== "story_mention") return
-    const settings = await getAiSettings(db, account.user_id)
+    // the agent of this account answers; an account with no agent has no AI
+    const agentId = await accountAgent(db, account.id)
+    if (!agentId) return
+    const settings = await getAiSettings(db, account.user_id, agentId)
     if (!settings.enabled) return
 
     const [c] = await db.query<ContactRow>(`select id, igsid, ai_mode, ai_handoff_at, blocked from contacts where id = $1`, [contactId])
@@ -72,7 +76,7 @@ export async function answerDm(
     if (run) return
 
     // a keyword or a story: the team's instruction for that case goes to the AI
-    let trigger = pickTrigger(await listTriggers(db, account.user_id), kind, text)
+    let trigger = pickTrigger(await listTriggers(db, account.user_id, agentId), kind, text)
     if (trigger && !(await allowedNow(db, trigger, c.id, now))) trigger = null
     // a mention has no text: it is answered only when the team turned that case on
     if (kind === "story_mention" && !trigger) return
@@ -89,6 +93,7 @@ export async function answerDm(
       { db, ai: deps.ai, encKey: deps.encKey, now: deps.now },
       {
         userId: account.user_id,
+        agentId,
         contactId: c.id,
         source: "dm",
         history,
@@ -118,7 +123,7 @@ export async function answerDm(
     if (r.whatsapp && validWhatsappNumber(settings.whatsappNumber)) {
       buttons.push(await whatsappButton(db, settings, c.id, account, r.data ?? null, state))
     }
-    await sendAi(deps, account, token, c, r.text, buttons)
+    await sendAi(deps, account, token, c, r.text, buttons, agentId)
     if (trigger) await recordHit(db, trigger.id, c.id)
     if (r.kind === "handoff") {
       await db.query(`update contacts set ai_mode = 'human', ai_handoff_reason = $2, ai_handoff_at = now() where id = $1`, [c.id, r.reason])
@@ -145,7 +150,15 @@ async function aiTalkedRecently(db: Db, contactId: string, now: Date): Promise<b
   return rows.length > 0
 }
 
-async function sendAi(deps: DmDeps, account: Account, token: string, c: ContactRow, text: string, buttons: { title: string; url: string }[]) {
+async function sendAi(
+  deps: DmDeps,
+  account: Account,
+  token: string,
+  c: ContactRow,
+  text: string,
+  buttons: { title: string; url: string }[],
+  agentId: string,
+) {
   const whatsapp = buttons.some((b) => b.url.startsWith("https://wa.me/"))
   const message: IgMessage = buttons.length
     ? {
@@ -162,9 +175,9 @@ async function sendAi(deps: DmDeps, account: Account, token: string, c: ContactR
   const recipient: IgRecipient = { id: c.igsid }
   const res = await deps.ig.sendMessage(token, account.ig_user_id, recipient, message)
   await deps.db.query(
-    `insert into messages (contact_id, direction, mid, kind, body, sent_by, ai) values ($1, 'out', $2, $3, $4, 'bot', true)
+    `insert into messages (contact_id, direction, mid, kind, body, sent_by, ai, ai_agent_id) values ($1, 'out', $2, $3, $4, 'bot', true, $5)
      on conflict do nothing`,
-    [c.id, res.message_id ?? null, buttons.length ? "template" : "text", JSON.stringify(message)],
+    [c.id, res.message_id ?? null, buttons.length ? "template" : "text", JSON.stringify(message), agentId],
   )
   await deps.db.query(`update contacts set last_message_at = now()${whatsapp ? ", whatsapp_sent_at = now()" : ""} where id = $1`, [c.id])
 }

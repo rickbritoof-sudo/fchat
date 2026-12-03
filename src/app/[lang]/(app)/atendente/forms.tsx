@@ -12,9 +12,11 @@ import { useT } from "@/components/i18n"
 import { keepValues } from "@/lib/keep-values"
 import { fmt } from "@/lib/i18n/locale"
 import { cleanPasted, looksPasted } from "@/lib/clean-paste"
-import { importKnowledge, removeKey, saveKey, saveSettings, toggleAi, type KeyState, type SettingsState } from "./actions"
+import { importKnowledge, removeKey, saveAgent, saveKey, saveModel, toggleAi, type KeyState, type SettingsState } from "./actions"
+import { useAgent } from "./agent-context"
 
 export function AiToggle({ enabled, canEnable }: { enabled: boolean; canEnable: boolean }) {
+  const agentId = useAgent()
   const { t } = useT()
   const [pending, start] = useTransition()
   const [on, setOn] = useOptimistic(enabled)
@@ -26,7 +28,7 @@ export function AiToggle({ enabled, canEnable }: { enabled: boolean; canEnable: 
         onCheckedChange={(next) =>
           start(async () => {
             setOn(next)
-            const r = await toggleAi(next).catch(() => ({ ok: false as const, error: t.ai.errToggle }))
+            const r = await toggleAi(agentId, next).catch(() => ({ ok: false as const, error: t.ai.errToggle }))
             if (r.ok) toast.success(next ? t.ai.enabled : t.ai.disabled)
             else toast.error(r.error)
           })
@@ -96,39 +98,10 @@ export function KeyForm({ hasKey }: { hasKey: boolean }) {
 /** Above this, free models get slow or answer empty. */
 const LONG_KNOWLEDGE = 12_000
 
-export type SettingsValues = {
-  businessName: string
-  assistantName: string
-  model: string
-  fallbackModel: string
-  knowledge: string
-  tone: string
-  handoffMessage: string
-  monthlyBudgetUsd: number
-  maxReplies: number
-  privacyStrict: boolean
-  fillContacts: boolean
-  whatsappNumber: string
-  whatsappButton: string
-  whatsappMessage: string
-}
-
-export function SettingsForm({
-  values,
-  models,
-  freeModels,
-  hasInstagram,
-}: {
-  values: SettingsValues
-  models: { id: string; label: string }[]
-  freeModels: string[]
-  hasInstagram: boolean
-}) {
+function useSettingsForm(save: (prev: SettingsState, form: FormData) => Promise<SettingsState>) {
   const { t } = useT()
   const a = t.ai
-  const [knowledge, setKnowledge] = useState(values.knowledge)
-  const [model, setModel] = useState(values.model)
-  const [state, action, pending] = useActionState<SettingsState, FormData>(saveSettings, {})
+  const [state, action, pending] = useActionState<SettingsState, FormData>(save, {})
   useEffect(() => {
     if (state.ok) toast.success(a.saved)
   }, [state, a])
@@ -141,20 +114,34 @@ export function SettingsForm({
     ) : (
       <span className="text-xs font-normal text-muted-foreground">{text}</span>
     )
-  const cls = "grid gap-1.5 text-sm font-medium"
+  const footer = (
+    <>
+      {state.error && !state.field && (
+        <p role="alert" className="text-sm text-destructive">
+          {state.error}
+        </p>
+      )}
+      <div>
+        <Button type="submit" loading={pending}>
+          {a.save}
+        </Button>
+      </div>
+    </>
+  )
+  return { a, action, err, hint, footer }
+}
+
+const cls = "grid gap-1.5 text-sm font-medium"
+
+export type ModelValues = { model: string; fallbackModel: string; monthlyBudgetUsd: number; privacyStrict: boolean }
+
+/** Shared by every agent: model, fallback, monthly limit and privacy. */
+export function ModelForm({ values, models, freeModels }: { values: ModelValues; models: { id: string; label: string }[]; freeModels: string[] }) {
+  const { a, action, err, hint, footer } = useSettingsForm(saveModel)
+  const [model, setModel] = useState(values.model)
   return (
     <form onSubmit={keepValues(action)} className="grid gap-5 rounded-md bg-card p-4 shadow-card sm:p-5" noValidate>
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className={cls}>
-          {a.businessName}
-          <Input name="businessName" defaultValue={values.businessName} maxLength={120} />
-          {hint(undefined, a.businessNameHint)}
-        </label>
-        <label className={cls}>
-          {a.assistantName}
-          <Input name="assistantName" defaultValue={values.assistantName} maxLength={60} />
-          {hint(undefined, a.assistantNameHint)}
-        </label>
         <label className={cls}>
           {a.model}
           <Input
@@ -210,6 +197,58 @@ export function SettingsForm({
           </span>
         </label>
       </div>
+      <label className={`${cls} sm:max-w-[calc(50%-0.5rem)]`}>
+        {a.budget}
+        <Input
+          name="monthlyBudgetUsd"
+          type="number"
+          min={0}
+          max={1000}
+          step="0.01"
+          inputMode="decimal"
+          defaultValue={values.monthlyBudgetUsd}
+          aria-invalid={!!err("monthlyBudgetUsd") || undefined}
+        />
+        {hint("monthlyBudgetUsd", a.budgetHint)}
+      </label>
+      {footer}
+    </form>
+  )
+}
+
+export type AgentValues = {
+  businessName: string
+  assistantName: string
+  knowledge: string
+  tone: string
+  handoffMessage: string
+  maxReplies: number
+  fillContacts: boolean
+  whatsappNumber: string
+  whatsappButton: string
+  whatsappMessage: string
+}
+
+/** What one agent knows and how it talks. */
+export function AgentForm({ values, hasInstagram }: { values: AgentValues; hasInstagram: boolean }) {
+  const agentId = useAgent()
+  const { a, action, err, hint, footer } = useSettingsForm(saveAgent)
+  const [knowledge, setKnowledge] = useState(values.knowledge)
+  return (
+    <form onSubmit={keepValues(action)} className="grid gap-5 rounded-md bg-card p-4 shadow-card sm:p-5" noValidate>
+      <input type="hidden" name="agentId" value={agentId} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className={cls}>
+          {a.businessName}
+          <Input name="businessName" defaultValue={values.businessName} maxLength={120} />
+          {hint(undefined, a.businessNameHint)}
+        </label>
+        <label className={cls}>
+          {a.assistantName}
+          <Input name="assistantName" defaultValue={values.assistantName} maxLength={60} />
+          {hint(undefined, a.assistantNameHint)}
+        </label>
+      </div>
       <ImportPanel hasInstagram={hasInstagram} onDraft={(draft, mode) => setKnowledge((k) => (mode === "append" && k.trim() ? `${k.trim()}\n\n${draft}` : draft))} />
       <label className={cls}>
         <span className="flex flex-wrap items-center justify-between gap-2">
@@ -260,20 +299,6 @@ export function SettingsForm({
           {hint(undefined, a.handoffHint)}
         </label>
         <label className={cls}>
-          {a.budget}
-          <Input
-            name="monthlyBudgetUsd"
-            type="number"
-            min={0}
-            max={1000}
-            step="0.01"
-            inputMode="decimal"
-            defaultValue={values.monthlyBudgetUsd}
-            aria-invalid={!!err("monthlyBudgetUsd") || undefined}
-          />
-          {hint("monthlyBudgetUsd", a.budgetHint)}
-        </label>
-        <label className={cls}>
           {a.maxReplies}
           <Input name="maxReplies" type="number" min={0} max={50} step={1} defaultValue={values.maxReplies} aria-invalid={!!err("maxReplies") || undefined} />
           {hint("maxReplies", a.maxRepliesHint)}
@@ -315,21 +340,13 @@ export function SettingsForm({
           {hint(undefined, a.whatsappMessageHint)}
         </label>
       </fieldset>
-      {state.error && !state.field && (
-        <p role="alert" className="text-sm text-destructive">
-          {state.error}
-        </p>
-      )}
-      <div>
-        <Button type="submit" loading={pending}>
-          {a.save}
-        </Button>
-      </div>
+      {footer}
     </form>
   )
 }
 
 function ImportPanel({ hasInstagram, onDraft }: { hasInstagram: boolean; onDraft: (draft: string, mode: "replace" | "append") => void }) {
+  const agentId = useAgent()
   const { t } = useT()
   const a = t.ai
   const [url, setUrl] = useState("")
@@ -340,7 +357,7 @@ function ImportPanel({ hasInstagram, onDraft }: { hasInstagram: boolean; onDraft
   const run = () =>
     start(async () => {
       setError("")
-      const r = await importKnowledge(url, useIg).catch(() => ({ ok: false as const, error: a.importFetch }))
+      const r = await importKnowledge(agentId, url, useIg).catch(() => ({ ok: false as const, error: a.importFetch }))
       if (r.ok) setDraft({ text: r.draft, sources: r.sources })
       else setError(r.error)
     })
