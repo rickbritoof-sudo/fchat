@@ -14,6 +14,7 @@ import { listAgents } from "@/server/ai/agents"
 import { userTimezone } from "@/server/ai/dm"
 import { coordinatorOverview } from "@/server/coordinator-panel"
 import { Drafts } from "./drafts"
+import { Keys } from "./keys"
 
 export const generateMetadata = pageTitle((t) => t.ai.coordTitle)
 
@@ -46,6 +47,19 @@ async function Content() {
           {a.coordOffText}
         </Banner>
       )}
+
+      <section aria-labelledby="coord-keys" className="grid gap-3">
+        <h2 id="coord-keys" className="text-lg">
+          {a.coordKeysTitle}
+        </h2>
+        <p className="text-sm text-muted-foreground">{a.coordKeysText}</p>
+        <div className="grid gap-3 rounded-md bg-card p-4 shadow-card sm:p-5">
+          <Keys
+            apiUrl={`${env.publicUrl()}/api/coordinator/v1`}
+            keys={o.keys.map((k) => ({ id: k.id, name: k.name, hint: k.hint, scope: k.scope, created: when(k.createdAt), lastUsed: k.lastUsedAt ? when(k.lastUsedAt) : null }))}
+          />
+        </div>
+      </section>
 
       <section aria-labelledby="coord-learn" className="grid gap-3">
         <h2 id="coord-learn" className="text-lg">

@@ -6,6 +6,7 @@ import { handleCoordinator, RateLimiter, type CoordinatorDeps } from "../coordin
 import type { AiClient, ChatMessage } from "./openrouter"
 import { saveApiKey } from "./settings"
 import { firstAgentId } from "./agents"
+import { createKey, listKeys, revokeKey } from "../coordinator-keys"
 
 const KEY = randomBytes(32).toString("base64")
 const SECRET = "coord-secret-123"
@@ -362,5 +363,69 @@ describe("coordinator API", () => {
       await expect(db.query(`insert into crm_links (contact_id, crm_system, external_crm_id) values ($1, 'wa-crm', 'x1')`, [b])).rejects.toThrow()
       await db.query(`insert into crm_links (contact_id, crm_system, external_crm_id) values ($1, 'other', 'x1')`, [b])
     })
+  })
+})
+
+describe("coordinator API keys", () => {
+  let db: Db
+  let userId: string
+  let deps: CoordinatorDeps
+  const call = (method: string, path: string, auth: string | null, body?: unknown) =>
+    handleCoordinator(deps, { method, path: path.split("/").filter(Boolean), query: new URLSearchParams(), body, authorization: auth })
+
+  beforeEach(async () => {
+    delete process.env.OPENROUTER_API_KEY
+    db = await openDb({ pgliteDir: "memory://", url: "" })
+    deps = { db, secret: undefined, ai: fakeAi().ai, encKey: KEY, version: "test", limiter: new RateLimiter() }
+    const [u] = await db.query<{ id: string }>(`insert into users (email, password_hash) values ('dona@x.com', 'x') returning id`)
+    userId = u.id
+  })
+
+  it("no secret and no key: 503; after creating a key it opens", async () => {
+    expect((await call("GET", "/health", "Bearer x")).status).toBe(503)
+    const k = await createKey(db, userId, { name: "Muse", scope: "read" })
+    if (!k.ok) throw new Error("create")
+    expect((await call("GET", "/health", "Bearer x")).status).toBe(401)
+    expect((await call("GET", "/health", `Bearer ${k.value}`)).status).toBe(200)
+  })
+
+  it("stores only a hash, lists without the value and tracks last use", async () => {
+    const k = await createKey(db, userId, { name: "Muse", scope: "read" })
+    if (!k.ok) throw new Error("create")
+    const rows = await db.query<Record<string, unknown>>(`select * from coordinator_keys`)
+    expect(JSON.stringify(rows)).not.toContain(k.value)
+    expect(JSON.stringify(await listKeys(db, userId))).not.toContain(k.value)
+    expect((await listKeys(db, userId))[0].lastUsedAt).toBeNull()
+    await call("GET", "/health", `Bearer ${k.value}`)
+    expect((await listKeys(db, userId))[0].lastUsedAt).not.toBeNull()
+  })
+
+  it("revoking one key leaves the others and the old secret working", async () => {
+    deps.secret = SECRET
+    const a = await createKey(db, userId, { name: "A", scope: "write" })
+    const b = await createKey(db, userId, { name: "B", scope: "write" })
+    if (!a.ok || !b.ok) throw new Error("create")
+    expect(await revokeKey(db, userId, a.key.id)).toBe(true)
+    expect((await call("GET", "/health", `Bearer ${a.value}`)).status).toBe(401)
+    expect((await call("GET", "/health", `Bearer ${b.value}`)).status).toBe(200)
+    expect((await call("GET", "/health", AUTH)).status).toBe(200)
+    expect(await revokeKey(db, userId, a.key.id)).toBe(false)
+  })
+
+  it("a read key reads and simulates but cannot write; a write key can", async () => {
+    const r = await createKey(db, userId, { name: "R", scope: "read" })
+    const w = await createKey(db, userId, { name: "W", scope: "write" })
+    if (!r.ok || !w.ok) throw new Error("create")
+    const body = { question: "q", answer: "a", kind: "example" }
+    const denied = await call("POST", "/lessons", `Bearer ${r.value}`, body)
+    expect(denied.status).toBe(403)
+    expect((denied.body as { error: { code: string } }).error.code).toBe("read_only_key")
+    expect((await call("POST", "/lessons", `Bearer ${w.value}`, body)).status).not.toBe(403)
+    expect((await call("POST", "/simulate", `Bearer ${r.value}`, {})).status).not.toBe(403)
+  })
+
+  it("validates name and scope", async () => {
+    expect(await createKey(db, userId, { name: "  ", scope: "read" })).toMatchObject({ ok: false, error: "name" })
+    expect(await createKey(db, userId, { name: "x", scope: "admin" as never })).toMatchObject({ ok: false, error: "scope" })
   })
 })

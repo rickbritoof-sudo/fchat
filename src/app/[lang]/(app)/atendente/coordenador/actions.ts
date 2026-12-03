@@ -5,6 +5,7 @@ import { getDb } from "@/server/db"
 import { getActionT } from "@/server/i18n"
 import { requireUser } from "@/server/session"
 import { updateLesson } from "@/server/ai/lessons"
+import { createKey, revokeKey, type KeyScope } from "@/server/coordinator-keys"
 
 export type DraftResult = { ok: true } | { ok: false; error: string }
 
@@ -30,4 +31,25 @@ export async function rejectDraft(id: string): Promise<DraftResult> {
   )
   refresh()
   return rows.length ? { ok: true } : { ok: false, error: t.lessonNotFound }
+}
+
+export type KeyResult = { ok: true; value: string } | { ok: false; error: string }
+
+/** Creates a key for an outside assistant. The value comes back once and is never stored in clear. */
+export async function makeKey(name: string, scope: string): Promise<KeyResult> {
+  const user = await requireUser()
+  const t = (await getActionT()).t.ai
+  const r = await createKey(await getDb(), user.id, { name, scope: scope as KeyScope })
+  if (!r.ok) return { ok: false, error: r.error === "name" ? t.coordKeyNeedName : r.error === "limit" ? t.coordKeyLimit : t.coordKeyBadScope }
+  refresh()
+  return { ok: true, value: r.value }
+}
+
+/** Turns off one key; the others keep working. */
+export async function removeCoordinatorKey(id: string): Promise<DraftResult> {
+  const user = await requireUser()
+  const t = (await getActionT()).t.ai
+  const done = await revokeKey(await getDb(), user.id, id)
+  refresh()
+  return done ? { ok: true } : { ok: false, error: t.coordKeyNotFound }
 }

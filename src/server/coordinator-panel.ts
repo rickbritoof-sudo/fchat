@@ -4,14 +4,16 @@
 import type { Db } from "./db"
 import { COORDINATOR_TZ, MAX_PENDING_DRAFTS } from "./coordinator"
 import { monthSpend } from "./ai/settings"
+import { hasActiveKeys, listKeys, type CoordinatorKey } from "./coordinator-keys"
 import { learningSummary, type LearningSummary } from "./ai/learning"
 
 export type CoordinatorDraft = { id: string; kind: "example" | "rule"; question: string; answer: string; createdAt: Date; agent: string }
 export type CoordinatorNote = { id: string; text: string; at: Date; contactId: string; contact: string | null }
 
 export type CoordinatorOverview = {
-  /** PLUGCHAT_COORDINATOR_SECRET is set. The value is never read here. */
+  /** The API is open: a key was created in the dashboard or PLUGCHAT_COORDINATOR_SECRET is set. Values are never read here. */
   configured: boolean
+  keys: CoordinatorKey[]
   drafts: CoordinatorDraft[]
   maxDrafts: number
   notes: CoordinatorNote[]
@@ -22,7 +24,7 @@ export type CoordinatorOverview = {
 }
 
 export async function coordinatorOverview(db: Db, userId: string, configured: boolean, notesLimit = 10): Promise<CoordinatorOverview> {
-  const [drafts, notes, [today], month, [g], learning] = await Promise.all([
+  const [drafts, notes, [today], month, [g], learning, keys, anyKey] = await Promise.all([
     db.query<{ id: string; kind: "example" | "rule"; question: string; answer: string; created_at: Date; agent: string | null }>(
       `select l.id, l.kind, l.question, l.answer, l.created_at, a.name agent
        from ai_lessons l left join ai_agents a on a.id = l.agent_id
@@ -45,9 +47,12 @@ export async function coordinatorOverview(db: Db, userId: string, configured: bo
     monthSpend(db, userId),
     db.query<{ monthly_budget_usd: string | number }>(`select monthly_budget_usd from ai_settings where user_id = $1`, [userId]),
     learningSummary(db, userId),
+    listKeys(db, userId),
+    hasActiveKeys(db),
   ])
   return {
-    configured,
+    configured: configured || anyKey,
+    keys,
     drafts: drafts.map((d) => ({ id: d.id, kind: d.kind, question: d.question, answer: d.answer, createdAt: d.created_at, agent: d.agent ?? "" })),
     maxDrafts: MAX_PENDING_DRAFTS,
     notes: notes.map((n) => ({ id: n.id, text: n.body?.text ?? "", at: n.at, contactId: n.contact_id, contact: n.name || (n.username ? `@${n.username}` : null) })),

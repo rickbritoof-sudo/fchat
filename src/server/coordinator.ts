@@ -4,6 +4,7 @@
 // The handler is a pure function of the request so it is tested without HTTP.
 
 import { safeEqual } from "./crypto"
+import { checkKey, hasActiveKeys, type KeyScope } from "./coordinator-keys"
 import type { Db } from "./db"
 import { conversationTimeline, getConversationContact, inboxCounts, listConversations, messageText, type InboxFilters } from "./inbox"
 import { listAgents, ownAgent } from "./ai/agents"
@@ -31,7 +32,7 @@ export type CoordinatorResponse = { status: number; body: unknown; headers?: Rec
 
 export type CoordinatorDeps = {
   db: Db
-  /** PLUGCHAT_COORDINATOR_SECRET; undefined = the API is closed (503). */
+  /** PLUGCHAT_COORDINATOR_SECRET (optional, old way). With no secret and no key created, the API is closed (503). */
   secret: string | undefined
   ai: AiClient
   encKey: string
@@ -102,9 +103,18 @@ export async function handleCoordinator(deps: CoordinatorDeps, req: CoordinatorR
 
 async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise<CoordinatorResponse> {
   const { db } = deps
-  if (!deps.secret) return fail(503, "coordinator_not_configured", "PLUGCHAT_COORDINATOR_SECRET is not set")
-  if (!req.authorization || !safeEqual(req.authorization, `Bearer ${deps.secret}`)) {
-    return fail(401, "unauthorized", "missing or wrong secret")
+  // Two ways in: a key created in the dashboard (read or write) or the old
+  // PLUGCHAT_COORDINATOR_SECRET variable (always full access).
+  let scope: KeyScope | null = null
+  if (deps.secret && req.authorization && safeEqual(req.authorization, `Bearer ${deps.secret}`)) scope = "write"
+  else if (req.authorization?.startsWith("Bearer ")) scope = await checkKey(db, req.authorization.slice(7).trim())
+  if (!scope) {
+    if (!deps.secret && !(await hasActiveKeys(db))) return fail(503, "coordinator_not_configured", "no API key was created and PLUGCHAT_COORDINATOR_SECRET is not set")
+    return fail(401, "unauthorized", "missing, wrong or revoked key")
+  }
+  // a read key only reads: GET and the simulator (it changes nothing)
+  if (scope === "read" && req.method !== "GET" && !(req.method === "POST" && req.path[0] === "simulate" && req.path.length === 1)) {
+    return fail(403, "read_only_key", "this key can only read; create a read and write key to change things")
   }
   const wait = (deps.limiter ?? defaultLimiter).hit((deps.now?.() ?? new Date()).getTime())
   if (wait > 0) return fail(429, "rate_limited", "too many requests", { "Retry-After": String(wait) })
