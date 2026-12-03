@@ -2,6 +2,13 @@ import type { Locale } from "@/lib/i18n/locale"
 import { TERMS } from "@/lib/terms"
 import { cn } from "@/lib/utils"
 
+// The license asks to keep the notice: this says where the code comes from.
+const ORIGIN: Record<Locale, string> = {
+  en: "Plugchat is based on FChat by paidbyfacu, distributed under the MIT license with the Commons Clause condition.",
+  es: "Plugchat se basa en FChat, de paidbyfacu, distribuido con la licencia MIT junto con la condición Commons Clause.",
+  pt: "O Plugchat é baseado no FChat, de paidbyfacu, distribuído com a licença MIT junto com a condição Commons Clause.",
+}
+
 /** Full text of the terms, numbered, in the page language. */
 export function TermsBody({ locale, className }: { locale: Locale; className?: string }) {
   const terms = TERMS[locale]
@@ -22,6 +29,7 @@ export function TermsBody({ locale, className }: { locale: Locale; className?: s
           ))}
         </section>
       ))}
+      <p className="border-t pt-3 text-xs text-muted-foreground">{ORIGIN[locale]}</p>
     </div>
   )
 }
