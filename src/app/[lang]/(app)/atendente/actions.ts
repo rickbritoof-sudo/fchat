@@ -8,7 +8,7 @@ import { getActionT } from "@/server/i18n"
 import { requireUser } from "@/server/session"
 import { fmt } from "@/lib/i18n/locale"
 import { runTurn } from "@/server/ai/assistant"
-import { AiError, FREE_ROUTER, httpOpenRouter, isPrivacyBlock, listModels } from "@/server/ai/openrouter"
+import { AiError, FREE_ROUTER, httpOpenRouter, isEmptyAnswer, isPrivacyBlock, listModels } from "@/server/ai/openrouter"
 import { addLesson, deleteLesson, updateLesson, type Lesson } from "@/server/ai/lessons"
 import { draftKnowledge, ImportError, readInstagram, readWebsite } from "@/server/ai/import"
 import { MAX_KNOWLEDGE, type HistoryItem } from "@/server/ai/prompt"
@@ -131,6 +131,7 @@ export async function simulate(history: SimMessage[], message: string): Promise<
     return r
   } catch (e) {
     if (isPrivacyBlock(e)) return { kind: "error", error: t.errPrivacyBlock }
+    if (isEmptyAnswer(e)) return { kind: "error", error: t.errEmptyAnswer }
     const msg = e instanceof AiError ? e.message : String(e)
     return { kind: "error", error: fmt(t.simError, { error: msg.slice(0, 200) }) }
   } finally {
@@ -181,6 +182,7 @@ export async function importKnowledge(url: string, useInstagram: boolean): Promi
       return { ok: false, error: msg }
     }
     if (isPrivacyBlock(e)) return { ok: false, error: t.errPrivacyBlock }
+    if (isEmptyAnswer(e)) return { ok: false, error: t.errEmptyAnswer }
     return { ok: false, error: fmt(t.simError, { error: (e instanceof AiError ? e.message : String(e)).slice(0, 200) }) }
   }
 }

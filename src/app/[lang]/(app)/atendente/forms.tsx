@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useT } from "@/components/i18n"
 import { keepValues } from "@/lib/keep-values"
 import { fmt } from "@/lib/i18n/locale"
+import { cleanPasted, looksPasted } from "@/lib/clean-paste"
 import { importKnowledge, removeKey, saveKey, saveSettings, toggleAi, type KeyState, type SettingsState } from "./actions"
 
 export function AiToggle({ enabled, canEnable }: { enabled: boolean; canEnable: boolean }) {
@@ -91,6 +92,9 @@ export function KeyForm({ hasKey }: { hasKey: boolean }) {
     </form>
   )
 }
+
+/** Above this, free models get slow or answer empty. */
+const LONG_KNOWLEDGE = 12_000
 
 export type SettingsValues = {
   businessName: string
@@ -206,10 +210,24 @@ export function SettingsForm({
       <label className={cls}>
         <span className="flex flex-wrap items-center justify-between gap-2">
           {a.knowledge}
-          {!knowledge.trim() && (
+          {!knowledge.trim() ? (
             <Button type="button" size="sm" variant="outline" onClick={() => setKnowledge(a.template)}>
               {a.templateButton}
             </Button>
+          ) : (
+            looksPasted(knowledge) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setKnowledge(cleanPasted(knowledge))
+                  toast.success(a.cleanDone)
+                }}
+              >
+                {a.cleanButton}
+              </Button>
+            )
           )}
         </span>
         <Textarea
@@ -221,6 +239,10 @@ export function SettingsForm({
           aria-invalid={!!err("knowledge") || undefined}
         />
         {hint("knowledge", a.knowledgeHint)}
+        {looksPasted(knowledge) && <span className="text-xs font-normal text-warning">{a.pastedWarning}</span>}
+        {knowledge.length > LONG_KNOWLEDGE && (
+          <span className="text-xs font-normal text-warning">{fmt(a.longWarning, { n: knowledge.length.toLocaleString() })}</span>
+        )}
       </label>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className={cls}>

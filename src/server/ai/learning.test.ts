@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { openDb, type Db } from "../db"
 import { encrypt } from "../crypto"
 import type { AiClient, ChatMessage } from "./openrouter"
-import { httpOpenRouter } from "./openrouter"
+import { httpOpenRouter, isEmptyAnswer } from "./openrouter"
 import { addLesson, deleteLesson, listLessons, updateLesson } from "./lessons"
 import { saveAiSettings, saveApiKey } from "./settings"
 import { runTurn } from "./assistant"
@@ -172,5 +172,32 @@ describe("draft", () => {
     await expect(draftKnowledge({ db, ai }, { userId, apiKey: "k", models: [], privacy: true, businessName: "", sources: " " })).rejects.toMatchObject({
       code: "empty",
     })
+  })
+})
+
+describe("empty answers", () => {
+  function server(answers: (string | null)[]) {
+    const sent: { model: string; models?: string[] }[] = []
+    const fetchImpl = (async (_u: unknown, init: RequestInit) => {
+      const b = JSON.parse(String(init.body))
+      sent.push({ model: b.model, models: b.models })
+      const content = answers.shift() ?? null
+      return new Response(JSON.stringify({ model: b.model, choices: [{ message: { content } }], usage: { cost: 0 } }))
+    }) as typeof fetch
+    return { ai: httpOpenRouter({ fetchImpl }), sent }
+  }
+
+  it("tries again, starting from the backup model", async () => {
+    const { ai, sent } = server([null, "Fazemos sim!"])
+    const r = await ai.chat({ apiKey: "k", models: ["openrouter/free", "google/gemma-3-27b-it:free"], messages: [] })
+    expect(r.text).toBe("Fazemos sim!")
+    expect(sent.map((s) => s.model)).toEqual(["openrouter/free", "google/gemma-3-27b-it:free"])
+  })
+
+  it("gives up after three empty answers", async () => {
+    const { ai, sent } = server([null, "", "  "])
+    const err = await ai.chat({ apiKey: "k", models: ["openrouter/free"], messages: [] }).catch((e) => e)
+    expect(isEmptyAnswer(err)).toBe(true)
+    expect(sent).toHaveLength(3)
   })
 })

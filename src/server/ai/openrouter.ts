@@ -24,6 +24,10 @@ export class AiError extends Error {
   get permanent() {
     return this.status === 401 || this.status === 402 || this.status === 403
   }
+  /** Empty answers and provider errors: worth one more try. Not 429, which only spends the daily quota. */
+  get retryable() {
+    return this.status >= 500
+  }
 }
 
 export interface AiClient {
@@ -41,47 +45,70 @@ export function httpOpenRouter(opts: { appUrl?: string; fetchImpl?: typeof fetch
     async chat({ apiKey, models, messages, maxTokens = 600, privacy = true }) {
       const list = models.map((m) => m.trim()).filter(Boolean)
       if (!list.length) throw new AiError("no model", 400)
-      const res = await fetchImpl(`${base()}/chat/completions`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-          ...(opts.appUrl ? { "HTTP-Referer": opts.appUrl } : {}),
-          "X-Title": "Plugchat",
-        },
-        body: JSON.stringify({
-          // the first one is the main model; the others are tried if it fails
-          model: list[0],
-          ...(list.length > 1 ? { models: list } : {}),
-          messages,
-          temperature: 0.3,
-          max_tokens: maxTokens,
-          // patient messages: by default only providers that do not store or train on the data
-          ...(privacy ? { provider: { data_collection: "deny" } } : {}),
-        }),
-        signal: AbortSignal.timeout(45_000),
-      })
-      const json = (await res.json().catch(() => ({}))) as {
-        model?: string
-        choices?: { message?: { content?: string | null } }[]
-        usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number }
-        error?: { message?: string; code?: number | string }
+      // Free models sometimes come back empty (busy provider, or the whole budget spent
+      // on reasoning). Try again, starting from the backup model when there is one;
+      // openrouter/free picks another free model on each try.
+      const tries = [list, list.length > 1 ? list.slice(1) : list, list]
+      let last: AiError | undefined
+      for (const attempt of tries) {
+        try {
+          return await once(attempt)
+        } catch (e) {
+          if (!(e instanceof AiError) || !e.retryable) throw e
+          last = e
+        }
       }
-      if (!res.ok || json.error) {
-        throw new AiError(json.error?.message ?? `HTTP ${res.status}`, res.ok ? 502 : res.status, json.error?.code)
-      }
-      const text = json.choices?.[0]?.message?.content?.trim() ?? ""
-      if (!text) throw new AiError("empty answer", 502)
-      return {
-        text,
-        model: json.model ?? list[0],
-        promptTokens: json.usage?.prompt_tokens ?? 0,
-        completionTokens: json.usage?.completion_tokens ?? 0,
-        costUsd: Number(json.usage?.cost ?? 0) || 0,
+      throw last!
+
+      async function once(list: string[]): Promise<ChatResult> {
+        const res = await fetchImpl(`${base()}/chat/completions`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+            ...(opts.appUrl ? { "HTTP-Referer": opts.appUrl } : {}),
+            "X-Title": "Plugchat",
+          },
+          body: JSON.stringify({
+            // the first one is the main model; the others are tried if it fails
+            model: list[0],
+            ...(list.length > 1 ? { models: list } : {}),
+            messages,
+            temperature: 0.3,
+            // room for models that think before answering; the answer itself stays short
+            max_tokens: Math.max(maxTokens, 1500),
+            reasoning: { effort: "low", exclude: true },
+            // patient messages: by default only providers that do not store or train on the data
+            ...(privacy ? { provider: { data_collection: "deny" } } : {}),
+          }),
+          signal: AbortSignal.timeout(45_000),
+        })
+        const json = (await res.json().catch(() => ({}))) as {
+          model?: string
+          choices?: { message?: { content?: string | null } }[]
+          usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number }
+          error?: { message?: string; code?: number | string }
+        }
+        if (!res.ok || json.error) {
+          throw new AiError(json.error?.message ?? `HTTP ${res.status}`, res.ok ? 502 : res.status, json.error?.code)
+        }
+        const text = json.choices?.[0]?.message?.content?.trim() ?? ""
+        if (!text) throw new AiError(EMPTY_ANSWER, 502)
+        return {
+          text,
+          model: json.model ?? list[0],
+          promptTokens: json.usage?.prompt_tokens ?? 0,
+          completionTokens: json.usage?.completion_tokens ?? 0,
+          costUsd: Number(json.usage?.cost ?? 0) || 0,
+        }
       }
     },
   }
 }
+
+export const EMPTY_ANSWER = "empty answer"
+/** The model answered nothing, even after trying again. */
+export const isEmptyAnswer = (e: unknown) => e instanceof AiError && e.message === EMPTY_ANSWER
 
 /** The free router: OpenRouter picks one of its free models for each request. */
 export const FREE_ROUTER = "openrouter/free"
