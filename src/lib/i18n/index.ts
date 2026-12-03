@@ -4,6 +4,7 @@ import { settings } from "./messages/settings"
 import { home } from "./messages/home"
 import { automations, wizard } from "./messages/automations"
 import { conectar } from "./messages/conectar"
+import { facebook } from "./messages/facebook"
 import { contacts } from "./messages/contacts"
 import { inbox } from "./messages/inbox"
 import { auth } from "./messages/auth"
@@ -14,7 +15,7 @@ import { ui } from "./messages/ui"
  * Every dashboard text, by namespace. Each namespace has the same keys in "es" and "en",
  * which defineMessages checks. New texts always go in both languages.
  */
-const namespaces = { common, settings, home, automations, wizard, conectar, contacts, inbox, auth, legal, ui }
+const namespaces = { common, settings, home, automations, wizard, conectar, facebook, contacts, inbox, auth, legal, ui }
 
 export type Messages = { [K in keyof typeof namespaces]: (typeof namespaces)[K]["es"] }
 

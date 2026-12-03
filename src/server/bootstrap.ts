@@ -55,7 +55,7 @@ export async function importAccountFromEnv(db: Db, ig: InstagramClient) {
   const fingerprint = createHash("sha256").update(token).digest("hex")
   const [seen] = await db.query<{ value: string }>(`select value from app_settings where key = 'imported_token'`)
   const [existing] = await db.query<{ id: string; access_token_enc: Uint8Array; status: string }>(
-    `select id, access_token_enc, status from ig_accounts order by created_at limit 1`,
+    `select id, access_token_enc, status from ig_accounts where platform = 'instagram' order by created_at limit 1`,
   )
   const key = await secrets.tokenEncKey()
   // already imported, or the same as the active account's: nothing to do, without spending a Meta call

@@ -14,22 +14,28 @@ import type { Messages } from "@/lib/i18n"
 import { fmt } from "@/lib/i18n/locale"
 import { rich } from "@/lib/i18n/rich"
 import { getT, pageTitle } from "@/server/i18n"
-import { getSetting, igApp, secrets } from "@/server/config"
+import { fbApp, getSetting, igApp, secrets } from "@/server/config"
+import { FB_SCOPES, FB_WEBHOOK_FIELDS } from "@/server/facebook"
 import { env } from "@/server/env"
 import { homeSummary, listAccounts, type AccountRow } from "@/server/queries"
 import { requireUser } from "@/server/session"
-import { CopyChip, CopyField, IgAppForm } from "./conectar-client"
+import { CopyChip, CopyField, FbAppForm, IgAppForm } from "./conectar-client"
 import { ResubscribeButton } from "./resubscribe-button"
 
 export const generateMetadata = pageTitle((t) => t.conectar.title)
 
 type T = Messages["conectar"]
 
-const errors = (t: T): Record<string, string> => ({
+const errors = (t: T, f: Messages["facebook"]): Record<string, string> => ({
   denied: t.errDenied,
   state: t.errState,
   exchange: t.errExchange,
   config: t.errConfig,
+  fbconfig: f.errConfig,
+  fbdenied: f.errDenied,
+  fbexchange: f.errExchange,
+  fbnopages: f.errNoPages,
+  fbsubscribe: f.errSubscribe,
 })
 
 /** Bold words inside a translated sentence. */
@@ -41,21 +47,22 @@ async function Banners({ searchParams }: { searchParams: PageProps<"/[lang]/cone
   const [sp, { t: all }] = await Promise.all([searchParams, getT()])
   const t = all.conectar
   if (sp.connected) {
+    const fb = sp.connected === "facebook"
     return (
       <Banner
         tone="success"
-        title={t.connectedTitle}
+        title={fb ? all.facebook.connectedTitle : t.connectedTitle}
         action={
           <Link href="/automations/plantillas?bienvenida=1" className={buttonVariants({ size: "sm" })}>
             {t.createFirst}
           </Link>
         }
       >
-        {t.connectedText}
+        {fb ? all.facebook.connectedText : t.connectedText}
       </Banner>
     )
   }
-  const err = typeof sp.error === "string" ? errors(t)[sp.error] : undefined
+  const err = typeof sp.error === "string" ? errors(t, all.facebook)[sp.error] : undefined
   if (err) return <Banner tone="danger" title={t.failedTitle}>{err}</Banner>
   if (sp.bienvenida) {
     return (
@@ -73,66 +80,98 @@ function statusOf(a: AccountRow, t: T) {
   return <StatusBadge status="stopped" label={t.statusMissing} />
 }
 
+function AccountList({ accounts, t, reconnectHref }: { accounts: AccountRow[]; t: T; reconnectHref: string }) {
+  return (
+    <ul className="grid gap-2">
+      {accounts.map((a) => (
+        <li key={a.id} className="flex flex-wrap items-center gap-3 rounded-md border border-border p-3">
+          <Avatar size="lg">
+            {a.profile_pic_url && <AvatarImage src={a.profile_pic_url} alt="" />}
+            <AvatarFallback>{a.username.slice(0, 1).toUpperCase()}</AvatarFallback>
+          </Avatar>
+          <div className="grid min-w-0 flex-1 gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="truncate font-semibold">{a.platform === "facebook" ? a.username : `@${a.username}`}</span>
+              {statusOf(a, t)}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {a.status !== "ok"
+                ? `${t.reconnectToReply} · `
+                : a.platform === "facebook"
+                  ? ""
+                  : `${fmt(t.renews, { n: daysLeft(a.token_expires_at) })} · `}
+              {a.webhooks_subscribed ? t.webhooksOn : t.webhooksOff}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <ResubscribeButton accountId={a.id} username={a.username} />
+            <a href={reconnectHref} className={buttonVariants({ size: "sm", variant: a.status === "ok" ? "ghost" : "default" })}>
+              {t.reconnect}
+            </a>
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 async function Channels() {
   const user = await requireUser()
-  const [accounts, app, { t: all }] = await Promise.all([listAccounts(user.id), igApp().catch(() => null), getT()])
+  const [accounts, app, fbapp, { t: all }] = await Promise.all([
+    listAccounts(user.id),
+    igApp().catch(() => null),
+    fbApp().catch(() => null),
+    getT(),
+  ])
   const t = all.conectar
+  const f = all.facebook
+  const ig = accounts.filter((a) => a.platform !== "facebook")
+  const pages = accounts.filter((a) => a.platform === "facebook")
   return (
     <section aria-labelledby="canales" className="grid gap-3">
       <h2 id="canales" className="text-lg">
         {t.channels}
       </h2>
       <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div className="grid content-start gap-3 rounded-lg bg-card p-4 shadow-card sm:p-5">
-          <div className="flex flex-wrap items-center gap-3">
-            <ChannelBadge channel="instagram" className="size-9 rounded-md" />
-            <span className="grid flex-1 gap-0.5">
-              <span className="font-semibold">Instagram</span>
-              <span className="text-xs text-muted-foreground">{t.igText}</span>
-            </span>
-            {accounts.length === 0 &&
-              (app ? (
-                <a href="/api/instagram/connect" className={buttonVariants()}>
-                  {t.connectInstagram}
-                </a>
-              ) : (
-                <span className="text-xs font-medium text-muted-foreground">{t.notConnected}</span>
-              ))}
+        <div className="grid content-start gap-3">
+          <div className="grid content-start gap-3 rounded-lg bg-card p-4 shadow-card sm:p-5">
+            <div className="flex flex-wrap items-center gap-3">
+              <ChannelBadge channel="instagram" className="size-9 rounded-md" />
+              <span className="grid flex-1 gap-0.5">
+                <span className="font-semibold">Instagram</span>
+                <span className="text-xs text-muted-foreground">{t.igText}</span>
+              </span>
+              {ig.length === 0 &&
+                (app ? (
+                  <a href="/api/instagram/connect" className={buttonVariants()}>
+                    {t.connectInstagram}
+                  </a>
+                ) : (
+                  <span className="text-xs font-medium text-muted-foreground">{t.notConnected}</span>
+                ))}
+            </div>
+            {ig.length > 0 && <AccountList accounts={ig} t={t} reconnectHref="/api/instagram/connect" />}
           </div>
-          {accounts.length > 0 && (
-            <ul className="grid gap-2">
-              {accounts.map((a) => (
-                <li key={a.id} className="flex flex-wrap items-center gap-3 rounded-md border border-border p-3">
-                  <Avatar size="lg">
-                    {a.profile_pic_url && <AvatarImage src={a.profile_pic_url} alt="" />}
-                    <AvatarFallback>{a.username.slice(0, 1).toUpperCase()}</AvatarFallback>
-                  </Avatar>
-                  <div className="grid min-w-0 flex-1 gap-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate font-semibold">@{a.username}</span>
-                      {statusOf(a, t)}
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {a.status === "ok"
-                        ? fmt(t.renews, { n: daysLeft(a.token_expires_at) })
-                        : t.reconnectToReply}
-                      {" · "}
-                      {a.webhooks_subscribed ? t.webhooksOn : t.webhooksOff}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <ResubscribeButton accountId={a.id} username={a.username} />
-                    <a
-                      href="/api/instagram/connect"
-                      className={buttonVariants({ size: "sm", variant: a.status === "ok" ? "ghost" : "default" })}
-                    >
-                      {t.reconnect}
-                    </a>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
+          <div className="grid content-start gap-3 rounded-lg bg-card p-4 shadow-card sm:p-5">
+            <div className="flex flex-wrap items-center gap-3">
+              <ChannelBadge channel="facebook" className="size-9 rounded-md" />
+              <span className="grid flex-1 gap-0.5">
+                <span className="font-semibold">Facebook</span>
+                <span className="text-xs text-muted-foreground">{f.cardText}</span>
+              </span>
+              {pages.length === 0 &&
+                (fbapp ? (
+                  <a href="/api/facebook/connect" className={buttonVariants()}>
+                    {f.connect}
+                  </a>
+                ) : (
+                  <a href="#facebook" className="text-xs font-medium text-link hover:underline">
+                    {t.notConnected}
+                  </a>
+                ))}
+            </div>
+            {pages.length > 0 && <AccountList accounts={pages} t={t} reconnectHref="/api/facebook/connect" />}
+          </div>
         </div>
         <div className="grid content-start gap-2 rounded-lg bg-card/70 p-4 shadow-card sm:p-5" aria-disabled>
           <div className="flex items-center gap-3">
@@ -217,7 +256,7 @@ async function Guide() {
   const minutes = (n: number) => (n === 1 ? t.min1 : fmt(t.minN, { n }))
   const url = env.publicUrl()
   const isPublic = url.startsWith("https://")
-  const connected = accounts.length > 0
+  const connected = accounts.some((a) => a.platform !== "facebook")
   const tested = summary.comments > 0
 
   const steps: Step[] = [
@@ -403,6 +442,134 @@ async function Guide() {
   )
 }
 
+async function FacebookGuide() {
+  const user = await requireUser()
+  const [app, accounts, verifyToken, { t: all }] = await Promise.all([
+    fbApp().catch(() => null),
+    listAccounts(user.id),
+    secrets.webhookVerify(),
+    getT(),
+  ])
+  const t = all.conectar
+  const f = all.facebook
+  const minutes = (n: number) => (n === 1 ? t.min1 : fmt(t.minN, { n }))
+  const url = env.publicUrl()
+  const connected = accounts.some((a) => a.platform === "facebook")
+  const steps: Step[] = [
+    {
+      title: f.f1,
+      time: minutes(3),
+      manual: true,
+      done: !!app || connected,
+      body: (
+        <>
+          <List>
+            <li>{b(f.f1a)}</li>
+            <li>{b(f.f1b)}</li>
+            <li>
+              {f.f1c}{" "}
+              {FB_SCOPES.map((s) => (
+                <CopyChip key={s} value={s} />
+              ))}
+            </li>
+          </List>
+          <a href={META_APPS} target="_blank" rel="noreferrer" className={cn(buttonVariants({ variant: "outline" }), "w-fit")}>
+            {t.openMeta} <ExternalLinkIcon aria-hidden />
+          </a>
+        </>
+      ),
+    },
+    {
+      title: f.f2,
+      time: minutes(1),
+      done: !!app,
+      body:
+        app?.source === "env" ? (
+          <p className="text-muted-foreground">{f.f2Env}</p>
+        ) : (
+          <>
+            <Where>{f.f2Where}</Where>
+            <FbAppForm savedId={app?.appId} savedConfigId={app?.configId} />
+          </>
+        ),
+    },
+    {
+      title: f.f3,
+      time: minutes(2),
+      manual: true,
+      done: connected,
+      body: (
+        <>
+          <Where>{f.f3Where}</Where>
+          <p className="text-muted-foreground">{f.f3a}</p>
+          <CopyField label={t.callbackUrl} value={`${url}/webhook`} />
+          <CopyField label={t.verifyToken} value={verifyToken} secret />
+          <p>
+            {f.f3b}{" "}
+            {FB_WEBHOOK_FIELDS.map((s) => (
+              <CopyChip key={s} value={s} />
+            ))}
+          </p>
+        </>
+      ),
+    },
+    {
+      title: f.f4,
+      time: minutes(1),
+      manual: true,
+      done: connected,
+      body: (
+        <>
+          <Where>{f.f4Where}</Where>
+          <CopyField label={t.redirectUri} value={`${url}/api/facebook/callback`} hint={t.redirectHint} />
+        </>
+      ),
+    },
+    {
+      title: f.f5,
+      time: minutes(2),
+      done: connected,
+      body: (
+        <>
+          <p className="text-muted-foreground">{f.f5Text}</p>
+          {app ? (
+            <a href="/api/facebook/connect" className={cn(buttonVariants(), "w-fit")}>
+              {connected ? f.connectMore : f.connect}
+            </a>
+          ) : (
+            <p className="text-xs text-muted-foreground">{f.f5NoApp}</p>
+          )}
+          <p className="text-xs text-muted-foreground">{f.testNote}</p>
+          <p className="text-xs text-muted-foreground">{f.followNote}</p>
+        </>
+      ),
+    },
+  ]
+  const currentIndex = steps.findIndex((s) => !s.done)
+  return (
+    <section id="facebook" aria-labelledby="guia-facebook" className="grid gap-4">
+      <div className="grid gap-1">
+        <h2 id="guia-facebook" className="flex items-center gap-2 text-lg">
+          <ChannelBadge channel="facebook" className="size-7" /> {f.guideTitle}
+        </h2>
+        <p className="text-sm text-muted-foreground">{f.guideIntro}</p>
+      </div>
+      <ol className="grid gap-3">
+        {steps.map((s, i) => (
+          <StepCard
+            key={s.title}
+            n={i + 1}
+            step={s}
+            current={i === currentIndex}
+            t={t}
+            open={currentIndex !== -1 && i >= currentIndex && steps.slice(currentIndex, i).every((p) => p.manual)}
+          />
+        ))}
+      </ol>
+    </section>
+  )
+}
+
 export default async function ConectarPage({ searchParams }: PageProps<"/[lang]/conectar">) {
   const t = (await getT()).t.conectar
   return (
@@ -421,6 +588,9 @@ export default async function ConectarPage({ searchParams }: PageProps<"/[lang]/
       </Suspense>
       <Suspense fallback={<Skeleton className="h-96 bg-muted/60" />}>
         <Guide />
+      </Suspense>
+      <Suspense fallback={<Skeleton className="h-64 bg-muted/60" />}>
+        <FacebookGuide />
       </Suspense>
     </Page>
   )

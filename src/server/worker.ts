@@ -9,6 +9,7 @@ import { decrypt, encrypt } from "./crypto"
 import { env } from "./env"
 import { secrets } from "./config"
 import { httpInstagram } from "./instagram"
+import { httpFacebook } from "./facebook"
 import { importAccountFromEnv, ensureOwner, seedDefaultAutomation } from "./bootstrap"
 import { expireStaleRuns, processPending, resumeDueRuns } from "./engine/engine"
 
@@ -18,14 +19,14 @@ const g = globalThis as unknown as { __worker?: WorkerState; __boot?: Promise<vo
 const log = (msg: string, data?: unknown) => console.log(`[worker] ${msg}`, data ?? "")
 
 async function deps() {
-  return { db: await getDb(), ig: httpInstagram(env.apiVersion()), encKey: await secrets.tokenEncKey(), log }
+  return { db: await getDb(), ig: httpInstagram(env.apiVersion()), fb: httpFacebook(env.apiVersion()), encKey: await secrets.tokenEncKey(), log }
 }
 
 async function refreshTokens() {
   const d = await deps()
   const due = await d.db.query<{ id: string; username: string; access_token_enc: Uint8Array }>(
     `select id, username, access_token_enc from ig_accounts
-     where status = 'ok' and token_expires_at < now() + interval '15 days'`,
+     where status = 'ok' and platform = 'instagram' and token_expires_at < now() + interval '15 days'`,
   )
   for (const a of due) {
     try {
