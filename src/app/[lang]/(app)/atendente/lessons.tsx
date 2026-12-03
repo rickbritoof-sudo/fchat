@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils"
 import { editLesson, removeLesson, saveLesson } from "./actions"
 import { useAgent } from "./agent-context"
 
-export type LessonView = { id: string; kind: "example" | "rule"; question: string; answer: string; enabled: boolean; source: "manual" | "inbox" | "simulator" }
+export type LessonView = { id: string; kind: "example" | "rule"; question: string; answer: string; enabled: boolean; source: "manual" | "inbox" | "simulator" | "coordinator" }
 
 export function Lessons({ lessons }: { lessons: LessonView[] }) {
   const { t } = useT()

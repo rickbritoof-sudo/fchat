@@ -97,10 +97,13 @@ describe("coordinator API", () => {
       expect(Number(r.headers?.["Retry-After"])).toBeGreaterThan(0)
     })
 
-    it("unknown endpoint is 404; writes that are not in v1 are 404/405", async () => {
+    it("unknown endpoint is 404; unsupported methods are 405; writes also need the secret", async () => {
       expect((await call("GET", "/nada")).status).toBe(404)
-      expect((await call("POST", "/lessons", { body: {} })).status).toBe(404)
+      expect((await call("POST", "/crm/sync", { body: {} })).status).toBe(404)
       expect((await call("DELETE", "/agents")).status).toBe(405)
+      expect((await call("POST", "/lessons", { body: {}, auth: null })).status).toBe(401)
+      deps.secret = undefined
+      expect((await call("POST", "/lessons", { body: {} })).status).toBe(503)
     })
   })
 
@@ -223,6 +226,141 @@ describe("coordinator API", () => {
       const system = ai.calls[0][0].content
       expect(system).toContain("REGRA-ATIVA-OK")
       expect(system).not.toContain("RASCUNHO-NAO-DEVE-APARECER")
+    })
+  })
+
+  describe("writes", () => {
+    const propose = (body: Record<string, unknown>) => call("POST", "/lessons", { body: { agentId, kind: "rule", answer: "Sempre oferecer avaliação grátis.", ...body } })
+    const lessonId = (r: { body: unknown }) => (r.body as { id: string }).id
+
+    it("a proposed lesson is a draft from the coordinator, even if the body asks otherwise", async () => {
+      const r = await propose({ enabled: true, source: "manual" })
+      expect(r.status).toBe(201)
+      expect(r.body).toMatchObject({ ok: true, enabled: false, source: "coordinator", kind: "rule" })
+      const [row] = await db.query<{ enabled: boolean; source: string }>(`select enabled, source from ai_lessons where id = $1`, [lessonId(r)])
+      expect(row).toEqual({ enabled: false, source: "coordinator" })
+    })
+
+    it("a draft never reaches the prompt; after approval it does; reject deletes drafts only", async () => {
+      const draft = lessonId(await propose({ answer: "REGRA-DO-COORDENADOR" }))
+      await call("POST", "/simulate", { body: { agentId, message: "quanto custa a limpeza?" } })
+      expect(ai.calls[0][0].content).not.toContain("REGRA-DO-COORDENADOR")
+
+      // approving needs the owner's confirmation flag
+      expect((await call("POST", `/lessons/${draft}/approve`, { body: {} })).status).toBe(422)
+      expect((await call("POST", `/lessons/${draft}/approve`, { body: { enabled: true } })).status).toBe(422)
+      const ok = await call("POST", `/lessons/${draft}/approve`, { body: { confirmedByOwner: true } })
+      expect(ok.status).toBe(200)
+      await call("POST", "/simulate", { body: { agentId, message: "quanto custa a limpeza?" } })
+      expect(ai.calls[1][0].content).toContain("REGRA-DO-COORDENADOR")
+
+      // active lesson: reject refuses and keeps it
+      expect((await call("POST", `/lessons/${draft}/reject`)).status).toBe(422)
+      expect(await db.query(`select 1 from ai_lessons where id = $1`, [draft])).toHaveLength(1)
+
+      const other = lessonId(await propose({ answer: "outra" }))
+      expect((await call("POST", `/lessons/${other}/reject`)).status).toBe(200)
+      expect(await db.query(`select 1 from ai_lessons where id = $1`, [other])).toHaveLength(0)
+    })
+
+    it("validates a proposal and refuses another owner's agent or lesson", async () => {
+      expect((await propose({ kind: "nope" })).status).toBe(422)
+      expect((await propose({ answer: "  " })).status).toBe(422)
+      expect((await propose({ answer: "x".repeat(1501) })).status).toBe(422)
+      expect((await propose({ kind: "example", question: "" })).status).toBe(422) // an example needs the question
+      expect((await call("POST", "/lessons", { body: null })).status).toBe(422)
+      const [o] = await db.query<{ id: string }>(`insert into users (email, password_hash) values ('outro@x.com', 'x') returning id`)
+      const otherAgent = await firstAgentId(db, o.id)
+      expect((await propose({ agentId: otherAgent })).status).toBe(403)
+      const [l] = await db.query<{ id: string }>(`insert into ai_lessons (user_id, agent_id, kind, answer, enabled) values ($1, $2, 'rule', 'x', false) returning id`, [o.id, otherAgent])
+      expect((await call("POST", `/lessons/${l.id}/approve`, { body: { confirmedByOwner: true } })).status).toBe(403)
+      expect((await call("POST", `/lessons/${l.id}/reject`)).status).toBe(403)
+      expect((await call("POST", "/lessons/00000000-0000-0000-0000-000000000000/reject")).status).toBe(404)
+    })
+
+    it("too many drafts waiting: 422", async () => {
+      await db.query(
+        `insert into ai_lessons (user_id, agent_id, kind, answer, enabled, source) select $1, $2, 'rule', 'r' || g, false, 'coordinator' from generate_series(1, 50) g`,
+        [userId, agentId],
+      )
+      expect((await propose({})).status).toBe(422)
+    })
+
+    it("a note is stored as an internal note: not sent, not the last message, no unread", async () => {
+      const [acc] = await db.query<{ id: string }>(`select id from ig_accounts where user_id = $1`, [userId])
+      const [c] = await db.query<{ id: string }>(
+        `insert into contacts (ig_account_id, igsid, username, last_message_at) values ($1, 'u1', 'maria', now()) returning id`,
+        [acc.id],
+      )
+      await db.query(`insert into messages (contact_id, direction, kind, body) values ($1, 'in', 'text', '{"text":"oi"}')`, [c.id])
+      const r = await call("POST", `/inbox/${c.id}/note`, { body: { text: "Quer clareamento, preço já informado." } })
+      expect(r.status).toBe(201)
+      const [m] = await db.query<{ kind: string; direction: string; mid: string | null }>(`select kind, direction, mid from messages where kind = 'note'`)
+      expect(m).toMatchObject({ kind: "note", direction: "out", mid: null })
+      const inbox = (await call("GET", "/inbox")).body as { conversations: { last_kind: string }[] }
+      expect(inbox.conversations[0].last_kind).toBe("text")
+      const [{ unread_count }] = await db.query<{ unread_count: number }>(`select unread_count from contacts where id = $1`, [c.id])
+      expect(unread_count).toBe(0)
+      const d = (await call("GET", `/inbox/${c.id}`)).body as { timeline: { kind?: string; text?: string }[] }
+      expect(d.timeline.find((t) => t.kind === "note")?.text).toContain("clareamento")
+
+      expect((await call("POST", `/inbox/${c.id}/note`, { body: { text: "" } })).status).toBe(422)
+      expect((await call("POST", `/inbox/${c.id}/note`, { body: { text: "x".repeat(2001) } })).status).toBe(422)
+      expect((await call("POST", "/inbox/00000000-0000-0000-0000-000000000000/note", { body: { text: "a" } })).status).toBe(404)
+    })
+  })
+
+  describe("phone (migration 0014)", () => {
+    let accountId: string
+    beforeEach(async () => {
+      ;[{ id: accountId }] = await db.query<{ id: string }>(`select id from ig_accounts where user_id = $1`, [userId])
+      await db.query(`insert into custom_fields (ig_account_id, key, label, type) values ($1, 'telefone', 'Telefone', 'text')`, [accountId])
+    })
+    const newContact = async (igsid: string) =>
+      (await db.query<{ id: string }>(`insert into contacts (ig_account_id, igsid) values ($1, $2) returning id`, [accountId, igsid]))[0].id
+    const setPhone = (contactId: string, v: string) =>
+      db.query(
+        `insert into contact_field_values (contact_id, field_id, value) select $1, id, $2 from custom_fields where ig_account_id = $3 and key = 'telefone'
+         on conflict (contact_id, field_id) do update set value = excluded.value`,
+        [contactId, v, accountId],
+      )
+    const phoneOf = async (id: string) => (await db.query<{ p: string | null }>(`select phone_e164 p from contacts where id = $1`, [id]))[0].p
+
+    it("fills phone_e164 from the telefone field, normalized", async () => {
+      const a = await newContact("a")
+      await setPhone(a, "(11) 91234-5678")
+      expect(await phoneOf(a)).toBe("+5511912345678")
+      await setPhone(a, "55 11 91234-5678")
+      expect(await phoneOf(a)).toBe("+5511912345678")
+      await setPhone(a, "+1 415 555 2671")
+      expect(await phoneOf(a)).toBe("+14155552671")
+      await setPhone(a, "123")
+      expect(await phoneOf(a)).toBeNull()
+    })
+
+    it("a phone already used by another contact is not duplicated and does not fail", async () => {
+      const a = await newContact("a")
+      const b = await newContact("b")
+      await setPhone(a, "11912345678")
+      await setPhone(b, "(11) 91234-5678")
+      expect(await phoneOf(a)).toBe("+5511912345678")
+      expect(await phoneOf(b)).toBeNull()
+    })
+
+    it("removing the field clears the phone", async () => {
+      const a = await newContact("a")
+      await setPhone(a, "11912345678")
+      await db.query(`delete from contact_field_values where contact_id = $1`, [a])
+      expect(await phoneOf(a)).toBeNull()
+    })
+
+    it("crm_links: one id per contact and CRM, and an external id belongs to one contact", async () => {
+      const a = await newContact("a")
+      const b = await newContact("b")
+      await db.query(`insert into crm_links (contact_id, crm_system, external_crm_id) values ($1, 'wa-crm', 'x1')`, [a])
+      await expect(db.query(`insert into crm_links (contact_id, crm_system, external_crm_id) values ($1, 'wa-crm', 'x2')`, [a])).rejects.toThrow()
+      await expect(db.query(`insert into crm_links (contact_id, crm_system, external_crm_id) values ($1, 'wa-crm', 'x1')`, [b])).rejects.toThrow()
+      await db.query(`insert into crm_links (contact_id, crm_system, external_crm_id) values ($1, 'other', 'x1')`, [b])
     })
   })
 })

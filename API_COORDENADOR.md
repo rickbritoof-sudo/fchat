@@ -16,10 +16,10 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `GET /inbox/{contactId}` | **feito** |
 | `GET /report/daily` | **feito** |
 | `POST /simulate` | **feito** (não envia nada) |
-| `POST /lessons` (rascunho, `enabled=false`) | planejado, depois da leitura validada |
-| `POST /lessons/{id}/approve` e `/reject` | planejado |
-| `POST /inbox/{contactId}/note` | planejado |
-| `POST /crm/sync` | planejado, só quando o CRM existir (depende da migration 0014) |
+| `POST /lessons` (rascunho, `enabled=false`) | **feito** |
+| `POST /lessons/{id}/approve` e `/reject` | **feito** |
+| `POST /inbox/{contactId}/note` | **feito** |
+| `POST /crm/sync` | planejado, só quando o CRM existir (a migration 0014 já deixa o banco pronto) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
 
@@ -79,11 +79,27 @@ Corpo: `{ agentId?, history?: [{ role: "user"|"assistant", text }], message, as?
 
 Faz o mesmo turno do Simulador do painel (`runTurn` com `source: "simulator"`): nada é enviado, nenhum contato nem mensagem é criado. Custa como DM real (registrado como `simulator` em `ai_usage`). Valem os mesmos limites: até 16 mensagens de histórico (2000 caracteres cada), `max_replies`, regras fixas de `rules.ts` (urgência, humano, reclamação, desconto) antes do modelo, sem chave/modelo/teto devolve `503 unavailable`.
 
+### `POST /lessons`
+Corpo: `{ agentId?, kind: "example"|"rule", question?, answer }` (`question` é obrigatória em `example`; máx. 1500 caracteres por campo). Responde `201` com a lição criada **sempre como rascunho**: `enabled=false` e `source="coordinator"`, mesmo que o corpo peça outra coisa. Rascunho não vai ao prompt. No máximo 50 rascunhos esperando o dono (acima disso, `422`).
+
+### `POST /lessons/{id}/approve`
+Corpo: `{ confirmedByOwner: true }`. Só depois de o dono dizer "aprova" ao coordenador. Liga a lição (`enabled=true`) e ela passa a ir ao prompt. Sem o `confirmedByOwner: true`, `422`.
+
+### `POST /lessons/{id}/reject`
+Apaga o **rascunho**. Lição já ativa não é apagada por aqui (`422`): o dono desliga no painel.
+
+### `POST /inbox/{contactId}/note`
+Corpo: `{ text }` (máx. 2000). Grava uma nota interna (`kind='note'`, `sent_by='bot'`, com `by: "coordinator"` no corpo). Nunca é enviada à pessoa, não vira "última mensagem" nem conta como não lida.
+
+## Migration 0014 (feita) e CRM pelo telefone
+
+- `contacts.phone_e164`: único na instalação, preenchido **por um gatilho do banco** a partir do campo `telefone` (a IA, o painel e a API passam todos por ele, sem mudar código). Normalização: 10–11 dígitos viram `+55…`; 12–13 dígitos começando com 55, ou número digitado com `+`, mantêm o país; o resto fica sem telefone. Telefone já usado por outro contato não duplica nem dá erro (o segundo fica sem). Apagar o campo limpa o telefone. Os telefones já salvos foram preenchidos na migration.
+- `crm_links` (`contact_id`, `crm_system`, `external_crm_id`, `created_at`): um id por contato e CRM; o mesmo id externo não pertence a dois contatos do mesmo CRM.
+- `ai_lessons.source` aceita `coordinator`.
+
 ## Planejado (não construído)
 
-- **Lição em rascunho:** `POST /lessons` cria com `enabled=false`; só `approve` (dono) liga. Hoje `ai_lessons.source` aceita `manual|inbox|simulator`; será preciso um valor para o coordenador.
-- **Nota interna:** `POST /inbox/{contactId}/note` grava `messages` com `kind='note'` (nunca enviada).
-- **CRM pelo telefone (migration 0014):** `contacts.phone_e164` (único por instalação) + tabela `crm_links` (`contact_id`, `crm_system`, `external_crm_id`, `created_at`, único por contato+sistema). `POST /crm/sync` é idempotente por `phone_e164 + contactId`. WhatsApp inbound fica fora da v1 (hoje é só o botão `wa.me`).
+- **CRM pelo telefone:** `POST /crm/sync`, idempotente por `phone_e164 + contactId`. WhatsApp inbound fica fora da v1 (hoje é só o botão `wa.me`).
 - **MCP:** servidor pequeno que repassa as mesmas chamadas HTTP desta API (nunca o banco), com a mesma chave.
 - Modelo/teto por agente (hoje são globais), voz de saída, auto-onboarding.
 

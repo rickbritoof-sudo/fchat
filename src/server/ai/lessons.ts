@@ -11,7 +11,7 @@ export type Lesson = {
   question: string
   answer: string
   enabled: boolean
-  source: "manual" | "inbox" | "simulator"
+  source: "manual" | "inbox" | "simulator" | "coordinator"
   createdAt: Date
 }
 
@@ -50,15 +50,15 @@ export async function listLessons(
 export async function addLesson(
   db: Db,
   userId: string,
-  l: { kind: Lesson["kind"]; question?: string; answer: string; source?: Lesson["source"] },
+  l: { kind: Lesson["kind"]; question?: string; answer: string; source?: Lesson["source"]; enabled?: boolean },
   agentId?: string | null,
 ): Promise<Lesson> {
   const agent = await ownAgent(db, userId, agentId)
   if (!agent) throw new Error("agent not found")
   const [r] = await db.query<Row>(
-    `insert into ai_lessons (user_id, agent_id, kind, question, answer, source) values ($1, $6, $2, $3, $4, $5)
+    `insert into ai_lessons (user_id, agent_id, kind, question, answer, source, enabled) values ($1, $6, $2, $3, $4, $5, $7)
      returning id, kind, question, answer, enabled, source, created_at`,
-    [userId, l.kind, (l.question ?? "").trim().slice(0, MAX_LESSON_TEXT), l.answer.trim().slice(0, MAX_LESSON_TEXT), l.source ?? "manual", agent],
+    [userId, l.kind, (l.question ?? "").trim().slice(0, MAX_LESSON_TEXT), l.answer.trim().slice(0, MAX_LESSON_TEXT), l.source ?? "manual", agent, l.enabled ?? true],
   )
   return toLesson(r)
 }
