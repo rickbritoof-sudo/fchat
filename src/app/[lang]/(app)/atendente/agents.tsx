@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useState, useTransition } from "react"
+import { useEffect, useState, useTransition, type ReactNode } from "react"
 import { BotIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -19,6 +19,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { ChannelBadge } from "@/components/mc/channel-icons"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useT } from "@/components/i18n"
 import { fmt } from "@/lib/i18n/locale"
 import { cn } from "@/lib/utils"
@@ -31,48 +32,97 @@ const handle = (a: Pick<AccountView, "username" | "platform">) => (a.platform ==
 const selectCls =
   "h-8 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
 
-/** The agents, as cards: which accounts each one answers and whether it is on. */
+/** The agents, as a list: which accounts each one answers and whether it is on. */
 export function AgentCards({ agents, current }: { agents: AgentView[]; current: string }) {
   const { t } = useT()
   const a = t.ai
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      {agents.map((ag) => {
-        const active = ag.id === current
-        return (
-          <Link
-            key={ag.id}
-            href={`/atendente?agente=${ag.id}`}
-            scroll={false}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "grid gap-2 rounded-md border bg-card p-3 shadow-card transition-colors hover:border-primary/60",
-              active ? "border-primary ring-2 ring-primary/20" : "border-border",
-            )}
-          >
-            <span className="flex items-center gap-2">
-              <span className={ag.enabled ? "rounded-full bg-success-subtle p-1.5 text-success" : "rounded-full bg-muted p-1.5 text-muted-foreground"}>
-                <BotIcon className="size-4" aria-hidden />
-              </span>
-              <span className="min-w-0 flex-1 truncate font-medium">{ag.name}</span>
-              <span className={cn("text-xs", ag.enabled ? "text-success" : "text-muted-foreground")}>{ag.enabled ? a.statusOn : a.statusOff}</span>
-            </span>
-            <span className="flex flex-wrap gap-1.5">
-              {ag.accounts.length ? (
-                ag.accounts.map((acc) => (
-                  <span key={acc.id} className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs">
-                    <ChannelBadge channel={acc.platform} className="size-3.5" />
-                    {handle(acc)}
-                  </span>
-                ))
-              ) : (
-                <span className="text-xs text-muted-foreground">{a.agentNoAccounts}</span>
-              )}
-            </span>
-          </Link>
-        )
-      })}
-    </div>
+    <nav aria-label={a.agentsTitle}>
+      <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+        {agents.map((ag) => {
+          const active = ag.id === current
+          return (
+            <li key={ag.id}>
+              <Link
+                href={`/atendente?agente=${ag.id}`}
+                scroll={false}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "grid gap-2 rounded-md border p-3 transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                  active ? "border-primary bg-card shadow-card" : "border-border bg-card/60 hover:border-primary/50 hover:bg-card",
+                )}
+              >
+                <span className="flex items-center gap-2">
+                  <span
+                    aria-hidden
+                    className={cn("size-2 shrink-0 rounded-full", ag.enabled ? "bg-success" : "bg-muted-foreground/40")}
+                  />
+                  <span className="min-w-0 flex-1 truncate font-medium">{ag.name}</span>
+                  <span className={cn("text-xs", ag.enabled ? "text-success" : "text-muted-foreground")}>{ag.enabled ? a.statusOn : a.statusOff}</span>
+                </span>
+                <span className="flex flex-wrap gap-1">
+                  {ag.accounts.length ? (
+                    ag.accounts.map((acc) => (
+                      <span key={acc.id} className="inline-flex max-w-full items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-xs">
+                        <ChannelBadge channel={acc.platform} className="size-3.5 shrink-0" />
+                        <span className="truncate">{handle(acc)}</span>
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-xs text-warning">{a.agentNoAccounts}</span>
+                  )}
+                </span>
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </nav>
+  )
+}
+
+export type AgentTab = "overview" | "knowledge" | "simulator" | "triggers" | "lessons"
+
+/** The agent's sections as tabs; every panel stays mounted so unsaved edits survive a switch. */
+export function AgentTabs({ panels }: { panels: Record<AgentTab, ReactNode> }) {
+  const { t } = useT()
+  const a = t.ai
+  const [tab, setTab] = useState<AgentTab>("overview")
+  // links like /atendente#gatilhos open that tab
+  useEffect(() => {
+    const fromHash = () => {
+      const h = window.location.hash.slice(1)
+      const map: Record<string, AgentTab> = { gatilhos: "triggers", base: "knowledge", simulador: "simulator", aprendizados: "lessons" }
+      if (map[h]) setTab(map[h])
+    }
+    fromHash()
+    window.addEventListener("hashchange", fromHash)
+    return () => window.removeEventListener("hashchange", fromHash)
+  }, [])
+  const labels: [AgentTab, string][] = [
+    ["overview", a.tabOverview],
+    ["knowledge", a.tabKnowledge],
+    ["simulator", a.simTitle],
+    ["triggers", a.tabTriggers],
+    ["lessons", a.lessonsTitle],
+  ]
+  return (
+    <Tabs value={tab} onValueChange={(v) => setTab(v as AgentTab)} className="min-w-0 gap-5">
+      <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <TabsList variant="line" className="h-9 w-max border-b border-border">
+          {labels.map(([v, label]) => (
+            <TabsTrigger key={v} value={v} className="flex-none px-3">
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </div>
+      {labels.map(([v]) => (
+        <TabsContent key={v} value={v} keepMounted className="grid gap-6 data-[hidden]:hidden">
+          {panels[v]}
+        </TabsContent>
+      ))}
+    </Tabs>
   )
 }
 
@@ -180,7 +230,7 @@ export function AgentHeader({ id, name, canDelete }: { id: string; name: string;
         </form>
       ) : (
         <>
-          <h2 className="min-w-0 basis-full text-xl break-words sm:flex-1 sm:basis-auto">{fmt(a.agentEditing, { name })}</h2>
+          <h2 className="min-w-0 basis-full text-2xl break-words sm:flex-1 sm:basis-auto">{name}</h2>
           <Button type="button" size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setEditing(true)}>
             <PencilIcon aria-hidden /> {a.agentRename}
           </Button>
@@ -233,7 +283,7 @@ export function AgentAccounts({ agentId, accounts, agents }: { agentId: string; 
         const other = !mine && acc.agentId ? nameOf(acc.agentId) : null
         return (
           <li key={acc.id}>
-            <label className="flex items-center gap-3 rounded-md border border-border p-3 text-sm">
+            <label className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border p-3 text-sm">
               <Checkbox
                 checked={mine}
                 disabled={pending}
@@ -246,8 +296,8 @@ export function AgentAccounts({ agentId, accounts, agents }: { agentId: string; 
                 }
               />
               <ChannelBadge channel={acc.platform} className="size-5" />
-              <span className="min-w-0 flex-1 truncate font-medium">{handle(acc)}</span>
-              <span className="text-xs text-muted-foreground">
+              <span className="min-w-0 flex-1 basis-24 truncate font-medium">{handle(acc)}</span>
+              <span className="ml-auto text-xs text-muted-foreground">
                 {mine ? "" : other ? fmt(a.agentAccountOther, { name: other }) : a.agentAccountNone}
               </span>
             </label>

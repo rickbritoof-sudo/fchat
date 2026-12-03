@@ -278,7 +278,7 @@ export function AgentForm({ values, hasInstagram }: { values: AgentValues; hasIn
           value={knowledge}
           onChange={(e) => setKnowledge(e.target.value)}
           placeholder={a.knowledgePlaceholder}
-          className="min-h-64 font-normal"
+          className="h-[min(28rem,60vh)] min-h-48 resize-y overflow-y-auto font-normal [field-sizing:fixed]"
           aria-invalid={!!err("knowledge") || undefined}
         />
         {hint("knowledge", a.knowledgeHint)}

@@ -67,6 +67,10 @@ export const ai = defineMessages({
     sharedTitle: "Modelo y gasto",
     sharedText: "Valen para todos los agentes. El límite gratis de OpenRouter es por clave, así que los agentes lo comparten.",
     byAgent: "IA · {name}",
+    tabOverview: "Resumen",
+    tabKnowledge: "Base y tono",
+    tabTriggers: "Disparadores",
+    sharedOpen: "Clave, modelo y gasto",
 
     settingsTitle: "Configuración",
     businessName: "Nombre del negocio",
@@ -332,6 +336,10 @@ export const ai = defineMessages({
     sharedTitle: "Model and spending",
     sharedText: "They apply to every agent. OpenRouter's free limit is per key, so the agents share it.",
     byAgent: "AI · {name}",
+    tabOverview: "Overview",
+    tabKnowledge: "Knowledge and tone",
+    tabTriggers: "Triggers",
+    sharedOpen: "Key, model and spending",
 
     settingsTitle: "Settings",
     businessName: "Business name",
@@ -597,6 +605,10 @@ export const ai = defineMessages({
     sharedTitle: "Modelo e gasto",
     sharedText: "Valem para todos os agentes. O limite grátis do OpenRouter é por chave, então os agentes dividem esse limite.",
     byAgent: "IA · {name}",
+    tabOverview: "Visão geral",
+    tabKnowledge: "Base e tom",
+    tabTriggers: "Gatilhos",
+    sharedOpen: "Chave, modelo e gasto",
 
     settingsTitle: "Configurações",
     businessName: "Nome da clínica",

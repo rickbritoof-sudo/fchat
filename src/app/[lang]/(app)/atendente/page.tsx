@@ -1,5 +1,5 @@
 import { Suspense } from "react"
-import { BotIcon, UserRoundIcon } from "lucide-react"
+import { BotIcon, ChevronRightIcon, UserRoundIcon } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Banner } from "@/components/mc/feedback"
 import { Page, PageHeader } from "@/components/mc/page-header"
@@ -11,7 +11,7 @@ import { listLessons } from "@/server/ai/lessons"
 import { getAiSettings, monthSpend } from "@/server/ai/settings"
 import { AgentForm, AiToggle, KeyForm, ModelForm, Spend } from "./forms"
 import { AgentProvider } from "./agent-context"
-import { AgentAccounts, AgentCards, AgentHeader, NewAgentButton } from "./agents"
+import { AgentAccounts, AgentCards, AgentHeader, AgentTabs, NewAgentButton } from "./agents"
 import { listAccounts, listAgents, MAX_AGENTS } from "@/server/ai/agents"
 import { fmt } from "@/lib/i18n/locale"
 import { Lessons } from "./lessons"
@@ -43,153 +43,143 @@ async function Content({ searchParams }: { searchParams: PageProps<"/[lang]/aten
   const budgetReached = s.monthlyBudgetUsd > 0 && spent >= s.monthlyBudgetUsd
   const canEnable = s.hasKey && !!s.model
   const names = agents.map((x) => ({ id: x.id, name: x.name }))
+  const rules = [a.ruleAsked, a.ruleUrgent, a.ruleComplaint, a.ruleDiscount, a.ruleUnknown, a.ruleTooMany, a.ruleHuman, ...(s.whatsappNumber ? [a.ruleWhatsapp] : [])]
   return (
-    <>
-      <section aria-labelledby="ai-agents" className="grid gap-3 md:max-w-3xl">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div className="grid gap-1">
-            <h2 id="ai-agents" className="text-lg">
-              {a.agentsTitle}
-            </h2>
-            <p className="text-sm text-muted-foreground">{a.agentsText}</p>
-          </div>
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-8">
+      <aside aria-labelledby="ai-agents" className="grid gap-3 lg:sticky lg:top-24">
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="ai-agents" className="text-lg">
+            {a.agentsTitle}
+          </h2>
           <NewAgentButton agents={names} max={MAX_AGENTS} />
         </div>
+        <p className="text-xs text-muted-foreground">{a.agentsText}</p>
         <AgentCards agents={agents} current={agent.id} />
         {withoutAgent > 0 && <Banner tone="warning" title={fmt(a.accountsWithoutAgent, { n: withoutAgent })} />}
-      </section>
+      </aside>
 
-      <AgentProvider id={agent.id}>
-        <div key={agent.id} className="grid gap-8 border-t pt-6 md:max-w-3xl">
-          <AgentHeader id={agent.id} name={agent.name} canDelete={agents.length > 1} />
-
-          <section aria-labelledby="ai-status" className="grid gap-3 rounded-md bg-card p-4 shadow-card sm:p-5">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className={s.enabled ? "rounded-full bg-success-subtle p-2 text-success" : "rounded-full bg-muted p-2 text-muted-foreground"}>
-                <BotIcon className="size-5" aria-hidden />
-              </span>
-              <div className="grid flex-1 gap-0.5">
-                <h3 id="ai-status" className="font-medium">
-                  {s.enabled ? a.statusOn : a.statusOff}
-                </h3>
-                <p className="text-sm text-muted-foreground">{s.enabled ? a.statusOnText : a.statusOffText}</p>
-              </div>
-            </div>
-            <AiToggle enabled={s.enabled} canEnable={canEnable} />
-            {!s.hasKey && <Banner tone="info" title={a.needKey} />}
-            {s.hasKey && !s.model && <Banner tone="info" title={a.needModel} />}
-            {!agent.accounts.length && <Banner tone="warning" title={a.agentNeedAccount} />}
-            {!s.knowledge.trim() && <Banner tone="warning" title={a.needKnowledge} />}
-            {budgetReached && <Banner tone="warning" title={a.budgetReached} />}
-          </section>
-
-          <section aria-labelledby="ai-accounts" className="grid gap-3">
-            <div className="grid gap-1">
-              <h3 id="ai-accounts" className="text-lg">
-                {a.agentAccountsTitle}
-              </h3>
-              <p className="text-sm text-muted-foreground">{a.agentAccountsText}</p>
-            </div>
-            <AgentAccounts agentId={agent.id} accounts={accounts} agents={names} />
-          </section>
-
-          <section aria-labelledby="ai-sim" className="grid gap-3">
-            <div className="grid gap-1">
-              <h3 id="ai-sim" className="text-lg">
-                {a.simTitle}
-              </h3>
-              <p className="text-sm text-muted-foreground">{a.simText}</p>
-            </div>
-            <Simulator />
-          </section>
-
-          <section id="gatilhos" aria-labelledby="ai-triggers" className="grid scroll-mt-20 gap-3">
-            <h3 id="ai-triggers" className="text-lg">
-              {a.trigTitle}
-            </h3>
-            <Triggers triggers={triggers} answerAll={s.answerAll} aiOn={s.enabled} />
-          </section>
-
-          <section aria-labelledby="ai-lessons" className="grid gap-3">
-            <h3 id="ai-lessons" className="text-lg">
-              {a.lessonsTitle}
-            </h3>
-            <Lessons lessons={lessons.map((l) => ({ id: l.id, kind: l.kind, question: l.question, answer: l.answer, enabled: l.enabled, source: l.source }))} />
-          </section>
-
-          <section aria-labelledby="ai-settings" className="grid gap-3">
-            <h3 id="ai-settings" className="text-lg">
-              {a.settingsTitle}
-            </h3>
-            <AgentForm
-              values={{
-                businessName: s.businessName,
-                assistantName: s.assistantName,
-                knowledge: s.knowledge,
-                tone: s.tone,
-                handoffMessage: s.handoffMessage,
-                maxReplies: s.maxReplies,
-                fillContacts: s.fillContacts,
-                whatsappNumber: s.whatsappNumber,
-                whatsappButton: s.whatsappButton,
-                whatsappMessage: s.whatsappMessage,
+      <div className="grid min-w-0 gap-8">
+        <AgentProvider id={agent.id}>
+          <section key={agent.id} aria-label={agent.name} className="grid min-w-0 gap-4">
+            <AgentHeader id={agent.id} name={agent.name} canDelete={agents.length > 1} />
+            <AgentTabs
+              panels={{
+                overview: (
+                  <>
+                    <div className="grid gap-3 rounded-md bg-card p-4 shadow-card sm:p-5">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className={s.enabled ? "rounded-full bg-success-subtle p-2 text-success" : "rounded-full bg-muted p-2 text-muted-foreground"}>
+                          <BotIcon className="size-5" aria-hidden />
+                        </span>
+                        <div className="grid flex-1 gap-0.5">
+                          <h3 className="font-medium">{s.enabled ? a.statusOn : a.statusOff}</h3>
+                          <p className="text-sm text-muted-foreground">{s.enabled ? a.statusOnText : a.statusOffText}</p>
+                        </div>
+                      </div>
+                      <AiToggle enabled={s.enabled} canEnable={canEnable} />
+                      {!s.hasKey && <Banner tone="info" title={a.needKey} />}
+                      {s.hasKey && !s.model && <Banner tone="info" title={a.needModel} />}
+                      {!agent.accounts.length && <Banner tone="warning" title={a.agentNeedAccount} />}
+                      {!s.knowledge.trim() && <Banner tone="warning" title={a.needKnowledge} />}
+                      {budgetReached && <Banner tone="warning" title={a.budgetReached} />}
+                    </div>
+                    <section aria-labelledby="ai-accounts" className="grid gap-3">
+                      <div className="grid gap-1">
+                        <h3 id="ai-accounts" className="text-base font-medium">
+                          {a.agentAccountsTitle}
+                        </h3>
+                        <p className="text-sm text-muted-foreground">{a.agentAccountsText}</p>
+                      </div>
+                      <AgentAccounts agentId={agent.id} accounts={accounts} agents={names} />
+                    </section>
+                    <section aria-labelledby="ai-rules" className="grid gap-3">
+                      <div className="grid gap-1">
+                        <h3 id="ai-rules" className="text-base font-medium">
+                          {a.rulesTitle}
+                        </h3>
+                        <p className="text-sm text-muted-foreground">{a.rulesText}</p>
+                      </div>
+                      <ul className="grid gap-2 rounded-md bg-card p-4 text-sm shadow-card sm:p-5">
+                        {rules.map((r) => (
+                          <li key={r} className="flex items-start gap-2">
+                            <UserRoundIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                            {r}
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  </>
+                ),
+                knowledge: (
+                  <AgentForm
+                    values={{
+                      businessName: s.businessName,
+                      assistantName: s.assistantName,
+                      knowledge: s.knowledge,
+                      tone: s.tone,
+                      handoffMessage: s.handoffMessage,
+                      maxReplies: s.maxReplies,
+                      fillContacts: s.fillContacts,
+                      whatsappNumber: s.whatsappNumber,
+                      whatsappButton: s.whatsappButton,
+                      whatsappMessage: s.whatsappMessage,
+                    }}
+                    hasInstagram={hasInstagram}
+                  />
+                ),
+                simulator: (
+                  <>
+                    <p className="text-sm text-muted-foreground">{a.simText}</p>
+                    <Simulator />
+                  </>
+                ),
+                triggers: <Triggers triggers={triggers} answerAll={s.answerAll} aiOn={s.enabled} />,
+                lessons: (
+                  <Lessons lessons={lessons.map((l) => ({ id: l.id, kind: l.kind, question: l.question, answer: l.answer, enabled: l.enabled, source: l.source }))} />
+                ),
               }}
-              hasInstagram={hasInstagram}
             />
           </section>
+        </AgentProvider>
 
-          <section aria-labelledby="ai-rules" className="grid gap-3">
-            <h3 id="ai-rules" className="text-lg">
-              {a.rulesTitle}
-            </h3>
-            <div className="grid gap-3 rounded-md bg-card p-4 shadow-card sm:p-5">
-              <p className="text-sm text-muted-foreground">{a.rulesText}</p>
-              <ul className="grid gap-2 text-sm">
-                {[a.ruleAsked, a.ruleUrgent, a.ruleComplaint, a.ruleDiscount, a.ruleUnknown, a.ruleTooMany, a.ruleHuman, ...(s.whatsappNumber ? [a.ruleWhatsapp] : [])].map((r) => (
-                  <li key={r} className="flex items-start gap-2">
-                    <UserRoundIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-                    {r}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </section>
-        </div>
-      </AgentProvider>
-
-      <div className="grid gap-8 border-t pt-6 md:max-w-3xl">
-        <section aria-labelledby="ai-key" className="grid gap-3">
-          <h2 id="ai-key" className="text-lg">
-            {a.keyTitle}
-          </h2>
-          <div className="grid gap-3 rounded-md bg-card p-4 shadow-card sm:p-5">
-            <p className="text-sm text-muted-foreground">
-              {a.keyText}{" "}
-              <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className="text-link underline-offset-4 hover:underline">
-                openrouter.ai/keys
-              </a>
-            </p>
-            {s.keyFromEnv ? <Banner tone="info" title={a.keyFromEnv} /> : <KeyForm hasKey={s.hasKey} />}
+        <details className="group rounded-md border border-border bg-card/60 open:bg-transparent" open={!s.hasKey || undefined}>
+          <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 p-4 sm:px-5 [&::-webkit-details-marker]:hidden">
+            <ChevronRightIcon className="size-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden />
+            <span className="font-medium">{a.sharedOpen}</span>
+            <span className="text-xs text-muted-foreground">
+              {s.model || a.needModel} · <Spend spent={spent} budget={s.monthlyBudgetUsd} />
+            </span>
+          </summary>
+          <div className="grid gap-6 px-4 pb-4 sm:px-5 sm:pb-5">
+            <p className="text-sm text-muted-foreground">{a.sharedText}</p>
+            <section aria-labelledby="ai-key" className="grid gap-3">
+              <h3 id="ai-key" className="text-base font-medium">
+                {a.keyTitle}
+              </h3>
+              <div className="grid gap-3 rounded-md bg-card p-4 shadow-card sm:p-5">
+                <p className="text-sm text-muted-foreground">
+                  {a.keyText}{" "}
+                  <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className="text-link underline-offset-4 hover:underline">
+                    openrouter.ai/keys
+                  </a>
+                </p>
+                {s.keyFromEnv ? <Banner tone="info" title={a.keyFromEnv} /> : <KeyForm hasKey={s.hasKey} />}
+              </div>
+            </section>
+            <section aria-labelledby="ai-model" className="grid gap-3">
+              <h3 id="ai-model" className="text-base font-medium">
+                {a.sharedTitle}
+              </h3>
+              <ModelForm
+                values={{ model: s.model, fallbackModel: s.fallbackModel, monthlyBudgetUsd: s.monthlyBudgetUsd, privacyStrict: s.privacyStrict }}
+                freeModels={freeModels}
+                models={models.map((m) => ({ id: m.id, label: `${m.name} · US$ ${usd(m.promptPerM)} / ${usd(m.completionPerM)}` }))}
+              />
+            </section>
           </div>
-        </section>
-
-        <section aria-labelledby="ai-model" className="grid gap-3">
-          <div className="grid gap-1">
-            <h2 id="ai-model" className="text-lg">
-              {a.sharedTitle}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {a.sharedText} <Spend spent={spent} budget={s.monthlyBudgetUsd} />
-            </p>
-          </div>
-          <ModelForm
-            values={{ model: s.model, fallbackModel: s.fallbackModel, monthlyBudgetUsd: s.monthlyBudgetUsd, privacyStrict: s.privacyStrict }}
-            freeModels={freeModels}
-            models={models.map((m) => ({ id: m.id, label: `${m.name} · US$ ${usd(m.promptPerM)} / ${usd(m.completionPerM)}` }))}
-          />
-        </section>
+        </details>
       </div>
-    </>
+    </div>
   )
 }
 
@@ -198,7 +188,7 @@ export default async function AssistantPage({ searchParams }: PageProps<"/[lang]
   return (
     <Page>
       <PageHeader title={t.ai.title} description={t.ai.description} />
-      <Suspense fallback={<Skeleton className="h-96 bg-muted md:max-w-3xl" />}>
+      <Suspense fallback={<Skeleton className="h-96 bg-muted" />}>
         <Content searchParams={searchParams} />
       </Suspense>
     </Page>
