@@ -12,6 +12,8 @@ import { getAiSettings, monthSpend } from "@/server/ai/settings"
 import { AiToggle, KeyForm, SettingsForm, Spend } from "./forms"
 import { Lessons } from "./lessons"
 import { Simulator } from "./simulator"
+import { Triggers } from "./triggers"
+import { listTriggers } from "@/server/ai/triggers"
 
 export const generateMetadata = pageTitle((t) => t.ai.title)
 
@@ -21,12 +23,13 @@ async function Content() {
   const [user, { t }] = await Promise.all([requireUser(), getT()])
   const a = t.ai
   const db = await getDb()
-  const [s, spent, models, lessons, ig] = await Promise.all([
+  const [s, spent, models, lessons, ig, triggers] = await Promise.all([
     getAiSettings(db, user.id),
     monthSpend(db, user.id),
     listModels(),
     listLessons(db, user.id),
     db.query(`select 1 from ig_accounts where user_id = $1 and platform = 'instagram' and status = 'ok' limit 1`, [user.id]),
+    listTriggers(db, user.id),
   ])
   const freeModels = [FREE_ROUTER, ...models.filter((m) => m.id !== FREE_ROUTER && isFreeModel(m.id)).map((m) => m.id)].slice(0, 6)
   const budgetReached = s.monthlyBudgetUsd > 0 && spent >= s.monthlyBudgetUsd
@@ -78,6 +81,13 @@ async function Content() {
           <p className="text-sm text-muted-foreground">{a.simText}</p>
         </div>
         <Simulator />
+      </section>
+
+      <section id="gatilhos" aria-labelledby="ai-triggers" className="grid scroll-mt-20 gap-3 md:max-w-3xl">
+        <h2 id="ai-triggers" className="text-lg">
+          {a.trigTitle}
+        </h2>
+        <Triggers triggers={triggers} answerAll={s.answerAll} aiOn={s.enabled} />
       </section>
 
       <section aria-labelledby="ai-lessons" className="grid gap-3 md:max-w-3xl">

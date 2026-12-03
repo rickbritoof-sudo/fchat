@@ -27,6 +27,8 @@ export type AiSettings = {
   whatsappButton: string
   /** What the person sends to the clinic. {nome} {interesse} {resumo} {telefone}. Empty = default. */
   whatsappMessage: string
+  /** true = the AI answers every DM; false = only the ones that fire a trigger (and the rest of that conversation). */
+  answerAll: boolean
 }
 
 export const DEFAULT_MODEL = "openrouter/free"
@@ -52,6 +54,7 @@ type Row = {
   whatsapp_number: string
   whatsapp_button: string
   whatsapp_message: string
+  answer_all?: boolean
 }
 
 export async function getAiSettings(db: Db, userId: string): Promise<AiSettings> {
@@ -74,10 +77,11 @@ export async function getAiSettings(db: Db, userId: string): Promise<AiSettings>
     whatsappNumber: r?.whatsapp_number ?? "",
     whatsappButton: r?.whatsapp_button ?? "",
     whatsappMessage: r?.whatsapp_message ?? "",
+    answerAll: r?.answer_all ?? true,
   }
 }
 
-export type AiSettingsInput = Omit<AiSettings, "hasKey" | "keyFromEnv" | "enabled" | "fillContacts" | "whatsappNumber" | "whatsappButton" | "whatsappMessage"> &
+export type AiSettingsInput = Omit<AiSettings, "hasKey" | "keyFromEnv" | "enabled" | "answerAll" | "fillContacts" | "whatsappNumber" | "whatsappButton" | "whatsappMessage"> &
   Partial<Pick<AiSettings, "fillContacts" | "whatsappNumber" | "whatsappButton" | "whatsappMessage">>
 
 export async function saveAiSettings(db: Db, userId: string, s: AiSettingsInput) {
@@ -107,6 +111,14 @@ export async function setAiEnabled(db: Db, userId: string, enabled: boolean) {
     `insert into ai_settings (user_id, enabled) values ($1, $2)
      on conflict (user_id) do update set enabled = excluded.enabled`,
     [userId, enabled],
+  )
+}
+
+export async function setAnswerAll(db: Db, userId: string, answerAll: boolean) {
+  await db.query(
+    `insert into ai_settings (user_id, answer_all) values ($1, $2)
+     on conflict (user_id) do update set answer_all = excluded.answer_all`,
+    [userId, answerAll],
   )
 }
 

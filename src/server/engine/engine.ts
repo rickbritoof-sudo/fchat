@@ -278,7 +278,28 @@ type MessagingEvent = {
   sender: { id: string }
   timestamp?: number
   postback?: { payload?: string; title?: string; mid?: string }
-  message?: { mid?: string; text?: string; quick_reply?: { payload?: string } }
+  message?: {
+    mid?: string
+    text?: string
+    quick_reply?: { payload?: string }
+    /** Instagram: a reply to one of the business's stories. */
+    reply_to?: { story?: { id?: string; url?: string }; mid?: string }
+    /** Photos, audio, video... and story_mention when someone mentions the business in a story. */
+    attachments?: { type?: string; payload?: { url?: string } }[]
+  }
+}
+
+/** What kind of message arrived, how it is stored and how the AI treats it. */
+export function classifyInbound(m: MessagingEvent["message"]): { kind: "text" | "story_reply" | "story_mention" | "media"; body: Record<string, unknown> } {
+  const text = m?.text ?? ""
+  const atts = m?.attachments ?? []
+  const mention = atts.find((a) => a.type === "story_mention")
+  if (mention) return { kind: "story_mention", body: { text, story: { url: mention.payload?.url ?? null } } }
+  if (m?.reply_to?.story) return { kind: "story_reply", body: { text, story: { id: m.reply_to.story.id ?? null, url: m.reply_to.story.url ?? null } } }
+  if (atts.length && !text) {
+    return { kind: "media", body: { text, attachments: atts.map((a) => ({ type: a.type ?? "file", url: a.payload?.url ?? null })) } }
+  }
+  return { kind: "text", body: { text } }
 }
 
 async function onTap(
@@ -345,15 +366,19 @@ async function linkMessengerId(db: Db, account: Account, runId: string, psid: st
 
 async function onInboundText(deps: EngineDeps, account: Account, m: MessagingEvent) {
   const contact = await upsertContact(deps.db, account.id, m.sender.id, undefined, { inbound: true })
-  await deps.db.query(`insert into messages (contact_id, direction, mid, kind, body) values ($1, 'in', $2, 'text', $3) on conflict do nothing`, [
+  const { kind, body } = classifyInbound(m.message)
+  await deps.db.query(`insert into messages (contact_id, direction, mid, kind, body) values ($1, 'in', $2, $3, $4) on conflict do nothing`, [
     contact.id,
     m.message?.mid ?? null,
-    JSON.stringify({ text: m.message?.text ?? "" }),
+    kind,
+    JSON.stringify(body),
   ])
-  // Keyword triggers in DMs: milestone 3.
-  if (deps.ai && account.user_id && m.message?.text) {
+  // the AI answers texts, keywords, story replies and story mentions (see ai/triggers.ts)
+  const text = m.message?.text ?? ""
+  if (deps.ai && account.user_id && kind !== "media" && (text || kind === "story_mention")) {
     const token = decrypt(account.access_token_enc, deps.encKey)
-    await answerDm({ ...deps, ai: deps.ai }, { id: account.id, ig_user_id: account.ig_user_id, user_id: account.user_id }, token, contact.id, m.message.text)
+    const acc = { id: account.id, ig_user_id: account.ig_user_id, user_id: account.user_id }
+    await answerDm({ ...deps, ai: deps.ai }, acc, token, contact.id, text, kind)
   }
 }
 

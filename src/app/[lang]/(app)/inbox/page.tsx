@@ -509,7 +509,15 @@ function TimelineRow({ item, c, account }: { item: TimelineItem; c: Ctx; account
   const mine = item.direction === "out"
   const text =
     messageText(item.kind, b) ||
-    (item.kind === "media" ? (mine ? t.youSentFile : t.sentFile) : item.kind === "story_reply" ? t.storyReply : t.message)
+    (item.kind === "media"
+      ? mine
+        ? t.youSentFile
+        : t.sentFile
+      : item.kind === "story_reply"
+        ? t.storyReply
+        : item.kind === "story_mention"
+          ? t.storyMention
+          : t.message)
   const buttons = messageButtons(item.body)
   const by = !mine
     ? null
@@ -523,6 +531,9 @@ function TimelineRow({ item, c, account }: { item: TimelineItem; c: Ctx; account
   return (
     <div className={cn("grid max-w-[85%] gap-1 sm:max-w-[70%]", mine ? "ml-auto justify-items-end" : "justify-items-start")}>
       {item.kind === "private_reply" && <span className="text-[0.6875rem] text-muted-foreground">{t.privateReply}</span>}
+      {item.kind === "story_reply" && messageText(item.kind, b) && (
+        <span className="text-[0.6875rem] text-muted-foreground">{t.storyReply}</span>
+      )}
       <div
         className={cn(
           "grid gap-2 rounded-lg px-3 py-2 text-sm shadow-card",

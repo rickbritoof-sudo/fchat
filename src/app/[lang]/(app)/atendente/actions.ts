@@ -13,7 +13,22 @@ import { addLesson, deleteLesson, updateLesson, type Lesson } from "@/server/ai/
 import { draftKnowledge, ImportError, readInstagram, readWebsite } from "@/server/ai/import"
 import { MAX_KNOWLEDGE, type HistoryItem } from "@/server/ai/prompt"
 import { cleanWhatsappNumber, DEFAULT_WHATSAPP_BUTTON, validWhatsappNumber, whatsappLink, whatsappMessage, type ContactData } from "@/server/ai/contact-data"
-import { DEFAULT_MODEL, getAiSettings, getApiKey, saveAiSettings, saveApiKey, setAiEnabled } from "@/server/ai/settings"
+import { DEFAULT_MODEL, getAiSettings, getApiKey, saveAiSettings, saveApiKey, setAiEnabled, setAnswerAll } from "@/server/ai/settings"
+import {
+  addKeywordTrigger,
+  cleanKeywords,
+  deleteTrigger,
+  LINK_TITLE_MAX,
+  listTriggers,
+  MAX_TRIGGERS,
+  MENTION_TEXT,
+  pickTrigger,
+  saveStoryTrigger,
+  situation,
+  updateTrigger,
+  validLink,
+  type InboundKind,
+} from "@/server/ai/triggers"
 
 export type SettingsState = {
   ok?: boolean
@@ -108,18 +123,26 @@ export async function toggleAi(enabled: boolean): Promise<ToggleResult> {
 
 export type SimMessage = { direction: "in" | "out"; text: string }
 /** What the AI would save in the contact, and the WhatsApp button it would send. */
-export type SimExtras = { data?: ContactData | null; whatsapp?: { title: string; url: string; message: string } | null }
+export type SimExtras = {
+  data?: ContactData | null
+  whatsapp?: { title: string; url: string; message: string } | null
+  /** The trigger that fired and the link button it sends. */
+  trigger?: { name: string; link: { title: string; url: string } | null } | null
+}
 export type SimResult =
   | ({ kind: "reply"; text: string; model: string; costUsd: number } & SimExtras)
   | ({ kind: "handoff"; text: string; reason: string; costUsd: number } & SimExtras)
   | { kind: "error"; error: string }
 
 /** One turn of the simulator: the conversation lives only in the browser. */
-export async function simulate(history: SimMessage[], message: string): Promise<SimResult> {
+export async function simulate(history: SimMessage[], message: string, as: InboundKind = "text"): Promise<SimResult> {
   const user = await requireUser()
   const t = (await getActionT()).t.ai
+  const kind: InboundKind = as === "story_reply" || as === "story_mention" ? as : "text"
   const body = message.trim().slice(0, 1000)
-  if (!body) return { kind: "error", error: t.simPlaceholder }
+  if (!body && kind !== "story_mention") return { kind: "error", error: t.simPlaceholder }
+  const db = await getDb()
+  const trigger = pickTrigger(await listTriggers(db, user.id), kind, body)
   const items: HistoryItem[] = history.slice(-30).map((h) => ({
     direction: h.direction === "out" ? "out" : "in",
     text: String(h.text ?? "").slice(0, 2000),
@@ -128,12 +151,26 @@ export async function simulate(history: SimMessage[], message: string): Promise<
   try {
     const r = await runTurn(
       { db: await getDb(), ai: httpOpenRouter({ appUrl: env.publicUrl() }), encKey: await secrets.tokenEncKey() },
-      { userId: user.id, source: "simulator", history: items, text: body },
+      {
+        userId: user.id,
+        source: "simulator",
+        history: items,
+        text: kind === "story_mention" ? MENTION_TEXT : body,
+        situation: situation(kind, trigger),
+      },
     )
     if (r.kind === "unavailable") {
       return { kind: "error", error: r.why === "no_key" ? t.simNoKey : r.why === "no_model" ? t.simNoModel : t.simBudget }
     }
-    const extras: SimExtras = { data: r.data ?? null, whatsapp: null }
+    const link = trigger?.linkUrl && trigger.linkTitle && r.kind === "reply" ? { title: trigger.linkTitle, url: trigger.linkUrl } : null
+    const name = !trigger
+      ? null
+      : trigger.kind === "keyword"
+        ? trigger.keywords.join(", ")
+        : trigger.kind === "story_reply"
+          ? t.trigStoryReply
+          : t.trigStoryMention
+    const extras: SimExtras = { data: r.data ?? null, whatsapp: null, trigger: name ? { name, link } : null }
     if (r.whatsapp) {
       const s = await getAiSettings(await getDb(), user.id)
       const message = whatsappMessage(s.whatsappMessage, {
@@ -234,5 +271,81 @@ export async function editLesson(id: string, patch: { question?: string; answer?
 export async function removeLesson(id: string): Promise<void> {
   const user = await requireUser()
   await deleteLesson(await getDb(), user.id, id)
+  refresh()
+}
+
+// ─── triggers: keywords and stories ──────────────────────────────────────
+
+export type TriggerResult = { ok: true } | { ok: false; error: string }
+type TriggerForm = { keywords?: string; instruction: string; linkTitle?: string; linkUrl?: string }
+
+function checkTrigger(f: TriggerForm, t: Awaited<ReturnType<typeof getActionT>>["t"]["ai"], o: { keywords: boolean; instruction: boolean }): string | null {
+  if (o.keywords && !cleanKeywords(splitWords(f.keywords ?? "")).length) return t.errTrigKeywords
+  if (o.instruction && !f.instruction.trim()) return t.errTrigInstruction
+  const url = (f.linkUrl ?? "").trim()
+  if (url && !validLink(url)) return t.errTrigLink
+  const title = (f.linkTitle ?? "").trim()
+  if (url && (!title || title.length > LINK_TITLE_MAX)) return t.errTrigLinkTitle
+  return null
+}
+const splitWords = (s: string) => s.split(/[,;\n]/)
+
+export async function createKeywordTrigger(f: TriggerForm): Promise<TriggerResult> {
+  const user = await requireUser()
+  const t = (await getActionT()).t.ai
+  const error = checkTrigger(f, t, { keywords: true, instruction: true })
+  if (error) return { ok: false, error }
+  const db = await getDb()
+  if ((await listTriggers(db, user.id)).filter((x) => x.kind === "keyword").length >= MAX_TRIGGERS) {
+    return { ok: false, error: fmt(t.errTrigMax, { n: MAX_TRIGGERS }) }
+  }
+  await addKeywordTrigger(db, user.id, { ...f, keywords: splitWords(f.keywords ?? "") })
+  refresh()
+  return { ok: true }
+}
+
+export async function editKeywordTrigger(id: string, f: Partial<TriggerForm> & { enabled?: boolean }): Promise<TriggerResult> {
+  const user = await requireUser()
+  const t = (await getActionT()).t.ai
+  if (f.instruction !== undefined) {
+    const error = checkTrigger(f as TriggerForm, t, { keywords: true, instruction: true })
+    if (error) return { ok: false, error }
+  }
+  const ok = await updateTrigger(await getDb(), user.id, id, {
+    ...(f.instruction !== undefined
+      ? { instruction: f.instruction, keywords: splitWords(f.keywords ?? ""), linkTitle: f.linkTitle ?? "", linkUrl: f.linkUrl ?? "" }
+      : {}),
+    ...(f.enabled !== undefined ? { enabled: f.enabled } : {}),
+  })
+  refresh()
+  return ok ? { ok: true } : { ok: false, error: t.errTrigNotFound }
+}
+
+export async function removeKeywordTrigger(id: string): Promise<void> {
+  const user = await requireUser()
+  await deleteTrigger(await getDb(), user.id, id)
+  refresh()
+}
+
+export async function saveStory(kind: "story_reply" | "story_mention", f: TriggerForm & { enabled: boolean }): Promise<TriggerResult> {
+  const user = await requireUser()
+  const t = (await getActionT()).t.ai
+  if (kind !== "story_reply" && kind !== "story_mention") return { ok: false, error: t.errTrigNotFound }
+  // a mention has no text: without an instruction the AI would not know what to say
+  const error = checkTrigger(f, t, { keywords: false, instruction: kind === "story_mention" && f.enabled })
+  if (error) return { ok: false, error }
+  await saveStoryTrigger(await getDb(), user.id, kind, {
+    instruction: f.instruction,
+    linkTitle: f.linkTitle,
+    linkUrl: f.linkUrl,
+    enabled: Boolean(f.enabled),
+  })
+  refresh()
+  return { ok: true }
+}
+
+export async function changeAnswerAll(answerAll: boolean): Promise<void> {
+  const user = await requireUser()
+  await setAnswerAll(await getDb(), user.id, answerAll)
   refresh()
 }
