@@ -7,7 +7,7 @@ import { httpOpenRouter } from "@/server/ai/openrouter"
 import pkg from "../../../../../../package.json"
 
 // Coordinator API v1: the owner's outside assistant reads the installation and tests
-// the agents. It protects itself with PLUGCHAT_COORDINATOR_SECRET (see API_COORDENADOR.md).
+// the agents. It protects itself with keys made in the dashboard, or PLUGCHAT_COORDINATOR_SECRET (see API_COORDENADOR.md).
 async function run(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   await connection() // always at request time
   const { path } = await ctx.params

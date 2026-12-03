@@ -25,9 +25,10 @@ Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **semp
 
 ## Autenticação
 
-- Variável `PLUGCHAT_COORDINATOR_SECRET` na Vercel da instalação (nunca no repo nem no painel).
-- Header `Authorization: Bearer <segredo>`, comparado com `safeEqual` (igual ao `/api/cron`).
-- Sem segredo configurado: `503 coordinator_not_configured`. A API nunca fica aberta.
+- Chaves geradas no painel (Atendente IA > Coordenador > "Gerar chave"): uma por IA, valor mostrado uma única vez (no banco fica só o hash SHA-256), podem ser desligadas uma a uma. Escopo `read` (GET e `POST /simulate`) ou `write` (tudo). Escrita com chave `read`: `403 read_only_key`.
+- Compatibilidade: a variável `PLUGCHAT_COORDINATOR_SECRET` na Vercel continua valendo, com acesso total.
+- Header `Authorization: Bearer <chave>`.
+- Sem nenhuma chave criada e sem a variável: `503 coordinator_not_configured`. A API nunca fica aberta.
 - 1 chave = 1 instalação. Rotacionar = trocar a variável e fazer redeploy.
 - Limite: 60 requisições por minuto (`429` com `Retry-After`). É por instância do servidor (melhor esforço), porque instâncias na Vercel não compartilham memória.
 - Nunca devolve: chave OpenRouter, tokens da Meta, `TOKEN_ENC_KEY`, senhas. Só `hasKey` / `keyFromEnv`.
@@ -41,13 +42,14 @@ Sucesso: `{ "ok": true, ... }`. Erro: `{ "ok": false, "error": { "code", "messag
 
 | HTTP | `code` | Quando |
 |---|---|---|
-| 401 | `unauthorized` | sem header ou segredo errado |
+| 401 | `unauthorized` | sem header, chave errada ou desligada |
+| 403 | `read_only_key` | chave só de leitura tentou escrever |
 | 403 | `forbidden` | agente/contato de outro dono |
 | 404 | `not_found` | endpoint, agente ou contato inexistente |
 | 405 | `method_not_allowed` | método não suportado num endpoint conhecido |
 | 422 | `validation` | parâmetro ou corpo inválido |
 | 429 | `rate_limited` | acima de 60 req/min |
-| 503 | `coordinator_not_configured` | sem `PLUGCHAT_COORDINATOR_SECRET` |
+| 503 | `coordinator_not_configured` | sem chave criada e sem `PLUGCHAT_COORDINATOR_SECRET` |
 | 503 | `unavailable` | a IA não pode responder (`no_key`, `no_model`, `budget`); nada é enviado |
 | 500 | `internal` | erro inesperado: o coordenador deve dizer "não consegui ler agora" e nunca inventar dados |
 
