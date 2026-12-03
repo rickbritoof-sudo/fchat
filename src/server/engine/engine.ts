@@ -25,6 +25,8 @@ import {
 export type EngineDeps = {
   db: Db
   ig: InstagramClient
+  /** Client for Facebook Pages. Without it, Page events use ig (tests). */
+  fb?: InstagramClient
   encKey: string
   now?: () => Date
   log?: (msg: string, data?: unknown) => void
@@ -34,7 +36,19 @@ const HOUR = 3600_000
 const WINDOW_MS = 24 * HOUR
 const PRIVATE_REPLY_MS = 7 * 24 * HOUR
 
-type Account = { id: string; ig_user_id: string; username: string; access_token_enc: Uint8Array; status: string }
+type Account = {
+  id: string
+  ig_user_id: string
+  username: string
+  access_token_enc: Uint8Array
+  status: string
+  platform?: "instagram" | "facebook"
+}
+
+/** The same engine for both networks: only the client that talks to Meta changes. */
+function forAccount(deps: EngineDeps, account: Account): EngineDeps {
+  return account.platform === "facebook" && deps.fb ? { ...deps, ig: deps.fb } : deps
+}
 type Contact = { id: string; igsid: string; last_inbound_at: Date | null }
 type Run = {
   id: string
@@ -97,15 +111,16 @@ export async function processPending(deps: EngineDeps, limit = 25): Promise<numb
   return n
 }
 
-async function processEvent(deps: EngineDeps, ev: { id: string; field: string; ig_user_id: string; payload: unknown }) {
-  const [account] = await deps.db.query<Account>(
-    `select id, ig_user_id, username, access_token_enc, status from ig_accounts where ig_user_id = $1`,
+async function processEvent(baseDeps: EngineDeps, ev: { id: string; field: string; ig_user_id: string; payload: unknown }) {
+  const [account] = await baseDeps.db.query<Account>(
+    `select id, ig_user_id, username, access_token_enc, status, platform from ig_accounts where ig_user_id = $1`,
     [ev.ig_user_id],
   )
   if (!account || account.status !== "ok") {
-    await deps.db.query(`update webhook_events set status = 'ignored', error = 'unknown or inactive account' where id = $1`, [ev.id])
+    await baseDeps.db.query(`update webhook_events set status = 'ignored', error = 'unknown or inactive account' where id = $1`, [ev.id])
     return
   }
+  const deps = forAccount(baseDeps, account)
   const token = decrypt(account.access_token_enc, deps.encKey)
   if (ev.field === "comments") return onComment(deps, account, token, ev.payload as CommentValue)
   const m = ev.payload as MessagingEvent
@@ -269,12 +284,13 @@ async function onTap(
   title: string | undefined,
 ) {
   const { db } = deps
+  const p = parsePayload(payload)
+  if (p && account.platform === "facebook") await linkMessengerId(db, account, p.runId, sender)
   const contact = await upsertContact(db, account.id, sender, undefined, { inbound: true })
   await db.query(`insert into messages (contact_id, direction, kind, body) values ($1, 'in', 'postback', $2)`, [
     contact.id,
     JSON.stringify({ payload, title }),
   ])
-  const p = parsePayload(payload)
   if (!p) return
   const [run] = await db.query<Run>(`select * from flow_runs where id = $1 and contact_id = $2`, [p.runId, contact.id])
   if (!run || run.status !== "waiting") return // not this person's, or it already moved on, as in a repeated tap
@@ -292,6 +308,33 @@ async function onTap(
   const ctx: Ctx = { ...deps, account, token, graph: v.graph, contact, run: claimed }
   if (tap.next) await advance(ctx, tap.next, claimed.current_node)
   else await finish(db, claimed.id, "done")
+}
+
+/**
+ * Facebook only. Someone who commented on a Page post has a Page id that is not their
+ * Messenger id, so the contact made from the comment cannot receive DMs. Their first
+ * tap on a button of our private reply carries the run id: the contact of that run,
+ * if it only came from a comment, takes the Messenger id. If the person already had
+ * a Messenger contact, the run moves to it.
+ */
+async function linkMessengerId(db: Db, account: Account, runId: string, psid: string) {
+  const [row] = await db.query<{ contact_id: string; igsid: string; last_inbound_at: Date | null }>(
+    `select r.contact_id, c.igsid, c.last_inbound_at from flow_runs r join contacts c on c.id = r.contact_id
+     where r.id = $1 and c.ig_account_id = $2 and r.status = 'waiting'`,
+    [runId, account.id],
+  )
+  if (!row || row.igsid === psid || row.last_inbound_at) return
+  const [existing] = await db.query<{ id: string }>(`select id from contacts where ig_account_id = $1 and igsid = $2`, [account.id, psid])
+  try {
+    if (existing) {
+      await db.query(`update flow_runs set contact_id = $2 where id = $1`, [runId, existing.id])
+      await db.query(`update comment_events set contact_id = $2 where contact_id = $1`, [row.contact_id, existing.id])
+    } else {
+      await db.query(`update contacts set igsid = $2 where id = $1`, [row.contact_id, psid])
+    }
+  } catch (e) {
+    if (!isUnique(e)) throw e
+  }
 }
 
 async function onInboundText(deps: EngineDeps, account: Account, m: MessagingEvent) {
@@ -374,7 +417,8 @@ async function send(ctx: Ctx, node: SendMessageNode): Promise<boolean> {
     recipient = { id: c.igsid }
   }
 
-  const message = toIgMessage(node, ctx.run.id, ctx.account.username)
+  const profileUrl = ctx.account.platform === "facebook" ? `https://www.facebook.com/${ctx.account.ig_user_id}` : undefined
+  const message = toIgMessage(node, ctx.run.id, ctx.account.username, profileUrl)
   try {
     const res = await ig.sendMessage(ctx.token, ctx.account.ig_user_id, recipient, message)
     await db.query(
@@ -505,7 +549,7 @@ export async function resumeDueRuns(deps: EngineDeps, limit = 10): Promise<numbe
     if (!run) break
     try {
       const [row] = await db.query<Account & { graph: Graph; contact_igsid: string; last_inbound_at: Date | null }>(
-        `select a.id, a.ig_user_id, a.username, a.access_token_enc, a.status, v.graph,
+        `select a.id, a.ig_user_id, a.username, a.access_token_enc, a.status, a.platform, v.graph,
                 c.igsid as contact_igsid, c.last_inbound_at
          from contacts c join ig_accounts a on a.id = c.ig_account_id
          join automation_versions v on v.id = $2
@@ -516,12 +560,20 @@ export async function resumeDueRuns(deps: EngineDeps, limit = 10): Promise<numbe
         await finish(db, run.id, "failed", "unknown or inactive account")
         continue
       }
-      const account: Account = { id: row.id, ig_user_id: row.ig_user_id, username: row.username, access_token_enc: row.access_token_enc, status: row.status }
+      const account: Account = {
+        id: row.id,
+        ig_user_id: row.ig_user_id,
+        username: row.username,
+        access_token_enc: row.access_token_enc,
+        status: row.status,
+        platform: row.platform,
+      }
+      const d = forAccount(deps, account)
       const token = decrypt(account.access_token_enc, deps.encKey)
       const contact: Contact = { id: run.contact_id, igsid: row.contact_igsid, last_inbound_at: row.last_inbound_at }
       deps.log?.("retry", { run: run.id, node: run.current_node, attempt: run.attempts })
-      await advance({ ...deps, account, token, graph: row.graph, contact, run }, run.current_node ?? row.graph.start, run.current_node)
-      await publicReplyAfterRetry(deps, token, run)
+      await advance({ ...d, account, token, graph: row.graph, contact, run }, run.current_node ?? row.graph.start, run.current_node)
+      await publicReplyAfterRetry(d, token, run)
     } catch (e) {
       deps.log?.("retry failed", { run: run.id, error: String(e) })
       await finish(db, run.id, "failed", String(e))

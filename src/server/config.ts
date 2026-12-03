@@ -85,3 +85,48 @@ export async function setSetting(key: string, value: string) {
     [key, value],
   )
 }
+
+export type FbAppConfig = { appId: string; appSecret: string; configId?: string; source: "env" | "panel" }
+
+/**
+ * Meta app for Facebook Pages (Facebook Login + Messenger). It is the Meta app's own
+ * ID and secret, from App settings › Basic, which are not the Instagram app ones.
+ * configId is the Facebook Login for Business configuration, when the app uses one.
+ */
+export async function fbApp(): Promise<FbAppConfig | null> {
+  const id = process.env.FB_APP_ID?.trim()
+  const secret = process.env.FB_APP_SECRET?.trim()
+  if (id && secret) return { appId: id, appSecret: secret, configId: process.env.FB_LOGIN_CONFIG_ID?.trim() || undefined, source: "env" }
+  const db = await getDb()
+  const rows = await db.query<{ key: string; value: string }>(
+    `select key, value from app_settings where key in ('fb_app_id', 'fb_app_secret_enc', 'fb_login_config_id')`,
+  )
+  const get = (k: string) => rows.find((r) => r.key === k)?.value
+  const appId = get("fb_app_id")
+  const enc = get("fb_app_secret_enc")
+  if (!appId || !enc) return null
+  return {
+    appId,
+    appSecret: decrypt(Buffer.from(enc, "base64"), await secrets.tokenEncKey()),
+    configId: get("fb_login_config_id") || undefined,
+    source: "panel",
+  }
+}
+
+export async function saveFbApp(appId: string, appSecret: string, configId: string) {
+  const db = await getDb()
+  const enc = encrypt(appSecret, await secrets.tokenEncKey()).toString("base64")
+  await db.tx(async (q) => {
+    for (const [key, value] of [
+      ["fb_app_id", appId],
+      ["fb_app_secret_enc", enc],
+      ["fb_login_config_id", configId],
+    ]) {
+      await q.query(
+        `insert into app_settings (key, value) values ($1, $2)
+         on conflict (key) do update set value = excluded.value, updated_at = now()`,
+        [key, value],
+      )
+    }
+  })
+}

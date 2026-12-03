@@ -2,9 +2,9 @@ import { NextResponse, type NextRequest } from "next/server"
 import { cookies } from "next/headers"
 import { getDb } from "@/server/db"
 import { decrypt } from "@/server/crypto"
-import { env } from "@/server/env"
 import { secrets } from "@/server/config"
-import { httpInstagram, IgError } from "@/server/instagram"
+import { IgError } from "@/server/instagram"
+import { clientFor } from "@/server/channels"
 import { SESSION_COOKIE, sessionUser } from "@/server/session"
 import { getActionT } from "@/server/i18n"
 
@@ -25,13 +25,13 @@ export async function GET(req: NextRequest) {
   if (hit && Date.now() - hit.at < TTL) return NextResponse.json(hit.body)
 
   const db = await getDb()
-  const [acc] = await db.query<{ ig_user_id: string; access_token_enc: Uint8Array }>(
-    `select ig_user_id, access_token_enc from ig_accounts where id = $1 and user_id = $2 and status = 'ok'`,
+  const [acc] = await db.query<{ ig_user_id: string; access_token_enc: Uint8Array; platform: string }>(
+    `select ig_user_id, access_token_enc, platform from ig_accounts where id = $1 and user_id = $2 and status = 'ok'`,
     [accountId, s.uid],
   )
   if (!acc) return NextResponse.json({ error: t.ui.accountGone }, { status: 404 })
   try {
-    const ig = httpInstagram(env.apiVersion())
+    const ig = clientFor(acc.platform)
     const r = await ig.listMedia(decrypt(acc.access_token_enc, await secrets.tokenEncKey()), acc.ig_user_id, after)
     const body = {
       items: r.data

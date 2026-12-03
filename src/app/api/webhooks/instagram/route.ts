@@ -1,10 +1,11 @@
 import { after, NextResponse, type NextRequest } from "next/server"
 import { getDb } from "@/server/db"
 import { safeEqual, verifyMetaSignature } from "@/server/crypto"
-import { igApp, secrets, setSetting } from "@/server/config"
+import { fbApp, igApp, secrets, setSetting } from "@/server/config"
 import { ingest, toIngestItems } from "@/server/engine/ingest"
 import { bootstrap, isServerless, kick, runCycle } from "@/server/worker"
 
+// One address for Instagram and Facebook Pages.
 // Meta's verification when the webhook is saved in its dashboard.
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams
@@ -20,8 +21,12 @@ export async function GET(req: NextRequest) {
 // On Vercel they are processed in the same function, after responding.
 export async function POST(req: NextRequest) {
   const raw = await req.text() // the signature is computed over the raw body, before parsing
-  const app = await igApp()
-  if (!app || !verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), app.appSecret)) {
+  // Instagram events are signed with the Instagram app secret and Facebook Page
+  // events with the Meta app secret: either one is accepted.
+  const [ig, fb] = await Promise.all([igApp().catch(() => null), fbApp().catch(() => null)])
+  const sig = req.headers.get("x-hub-signature-256")
+  const secretsToTry = [ig?.appSecret, fb?.appSecret].filter((s): s is string => !!s)
+  if (!secretsToTry.some((s) => verifyMetaSignature(raw, sig, s))) {
     return new NextResponse("bad signature", { status: 403 })
   }
   let body: unknown

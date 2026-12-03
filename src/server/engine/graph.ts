@@ -58,7 +58,8 @@ export function parsePayload(payload: string | undefined): { runId: string; butt
   return m && UUID.test(m[1]) ? { runId: m[1], buttonId: m[2] } : null
 }
 
-export function toIgMessage(n: SendMessageNode, runId: string, username: string): IgMessage {
+/** profileUrl: where the "follow" button points; by default the Instagram profile. */
+export function toIgMessage(n: SendMessageNode, runId: string, username: string, profileUrl?: string): IgMessage {
   if (n.buttons?.length) {
     return {
       attachment: {
@@ -72,7 +73,7 @@ export function toIgMessage(n: SendMessageNode, runId: string, username: string)
               : {
                   type: "web_url" as const,
                   title: b.title,
-                  url: b.type === "url" ? b.url : `https://www.instagram.com/${username}`,
+                  url: b.type === "url" ? b.url : (profileUrl ?? `https://www.instagram.com/${username}`),
                 },
           ),
         },

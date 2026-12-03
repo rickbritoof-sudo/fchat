@@ -4,9 +4,8 @@ import { refresh } from "next/cache"
 import { redirect } from "next/navigation"
 import { getDb } from "@/server/db"
 import { decrypt } from "@/server/crypto"
-import { env } from "@/server/env"
 import { secrets } from "@/server/config"
-import { httpInstagram } from "@/server/instagram"
+import { clientFor, webhookFieldsFor } from "@/server/channels"
 import { getActionT } from "@/server/i18n"
 import { destroySession, requireUser, revokeSessions } from "@/server/session"
 
@@ -35,13 +34,13 @@ export async function setAutomationStatus(automationId: string, status: "live" |
 export async function resubscribeWebhooks(accountId: string) {
   const user = await requireUser()
   const db = await getDb()
-  const [acc] = await db.query<{ ig_user_id: string; access_token_enc: Uint8Array }>(
-    `select ig_user_id, access_token_enc from ig_accounts where id = $1 and user_id = $2`,
+  const [acc] = await db.query<{ ig_user_id: string; access_token_enc: Uint8Array; platform: string }>(
+    `select ig_user_id, access_token_enc, platform from ig_accounts where id = $1 and user_id = $2`,
     [accountId, user.id],
   )
   if (!acc) throw new Error((await getActionT()).t.common.accountNotFound)
-  const ig = httpInstagram(env.apiVersion())
-  await ig.subscribe(decrypt(acc.access_token_enc, await secrets.tokenEncKey()), acc.ig_user_id, ["comments", "messages", "messaging_postbacks"])
+  const ig = clientFor(acc.platform)
+  await ig.subscribe(decrypt(acc.access_token_enc, await secrets.tokenEncKey()), acc.ig_user_id, webhookFieldsFor(acc.platform))
   await db.query(`update ig_accounts set webhooks_subscribed = true where id = $1`, [accountId])
   refresh()
 }
