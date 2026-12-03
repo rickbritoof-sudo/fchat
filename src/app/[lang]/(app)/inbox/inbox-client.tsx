@@ -16,7 +16,10 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { useT } from "@/components/i18n"
 import { fmt } from "@/lib/i18n/locale"
-import { addNote, markRead, sendReply, setConversationStatus, setReminder, toggleStar } from "./actions"
+import { toast } from "sonner"
+import { BotIcon, UserRoundIcon } from "lucide-react"
+import { TeachAnswer } from "../atendente/teach"
+import { addNote, learnFromAiMessage, markRead, sendReply, setAiMode, setConversationStatus, setReminder, toggleStar } from "./actions"
 
 /** Fetches the inbox again every few seconds while the tab is visible. */
 export function AutoRefresh({ every = 8000 }: { every?: number }) {
@@ -257,5 +260,45 @@ export function InboxComposer({ id, hoursLeft, name }: { id: string; hoursLeft: 
         </p>
       )}
     </form>
+  )
+}
+
+/** Approve or correct an AI answer from the conversation: it becomes an example the AI follows. */
+export function TeachAiMessage({ id, answer }: { id: string; answer: string }) {
+  return <TeachAnswer answer={answer} save={(corrected) => learnFromAiMessage(id, corrected)} />
+}
+
+/** Strip above the composer: whether the AI is answering this conversation, with the button to change it. */
+export function AiStrip({ id, mode, text }: { id: string; mode: "auto" | "human"; text: string }) {
+  const { t } = useT()
+  const [pending, start] = useTransition()
+  const human = mode === "human"
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-xs sm:px-4",
+        human ? "bg-warning-subtle text-warning" : "bg-subtle text-muted-foreground",
+      )}
+    >
+      {human ? <UserRoundIcon className="size-4 shrink-0" aria-hidden /> : <BotIcon className="size-4 shrink-0" aria-hidden />}
+      <span className="min-w-0 flex-1 text-foreground">{text}</span>
+      <Button
+        size="sm"
+        variant="outline"
+        loading={pending}
+        onClick={() =>
+          start(async () => {
+            try {
+              await setAiMode(id, human ? "auto" : "human")
+              toast.success(human ? t.ai.resumed : t.ai.paused)
+            } catch {
+              toast.error(t.ai.errMode)
+            }
+          })
+        }
+      >
+        {human ? t.ai.resume : t.ai.pause}
+      </Button>
+    </div>
   )
 }

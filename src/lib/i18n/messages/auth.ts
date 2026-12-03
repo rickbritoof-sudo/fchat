@@ -13,7 +13,7 @@ export const auth = defineMessages({
 
     setupTitle: "Instalación",
     step1Title: "Crea tu cuenta",
-    step1Text: "La cuenta de administrador de tu FChat.",
+    step1Text: "La cuenta de administrador de tu Plugchat.",
     step2Title: "Vincula tus redes",
     step2Text: "Conecta Instagram con una guía paso a paso.",
     step3Title: "Crea tu primera automatización",
@@ -46,7 +46,7 @@ export const auth = defineMessages({
     termsPageTitle: "Términos y condiciones de FChat",
     termsText: "Para seguir usando FChat, lee y acepta los términos vigentes.",
     acceptTerms: "Acepto los términos",
-    backToFchat: "Volver a FChat",
+    backToFchat: "Volver a Plugchat",
   },
   en: {
     loginTitle: "Log in",
@@ -59,7 +59,7 @@ export const auth = defineMessages({
 
     setupTitle: "Installation",
     step1Title: "Create your account",
-    step1Text: "The administrator account of your FChat.",
+    step1Text: "The administrator account of your Plugchat.",
     step2Title: "Connect your accounts",
     step2Text: "Connect Instagram with a step-by-step guide.",
     step3Title: "Create your first automation",
@@ -92,7 +92,7 @@ export const auth = defineMessages({
     termsPageTitle: "FChat Terms and Conditions",
     termsText: "To keep using FChat, read and accept the current terms.",
     acceptTerms: "I accept the terms",
-    backToFchat: "Back to FChat",
+    backToFchat: "Back to Plugchat",
   },
   pt: {
     loginTitle: "Entrar",
@@ -105,7 +105,7 @@ export const auth = defineMessages({
 
     setupTitle: "Instalação",
     step1Title: "Crie sua conta",
-    step1Text: "A conta de administrador do seu FChat.",
+    step1Text: "A conta de administrador do seu Plugchat.",
     step2Title: "Conecte suas redes",
     step2Text: "Conecte o Instagram com um guia passo a passo.",
     step3Title: "Crie sua primeira automação",
@@ -138,6 +138,6 @@ export const auth = defineMessages({
     termsPageTitle: "Termos e condições do FChat",
     termsText: "Para continuar usando o FChat, leia e aceite os termos vigentes.",
     acceptTerms: "Aceito os termos",
-    backToFchat: "Voltar ao FChat",
+    backToFchat: "Voltar ao Plugchat",
   },
 })

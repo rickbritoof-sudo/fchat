@@ -1,0 +1,135 @@
+// The AI in real conversations. Called by the engine for each text DM that arrives
+// and for each "echo", the copy Meta sends of every message the business sends.
+//
+//   DM → AI on? conversation not with a person? no automation in progress? → answer
+//   answer with [HUMANO] or a rule → send the notice and leave the conversation to the team
+//   echo of a message nobody sent from FChat → someone answered from the Instagram or
+//   Facebook app: the AI pauses in that conversation too
+//
+// A conversation with the team goes back to the AI 24 h after the last time a person
+// wrote in it, so a forgotten one does not stay without an answer forever.
+
+import type { Db } from "../db"
+import type { IgRecipient, InstagramClient } from "../instagram"
+import type { AiClient } from "./openrouter"
+import { runTurn } from "./assistant"
+import { bodyText, HISTORY_LIMIT, type HistoryItem } from "./prompt"
+import { getAiSettings } from "./settings"
+
+export const HUMAN_PAUSE_MS = 24 * 3600_000
+
+export type DmDeps = {
+  db: Db
+  ig: InstagramClient
+  ai: AiClient
+  encKey: string
+  now?: () => Date
+  log?: (msg: string, data?: unknown) => void
+}
+
+type Account = { id: string; ig_user_id: string; user_id: string }
+type ContactRow = { id: string; igsid: string; ai_mode: "auto" | "human"; ai_handoff_at: Date | null; blocked: boolean }
+
+/** Answers a patient's DM with the AI, if it applies. Never throws: an AI problem must not lose the message. */
+export async function answerDm(deps: DmDeps, account: Account, token: string, contactId: string, text: string): Promise<void> {
+  const { db } = deps
+  const now = (deps.now ?? (() => new Date()))()
+  try {
+    if (!text.trim()) return
+    const settings = await getAiSettings(db, account.user_id)
+    if (!settings.enabled) return
+
+    const [c] = await db.query<ContactRow>(`select id, igsid, ai_mode, ai_handoff_at, blocked from contacts where id = $1`, [contactId])
+    if (!c || c.blocked) return
+    if (c.ai_mode === "human") {
+      if (c.ai_handoff_at && now.getTime() - c.ai_handoff_at.getTime() < HUMAN_PAUSE_MS) return
+      await db.query(`update contacts set ai_mode = 'auto', ai_handoff_reason = null where id = $1`, [c.id])
+    }
+    // an automation is talking to this person (buttons, follow check...): it has priority
+    const [run] = await db.query(`select 1 from flow_runs where contact_id = $1 and status in ('running','waiting') limit 1`, [c.id])
+    if (run) return
+
+    const history = await loadHistory(db, c.id)
+    // the message that just arrived is already stored: it goes as the question, not as history
+    if (history.at(-1)?.direction === "in" && history.at(-1)?.text === text) history.pop()
+
+    const r = await runTurn(
+      { db, ai: deps.ai, encKey: deps.encKey, now: deps.now },
+      { userId: account.user_id, contactId: c.id, source: "dm", history, text },
+    )
+    if (r.kind === "unavailable") {
+      deps.log?.("ai unavailable", { why: r.why })
+      return
+    }
+    await sendAi(deps, account, token, c, r.text)
+    if (r.kind === "handoff") {
+      await db.query(`update contacts set ai_mode = 'human', ai_handoff_reason = $2, ai_handoff_at = now() where id = $1`, [c.id, r.reason])
+      deps.log?.("ai handoff", { contact: c.id, reason: r.reason })
+    }
+  } catch (e) {
+    deps.log?.("ai failed", { contact: contactId, error: String(e) })
+    // the team sees it in the inbox; nothing was sent to the patient
+    await db
+      .query(`update contacts set ai_mode = 'human', ai_handoff_reason = 'error', ai_handoff_at = now() where id = $1`, [contactId])
+      .catch(() => {})
+  }
+}
+
+async function sendAi(deps: DmDeps, account: Account, token: string, c: ContactRow, text: string) {
+  const message = { text: text.slice(0, 1000) }
+  const recipient: IgRecipient = { id: c.igsid }
+  const res = await deps.ig.sendMessage(token, account.ig_user_id, recipient, message)
+  await deps.db.query(
+    `insert into messages (contact_id, direction, mid, kind, body, sent_by, ai) values ($1, 'out', $2, 'text', $3, 'bot', true)
+     on conflict do nothing`,
+    [c.id, res.message_id ?? null, JSON.stringify(message)],
+  )
+  await deps.db.query(`update contacts set last_message_at = now() where id = $1`, [c.id])
+}
+
+/** The last messages of the conversation, oldest first. */
+export async function loadHistory(db: Db, contactId: string): Promise<HistoryItem[]> {
+  const rows = await db.query<{ direction: "in" | "out"; body: unknown; sent_by: string | null; ai: boolean }>(
+    `select direction, body, sent_by, ai from messages where contact_id = $1 and error is null and kind <> 'note'
+     order by created_at desc limit $2`,
+    [contactId, HISTORY_LIMIT + 4],
+  )
+  return rows.reverse().map((m) => ({
+    direction: m.direction,
+    text: bodyText(m.body),
+    byAi: m.ai,
+    byHuman: m.direction === "out" && m.sent_by === "human",
+  }))
+}
+
+type EchoEvent = { recipient?: { id?: string }; message?: { mid?: string; text?: string } }
+
+/**
+ * An echo: a message the business sent. If FChat sent it, it is already stored and is
+ * ignored. If not, someone answered from the Instagram or Facebook app: it is stored
+ * in the inbox and the AI leaves that conversation to the team.
+ */
+export async function onEcho(db: Db, account: { id: string }, m: EchoEvent): Promise<void> {
+  const igsid = m.recipient?.id
+  const mid = m.message?.mid
+  if (!igsid || !mid) return
+  const [c] = await db.query<{ id: string }>(`select id from contacts where ig_account_id = $1 and igsid = $2`, [account.id, igsid])
+  if (!c) return
+  if ((await db.query(`select 1 from messages where mid = $1`, [mid])).length) return
+  const text = m.message?.text ?? ""
+  // our own send whose mid was not saved yet: same text to the same person a moment ago
+  const recent = await db.query(
+    `select 1 from messages where contact_id = $1 and direction = 'out' and created_at > now() - interval '2 minutes'
+     and (body->>'text' = $2 or body->'attachment'->'payload'->>'text' = $2) limit 1`,
+    [c.id, text],
+  )
+  if (recent.length) return
+  await db.query(
+    `insert into messages (contact_id, direction, mid, kind, body, sent_by) values ($1, 'out', $2, $3, $4, 'human') on conflict do nothing`,
+    [c.id, mid, text ? "text" : "media", JSON.stringify({ text })],
+  )
+  await db.query(
+    `update contacts set ai_mode = 'human', ai_handoff_reason = null, ai_handoff_at = now(), last_message_at = now() where id = $1`,
+    [c.id],
+  )
+}

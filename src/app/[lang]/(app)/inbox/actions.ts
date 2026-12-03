@@ -9,6 +9,7 @@ import { IgError } from "@/server/instagram"
 import { clientFor } from "@/server/channels"
 import { getActionT } from "@/server/i18n"
 import { requireUser } from "@/server/session"
+import { addLesson } from "@/server/ai/lessons"
 
 const WINDOW_MS = 24 * 3600_000
 const MAX_TEXT = 1000
@@ -60,7 +61,12 @@ export async function sendReply(contactId: string, text: string): Promise<ReplyR
        on conflict do nothing`,
       [c.id, res.message_id ?? null, JSON.stringify(message)],
     )
-    await db.query(`update contacts set last_message_at = now(), unread_count = 0 where id = $1`, [c.id])
+    // a person answered: the AI leaves this conversation to the team (it comes back after 24 h)
+    await db.query(
+      `update contacts set last_message_at = now(), unread_count = 0, ai_mode = 'human', ai_handoff_reason = null, ai_handoff_at = now()
+       where id = $1`,
+      [c.id],
+    )
     refresh()
     return { ok: true }
   } catch (e) {
@@ -144,4 +150,43 @@ export async function setReminder(contactId: string, hours: number | null) {
   const at = hours ? new Date(Date.now() + Math.min(Math.max(hours, 1), 24 * 30) * 3600_000) : null
   await (await getDb()).query(`update contacts set remind_at = $2 where id = $1`, [c.id, at])
   refresh()
+}
+
+/** Gives the conversation back to the AI ("auto") or keeps it with the team ("human"). */
+export async function setAiMode(contactId: string, mode: "auto" | "human") {
+  const c = await owned(contactId)
+  await (await getDb()).query(
+    mode === "auto"
+      ? `update contacts set ai_mode = 'auto', ai_handoff_reason = null, ai_handoff_at = null where id = $1`
+      : `update contacts set ai_mode = 'human', ai_handoff_reason = null, ai_handoff_at = now() where id = $1`,
+    [c.id],
+  )
+  refresh()
+}
+
+/**
+ * Teaches the AI from one of its answers: approve it as it is (corrected = null) or
+ * with the right text. The patient's message right before it becomes the question.
+ */
+export async function learnFromAiMessage(messageId: string, corrected: string | null): Promise<ReplyResult> {
+  const user = await requireUser()
+  const t = (await getActionT()).t.ai
+  const db = await getDb()
+  const [m] = await db.query<{ contact_id: string; body: { text?: string }; created_at: Date }>(
+    `select m.contact_id, m.body, m.created_at from messages m
+     join contacts c on c.id = m.contact_id join ig_accounts acc on acc.id = c.ig_account_id
+     where m.id = $1 and acc.user_id = $2 and m.ai`,
+    [messageId, user.id],
+  )
+  if (!m) return { ok: false, error: t.lessonNotFound }
+  const [q] = await db.query<{ body: { text?: string } }>(
+    `select body from messages where contact_id = $1 and direction = 'in' and created_at <= $2 order by created_at desc limit 1`,
+    [m.contact_id, m.created_at],
+  )
+  const question = q?.body?.text?.trim() ?? ""
+  const answer = (corrected ?? m.body?.text ?? "").trim()
+  if (!question || !answer) return { ok: false, error: t.lessonEmpty }
+  await addLesson(db, user.id, { kind: "example", question, answer, source: "inbox" })
+  refresh()
+  return { ok: true }
 }

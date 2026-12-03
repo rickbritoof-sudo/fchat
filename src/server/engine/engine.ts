@@ -12,6 +12,8 @@ import type { Db } from "../db"
 import { decrypt } from "../crypto"
 import { IgError, type IgRecipient, type InstagramClient } from "../instagram"
 import { matchesKeyword } from "@/lib/keywords"
+import type { AiClient } from "../ai/openrouter"
+import { answerDm, onEcho } from "../ai/dm"
 import {
   type Graph,
   type SendMessageNode,
@@ -27,6 +29,8 @@ export type EngineDeps = {
   ig: InstagramClient
   /** Client for Facebook Pages. Without it, Page events use ig (tests). */
   fb?: InstagramClient
+  /** OpenRouter client for the AI assistant. Without it, the AI never answers (tests). */
+  ai?: AiClient
   encKey: string
   now?: () => Date
   log?: (msg: string, data?: unknown) => void
@@ -43,6 +47,7 @@ type Account = {
   access_token_enc: Uint8Array
   status: string
   platform?: "instagram" | "facebook"
+  user_id?: string
 }
 
 /** The same engine for both networks: only the client that talks to Meta changes. */
@@ -113,7 +118,7 @@ export async function processPending(deps: EngineDeps, limit = 25): Promise<numb
 
 async function processEvent(baseDeps: EngineDeps, ev: { id: string; field: string; ig_user_id: string; payload: unknown }) {
   const [account] = await baseDeps.db.query<Account>(
-    `select id, ig_user_id, username, access_token_enc, status, platform from ig_accounts where ig_user_id = $1`,
+    `select id, ig_user_id, username, access_token_enc, status, platform, user_id from ig_accounts where ig_user_id = $1`,
     [ev.ig_user_id],
   )
   if (!account || account.status !== "ok") {
@@ -123,6 +128,7 @@ async function processEvent(baseDeps: EngineDeps, ev: { id: string; field: strin
   const deps = forAccount(baseDeps, account)
   const token = decrypt(account.access_token_enc, deps.encKey)
   if (ev.field === "comments") return onComment(deps, account, token, ev.payload as CommentValue)
+  if (ev.field === "echo") return onEcho(deps.db, account, ev.payload as Parameters<typeof onEcho>[2])
   const m = ev.payload as MessagingEvent
   if (m.postback) return onTap(deps, account, token, m.sender.id, m.postback.payload, m.postback.title)
   if (m.message?.quick_reply) return onTap(deps, account, token, m.sender.id, m.message.quick_reply.payload, m.message.text)
@@ -345,6 +351,10 @@ async function onInboundText(deps: EngineDeps, account: Account, m: MessagingEve
     JSON.stringify({ text: m.message?.text ?? "" }),
   ])
   // Keyword triggers in DMs: milestone 3.
+  if (deps.ai && account.user_id && m.message?.text) {
+    const token = decrypt(account.access_token_enc, deps.encKey)
+    await answerDm({ ...deps, ai: deps.ai }, { id: account.id, ig_user_id: account.ig_user_id, user_id: account.user_id }, token, contact.id, m.message.text)
+  }
 }
 
 // ─── graph execution ─────────────────────────────────────────────────────

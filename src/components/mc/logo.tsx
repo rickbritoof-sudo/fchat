@@ -9,15 +9,16 @@ export function LogoMark({ className }: { className?: string }) {
         d="M9 9.5h14a2.5 2.5 0 0 1 2.5 2.5v7.5A2.5 2.5 0 0 1 23 22h-7.2l-4.6 3.6c-.5.4-1.2 0-1.2-.6V22H9a2.5 2.5 0 0 1-2.5-2.5V12A2.5 2.5 0 0 1 9 9.5Z"
         fill="#fff"
       />
-      <path d="M17.2 11.8 12.6 17h3.3l-1.1 3.4 4.6-5.3h-3.3l1.1-3.3Z" fill="var(--tk-brand)" />
+      <path d="M13.2 11.2v2.3M18.8 11.2v2.3" stroke="var(--tk-brand)" strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M11.8 13.5h8.4v1.7a4.2 4.2 0 0 1-8.4 0v-1.7Z" fill="var(--tk-brand)" />
     </svg>
   )
 }
 
-/** FChat logo: the word FChat with "by paidbyfacu" below. */
+/** Plugchat logo: the word Plugchat. */
 export function Logo({ className, size = "md" }: { className?: string; size?: "sm" | "md" | "lg" }) {
   return (
-    <span className={cn("inline-grid select-none justify-items-start leading-none", className)} aria-label="FChat by paidbyfacu">
+    <span className={cn("inline-grid select-none justify-items-start leading-none", className)} aria-label="Plugchat">
       <span
         aria-hidden
         className={cn(
@@ -27,16 +28,7 @@ export function Logo({ className, size = "md" }: { className?: string; size?: "s
           size === "lg" && "text-[2.25rem]",
         )}
       >
-        F<span className="text-brand">Chat</span>
-      </span>
-      <span
-        aria-hidden
-        className={cn(
-          "font-medium tracking-wide text-muted-foreground",
-          size === "lg" ? "mt-1 text-xs" : "mt-0.5 text-[0.625rem]",
-        )}
-      >
-        by paidbyfacu
+        Plug<span className="text-brand">chat</span>
       </span>
     </span>
   )
