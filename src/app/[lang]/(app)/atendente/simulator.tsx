@@ -8,6 +8,7 @@ import { useT } from "@/components/i18n"
 import { fmt } from "@/lib/i18n/locale"
 import { cn } from "@/lib/utils"
 import { saveLesson, simulate, type SimExtras, type SimMessage } from "./actions"
+import { useAgent } from "./agent-context"
 import { TeachAnswer } from "./teach"
 
 type Line =
@@ -19,6 +20,7 @@ type Line =
 type As = "text" | "story_reply" | "story_mention"
 
 export function Simulator() {
+  const agentId = useAgent()
   const { t } = useT()
   const a = t.ai
   const [lines, setLines] = useState<Line[]>([])
@@ -27,7 +29,8 @@ export function Simulator() {
   const [pending, start] = useTransition()
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "nearest" })
+    // only while chatting: on page load it would pull the page down to the simulator
+    if (lines.length || pending) end.current?.scrollIntoView({ block: "nearest" })
   }, [lines, pending])
 
   // the conversation the model sees: patient and AI messages, without notes
@@ -43,7 +46,7 @@ export function Simulator() {
     setLines([...before, { kind: "in", text: as === "story_mention" ? a.simAsStoryMention : text, as }])
     setDraft("")
     start(async () => {
-      const r = await simulate(history(before), text, as).catch((e) => ({ kind: "error" as const, error: String(e) }))
+      const r = await simulate(agentId, history(before), text, as).catch((e) => ({ kind: "error" as const, error: String(e) }))
       setLines((ls) => {
         if (r.kind === "error") return [...ls, { kind: "note", tone: "error", text: r.error }]
         const meta = r.kind === "reply" ? fmt(a.simCost, { model: r.model, cost: r.costUsd.toFixed(4) }) : undefined
@@ -153,7 +156,7 @@ export function Simulator() {
               {l.kind === "out" && l.question && (
                 <TeachAnswer
                   answer={l.text}
-                  save={(corrected) => saveLesson({ kind: "example", question: l.question, answer: corrected ?? l.text, source: "simulator" })}
+                  save={(corrected) => saveLesson(agentId, { kind: "example", question: l.question, answer: corrected ?? l.text, source: "simulator" })}
                 />
               )}
             </div>

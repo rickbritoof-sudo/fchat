@@ -40,6 +40,7 @@ import { requireUser } from "@/server/session"
 import { AiStrip, AutoRefresh, TeachAiMessage, ConversationActions, FilterMenu, InboxComposer, MarkRead, ScrollToEnd } from "./inbox-client"
 import { getDb } from "@/server/db"
 import { getAiSettings } from "@/server/ai/settings"
+import { contactAgent } from "@/server/ai/agents"
 import { contactState } from "@/server/ai/contact-data"
 import { ContactCard } from "../contacts/contact-client"
 
@@ -405,7 +406,9 @@ async function Conversation({
 }) {
   const [items, aiOn] = await Promise.all([
     conversationTimeline(userId, contact.id),
-    getDb().then((db) => getAiSettings(db, userId)).then((s) => s.enabled),
+    getDb()
+      .then(async (db) => getAiSettings(db, userId, await contactAgent(db, userId, contact.id)))
+      .then((s) => s.enabled),
   ])
   const { t } = c
   const aiReason = contact.ai_handoff_reason ? (c.ai[`reason_${contact.ai_handoff_reason}` as keyof Messages["ai"]] ?? contact.ai_handoff_reason) : null
@@ -507,12 +510,18 @@ function TimelineRow({ item, c, account }: { item: TimelineItem; c: Ctx; account
     )
   }
   const mine = item.direction === "out"
+  // voice messages the AI transcribed keep the words next to the audio
+  const transcript = typeof b.transcript === "string" ? b.transcript : ""
+  const voice = Array.isArray(b.attachments) && b.attachments.some((x) => (x as { type?: string })?.type === "audio")
   const text =
     messageText(item.kind, b) ||
+    transcript ||
     (item.kind === "media"
       ? mine
         ? t.youSentFile
-        : t.sentFile
+        : voice
+          ? t.sentVoice
+          : t.sentFile
       : item.kind === "story_reply"
         ? t.storyReply
         : item.kind === "story_mention"
@@ -522,7 +531,9 @@ function TimelineRow({ item, c, account }: { item: TimelineItem; c: Ctx; account
   const by = !mine
     ? null
     : item.ai
-      ? c.ai.byAi
+      ? item.ai_agent
+        ? tf(c.ai.byAgent, { name: item.ai_agent })
+        : c.ai.byAi
       : item.sent_by === "human"
         ? t.you
         : item.automation
@@ -531,6 +542,7 @@ function TimelineRow({ item, c, account }: { item: TimelineItem; c: Ctx; account
   return (
     <div className={cn("grid max-w-[85%] gap-1 sm:max-w-[70%]", mine ? "ml-auto justify-items-end" : "justify-items-start")}>
       {item.kind === "private_reply" && <span className="text-[0.6875rem] text-muted-foreground">{t.privateReply}</span>}
+      {transcript && !messageText(item.kind, b) && <span className="text-[0.6875rem] text-muted-foreground">{t.voiceTranscript}</span>}
       {item.kind === "story_reply" && messageText(item.kind, b) && (
         <span className="text-[0.6875rem] text-muted-foreground">{t.storyReply}</span>
       )}

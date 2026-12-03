@@ -13,6 +13,7 @@ import { httpFacebook } from "./facebook"
 import { httpOpenRouter } from "./ai/openrouter"
 import { importAccountFromEnv, ensureOwner, seedDefaultAutomation } from "./bootstrap"
 import { expireStaleRuns, processPending, resumeDueRuns } from "./engine/engine"
+import { runFollowups } from "./ai/followup"
 
 type WorkerState = { started: boolean; busy: boolean; lastExpire: number; lastRefresh: number }
 const g = globalThis as unknown as { __worker?: WorkerState; __boot?: Promise<void> }
@@ -62,6 +63,8 @@ export async function runCycle(opts: { expire?: boolean; refresh?: boolean } = {
   const d = await deps()
   const processed = await processPending(d)
   await resumeDueRuns(d)
+  // the AI writes once more to people who stopped answering, before the 24 h window closes
+  await runFollowups(d)
   const expired = opts.expire ? await expireStaleRuns(d.db) : 0
   if (opts.refresh) await refreshTokens()
   return { processed, expired }

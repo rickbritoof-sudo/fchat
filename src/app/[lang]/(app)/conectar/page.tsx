@@ -21,6 +21,9 @@ import { homeSummary, listAccounts, type AccountRow } from "@/server/queries"
 import { requireUser } from "@/server/session"
 import { CopyChip, CopyField, FbAppForm, IgAppForm } from "./conectar-client"
 import { ResubscribeButton } from "./resubscribe-button"
+import { AccountAgentSelect } from "../atendente/agents"
+import { listAgents } from "@/server/ai/agents"
+import { getDb } from "@/server/db"
 
 export const generateMetadata = pageTitle((t) => t.conectar.title)
 
@@ -80,7 +83,7 @@ function statusOf(a: AccountRow, t: T) {
   return <StatusBadge status="stopped" label={t.statusMissing} />
 }
 
-function AccountList({ accounts, t, reconnectHref }: { accounts: AccountRow[]; t: T; reconnectHref: string }) {
+function AccountList({ accounts, t, reconnectHref, agents }: { accounts: AccountRow[]; t: T; reconnectHref: string; agents: { id: string; name: string }[] }) {
   return (
     <ul className="grid gap-2">
       {accounts.map((a) => (
@@ -102,6 +105,7 @@ function AccountList({ accounts, t, reconnectHref }: { accounts: AccountRow[]; t
                   : `${fmt(t.renews, { n: daysLeft(a.token_expires_at) })} · `}
               {a.webhooks_subscribed ? t.webhooksOn : t.webhooksOff}
             </p>
+            <AccountAgentSelect accountId={a.id} agentId={a.ai_agent_id} agents={agents} />
           </div>
           <div className="flex flex-wrap gap-2">
             <ResubscribeButton accountId={a.id} username={a.username} />
@@ -117,11 +121,12 @@ function AccountList({ accounts, t, reconnectHref }: { accounts: AccountRow[]; t
 
 async function Channels() {
   const user = await requireUser()
-  const [accounts, app, fbapp, { t: all }] = await Promise.all([
+  const [accounts, app, fbapp, { t: all }, agents] = await Promise.all([
     listAccounts(user.id),
     igApp().catch(() => null),
     fbApp().catch(() => null),
     getT(),
+    getDb().then((db) => listAgents(db, user.id)).then((list) => list.map((x) => ({ id: x.id, name: x.name }))),
   ])
   const t = all.conectar
   const f = all.facebook
@@ -150,7 +155,7 @@ async function Channels() {
                   <span className="text-xs font-medium text-muted-foreground">{t.notConnected}</span>
                 ))}
             </div>
-            {ig.length > 0 && <AccountList accounts={ig} t={t} reconnectHref="/api/instagram/connect" />}
+            {ig.length > 0 && <AccountList accounts={ig} t={t} reconnectHref="/api/instagram/connect" agents={agents} />}
           </div>
           <div className="grid content-start gap-3 rounded-lg bg-card p-4 shadow-card sm:p-5">
             <div className="flex flex-wrap items-center gap-3">
@@ -170,7 +175,7 @@ async function Channels() {
                   </a>
                 ))}
             </div>
-            {pages.length > 0 && <AccountList accounts={pages} t={t} reconnectHref="/api/facebook/connect" />}
+            {pages.length > 0 && <AccountList accounts={pages} t={t} reconnectHref="/api/facebook/connect" agents={agents} />}
           </div>
         </div>
         <div className="grid content-start gap-2 rounded-lg bg-card/70 p-4 shadow-card sm:p-5" aria-disabled>

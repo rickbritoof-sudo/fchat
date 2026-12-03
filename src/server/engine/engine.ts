@@ -375,10 +375,12 @@ async function onInboundText(deps: EngineDeps, account: Account, m: MessagingEve
   ])
   // the AI answers texts, keywords, story replies and story mentions (see ai/triggers.ts)
   const text = m.message?.text ?? ""
-  if (deps.ai && account.user_id && kind !== "media" && (text || kind === "story_mention")) {
+  // a voice message: the AI transcribes it (or asks the person to write), see ai/audio.ts
+  const audioUrl = kind === "media" ? m.message?.attachments?.find((x) => x.type === "audio")?.payload?.url : undefined
+  if (deps.ai && account.user_id && ((kind !== "media" && (text || kind === "story_mention")) || audioUrl)) {
     const token = decrypt(account.access_token_enc, deps.encKey)
     const acc = { id: account.id, ig_user_id: account.ig_user_id, user_id: account.user_id }
-    await answerDm({ ...deps, ai: deps.ai }, acc, token, contact.id, text, kind)
+    await answerDm({ ...deps, ai: deps.ai }, acc, token, contact.id, text, kind === "media" ? "text" : kind, { audioUrl })
   }
 }
 

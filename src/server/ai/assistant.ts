@@ -6,6 +6,7 @@ import type { AiClient } from "./openrouter"
 import { buildMessages, type HistoryItem, type PromptConfig } from "./prompt"
 import { detectHandoff, parseModelAnswer, type HandoffReason } from "./rules"
 import { listLessons, MAX_LESSONS_IN_PROMPT } from "./lessons"
+import { ownAgent } from "./agents"
 import { extractData, extractWhatsapp, validWhatsappNumber, type ContactData } from "./contact-data"
 import { DEFAULT_HANDOFF_MESSAGE, getApiKey, getAiSettings, monthSpend, recordUsage, type AiSettings } from "./settings"
 
@@ -28,8 +29,10 @@ export async function runTurn(
   deps: TurnDeps,
   opts: {
     userId: string
+    /** The agent that answers (the first one when not given). */
+    agentId?: string | null
     contactId?: string | null
-    source: "dm" | "simulator"
+    source: "dm" | "simulator" | "followup"
     history: HistoryItem[]
     text: string
     /** For the simulator: settings not saved yet. */
@@ -40,7 +43,8 @@ export async function runTurn(
     situation?: PromptConfig["situation"]
   },
 ): Promise<TurnResult> {
-  const s = { ...(await getAiSettings(deps.db, opts.userId)), ...opts.override }
+  const agentId = await ownAgent(deps.db, opts.userId, opts.agentId)
+  const s = { ...(await getAiSettings(deps.db, opts.userId, agentId)), ...opts.override }
   const hasWhatsapp = validWhatsappNumber(s.whatsappNumber)
 
   const rule = detectHandoff(opts.text)
@@ -61,7 +65,7 @@ export async function runTurn(
     return { kind: "unavailable", why: "budget" }
   }
 
-  const lessons = await listLessons(deps.db, opts.userId, { enabledOnly: true, limit: MAX_LESSONS_IN_PROMPT })
+  const lessons = await listLessons(deps.db, opts.userId, { enabledOnly: true, limit: MAX_LESSONS_IN_PROMPT, agentId })
   const res = await deps.ai.chat({
     apiKey,
     models: [s.model, s.fallbackModel].filter((m) => m.trim()),
@@ -70,6 +74,7 @@ export async function runTurn(
   })
   await recordUsage(deps.db, {
     userId: opts.userId,
+    agentId,
     contactId: opts.contactId,
     source: opts.source,
     model: res.model,

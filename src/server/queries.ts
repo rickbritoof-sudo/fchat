@@ -11,12 +11,14 @@ export type AccountRow = {
   webhooks_subscribed: boolean
   created_at: Date
   platform: "instagram" | "facebook"
+  /** Which AI agent answers it (null = no AI). */
+  ai_agent_id: string | null
 }
 
 export async function listAccounts(userId: string) {
   const db = await getDb()
   return db.query<AccountRow>(
-    `select id, username, profile_pic_url, status, token_expires_at, webhooks_subscribed, created_at, platform
+    `select id, username, profile_pic_url, status, token_expires_at, webhooks_subscribed, created_at, platform, ai_agent_id
      from ig_accounts where user_id = $1 order by created_at`,
     [userId],
   )

@@ -11,6 +11,7 @@ import { useT } from "@/components/i18n"
 import { fmt } from "@/lib/i18n/locale"
 import { cn } from "@/lib/utils"
 import { changeAnswerAll, createKeywordTrigger, editKeywordTrigger, removeKeywordTrigger, saveStory } from "./actions"
+import { useAgent } from "./agent-context"
 
 export type TriggerView = {
   id: string
@@ -60,6 +61,7 @@ export function Triggers({ triggers, answerAll, aiOn }: { triggers: TriggerView[
 }
 
 function Scope({ answerAll }: { answerAll: boolean }) {
+  const agentId = useAgent()
   const { t } = useT()
   const a = t.ai
   const [pending, start] = useTransition()
@@ -75,7 +77,7 @@ function Scope({ answerAll }: { answerAll: boolean }) {
             variant={answerAll === v ? "default" : "outline"}
             aria-pressed={answerAll === v}
             disabled={pending}
-            onClick={() => start(() => changeAnswerAll(v))}
+            onClick={() => start(() => changeAnswerAll(agentId, v))}
           >
             {v ? a.trigScopeAll : a.trigScopeTriggers}
           </Button>
@@ -87,6 +89,7 @@ function Scope({ answerAll }: { answerAll: boolean }) {
 }
 
 function StoryCase({ kind, current }: { kind: "story_reply" | "story_mention"; current?: TriggerView }) {
+  const agentId = useAgent()
   const { t } = useT()
   const a = t.ai
   const [enabled, setEnabled] = useState(current?.enabled ?? false)
@@ -97,7 +100,7 @@ function StoryCase({ kind, current }: { kind: "story_reply" | "story_mention"; c
   const Icon = kind === "story_reply" ? CircleDotIcon : AtSignIcon
   const save = (next = enabled) =>
     start(async () => {
-      const r = await saveStory(kind, { enabled: next, instruction, linkTitle, linkUrl })
+      const r = await saveStory(agentId, kind, { enabled: next, instruction, linkTitle, linkUrl })
       if (!r.ok) {
         setEnabled(current?.enabled ?? false)
         return void toast.error(r.error)
@@ -156,6 +159,7 @@ function LinkFields({ title, url, setTitle, setUrl }: { title: string; url: stri
 }
 
 function TriggerEditor({ mode, trigger, done }: { mode: "new" | "edit"; trigger?: TriggerView; done?: () => void }) {
+  const agentId = useAgent()
   const { t } = useT()
   const a = t.ai
   const [keywords, setKeywords] = useState(trigger?.keywords.join(", ") ?? "")
@@ -166,7 +170,7 @@ function TriggerEditor({ mode, trigger, done }: { mode: "new" | "edit"; trigger?
   const submit = () =>
     start(async () => {
       const f = { keywords, instruction, linkTitle, linkUrl }
-      const r = mode === "new" ? await createKeywordTrigger(f) : await editKeywordTrigger(trigger!.id, f)
+      const r = mode === "new" ? await createKeywordTrigger(agentId, f) : await editKeywordTrigger(trigger!.id, f)
       if (!r.ok) return void toast.error(r.error)
       if (mode === "new") {
         setKeywords("")

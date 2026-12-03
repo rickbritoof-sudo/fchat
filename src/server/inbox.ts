@@ -129,6 +129,8 @@ export type TimelineItem =
       error: { message?: string } | null
       automation: string | null
       ai: boolean
+      /** The agent that wrote it, only when there is more than one agent. */
+      ai_agent: string | null
     }
   | { type: "comment"; id: string; at: Date; text: string; status: string; automation: string | null }
 
@@ -146,14 +148,17 @@ export async function conversationTimeline(userId: string, contactId: string, li
       error: { message?: string } | null
       automation: string | null
       ai: boolean
+      ai_agent: string | null
     }>(
       `select * from (
-         select m.id, m.created_at at, m.direction, m.kind, m.body, m.sent_by, m.error, m.ai, a.name automation
+         select m.id, m.created_at at, m.direction, m.kind, m.body, m.sent_by, m.error, m.ai, a.name automation,
+           case when (select count(*) from ai_agents x where x.user_id = $1) > 1 then ag.name end ai_agent
          from messages m
          join contacts c on c.id = m.contact_id
          join ig_accounts acc on acc.id = c.ig_account_id
          left join flow_runs r on r.id = m.run_id
          left join automations a on a.id = r.automation_id
+         left join ai_agents ag on ag.id = m.ai_agent_id
          where acc.user_id = $1 and m.contact_id = $2
          order by m.created_at desc limit $3
        ) t order by at`,

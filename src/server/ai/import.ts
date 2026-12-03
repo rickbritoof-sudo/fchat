@@ -152,18 +152,22 @@ export async function readWebsite(
   return parts.join("\n\n").slice(0, MAX_SOURCE_CHARS)
 }
 
-/** Bio, website and latest captions of the user's connected Instagram account. */
+/**
+ * Bio, website and latest captions of a connected Instagram account: the one this
+ * agent answers (with `agentId`), otherwise the first one connected.
+ */
 export async function readInstagram(
   db: Db,
   userId: string,
   encKey: string,
-  opts: { apiVersion: string; fetchImpl?: typeof fetch },
+  opts: { apiVersion: string; fetchImpl?: typeof fetch; agentId?: string },
 ): Promise<string> {
   const fetchImpl = opts.fetchImpl ?? fetch
   const [acc] = await db.query<{ ig_user_id: string; access_token_enc: Uint8Array }>(
     `select ig_user_id, access_token_enc from ig_accounts
-     where user_id = $1 and platform = 'instagram' and status = 'ok' order by created_at limit 1`,
-    [userId],
+     where user_id = $1 and platform = 'instagram' and status = 'ok' and ($2::uuid is null or ai_agent_id = $2)
+     order by created_at limit 1`,
+    [userId, opts.agentId ?? null],
   )
   if (!acc) throw new ImportError("no_instagram")
   const token = decrypt(acc.access_token_enc, encKey)
@@ -211,7 +215,7 @@ export function draftPrompt(sources: string, businessName: string): ChatMessage[
 
 export async function draftKnowledge(
   deps: { db: Db; ai: AiClient },
-  opts: { userId: string; apiKey: string; models: string[]; privacy: boolean; businessName: string; sources: string },
+  opts: { userId: string; agentId?: string; apiKey: string; models: string[]; privacy: boolean; businessName: string; sources: string },
 ): Promise<string> {
   if (!opts.sources.trim()) throw new ImportError("empty")
   const res = await deps.ai.chat({
@@ -223,6 +227,7 @@ export async function draftKnowledge(
   })
   await recordUsage(deps.db, {
     userId: opts.userId,
+    agentId: opts.agentId,
     source: "import",
     model: res.model,
     promptTokens: res.promptTokens,

@@ -7,10 +7,10 @@
 
 import { normalizeKeyword } from "@/lib/keywords"
 
-export type HandoffReason = "asked_human" | "urgent" | "complaint" | "discount" | "unknown" | "too_many" | "error"
+export type HandoffReason = "asked_human" | "urgent" | "complaint" | "discount" | "unknown" | "too_many" | "error" | "audio"
 
 /** Word stems per reason. A stem matches the start of any word in the message. */
-const RULES: { reason: Exclude<HandoffReason, "unknown" | "too_many" | "error">; stems: string[]; phrases?: string[] }[] = [
+const RULES: { reason: Exclude<HandoffReason, "unknown" | "too_many" | "error" | "audio">; stems: string[]; phrases?: string[] }[] = [
   {
     reason: "urgent",
     stems: ["urgen", "emergen", "sangr", "incha", "abcess", "febre", "quebrei", "quebrou", "fratur", "trauma", "acidente", "socorro", "insuport"],

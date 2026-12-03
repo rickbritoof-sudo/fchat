@@ -12,9 +12,12 @@
 import type { Db } from "../db"
 import type { IgRecipient, InstagramClient } from "../instagram"
 import type { AiClient } from "./openrouter"
-import { runTurn } from "./assistant"
+import { handoffText, runTurn } from "./assistant"
+import { AUDIO_ASK_TEXT, saveTranscript, transcribeVoice } from "./audio"
+import { aiActiveNow } from "./schedule"
 import { bodyText, HISTORY_LIMIT, type HistoryItem } from "./prompt"
 import { getAiSettings, type AiSettings } from "./settings"
+import { accountAgent } from "./agents"
 import {
   applyContactData,
   contactState,
@@ -51,15 +54,22 @@ export async function answerDm(
   account: Account,
   token: string,
   contactId: string,
-  text: string,
+  received: string,
   kind: InboundKind = "text",
+  opts: { audioUrl?: string } = {},
 ): Promise<void> {
   const { db } = deps
   const now = (deps.now ?? (() => new Date()))()
+  let text = received
   try {
-    if (!text.trim() && kind !== "story_mention") return
-    const settings = await getAiSettings(db, account.user_id)
+    if (!text.trim() && kind !== "story_mention" && !opts.audioUrl) return
+    // the agent of this account answers; an account with no agent has no AI
+    const agentId = await accountAgent(db, account.id)
+    if (!agentId) return
+    const settings = await getAiSettings(db, account.user_id, agentId)
     if (!settings.enabled) return
+    // office hours: outside the agent's hours the team answers
+    if (settings.schedule.mode !== "always" && !aiActiveNow(settings.schedule, now, await userTimezone(db, account.user_id))) return
 
     const [c] = await db.query<ContactRow>(`select id, igsid, ai_mode, ai_handoff_at, blocked from contacts where id = $1`, [contactId])
     if (!c || c.blocked) return
@@ -71,8 +81,29 @@ export async function answerDm(
     const [run] = await db.query(`select 1 from flow_runs where contact_id = $1 and status in ('running','waiting') limit 1`, [c.id])
     if (run) return
 
+    // a voice message: transcribed and answered like text, or the person is asked to write
+    if (opts.audioUrl) {
+      if (!settings.answerAll && !(await aiTalkedRecently(db, c.id, now)) && settings.audioMode !== "transcribe") return
+      if (settings.audioMode === "team") {
+        await sendAi(deps, account, token, c, handoffText(settings), [], agentId)
+        await db.query(`update contacts set ai_mode = 'human', ai_handoff_reason = 'audio', ai_handoff_at = now() where id = $1`, [c.id])
+        return
+      }
+      const said =
+        settings.audioMode === "transcribe"
+          ? await transcribeVoice({ ...deps, log: deps.log }, { userId: account.user_id, agentId, contactId: c.id, url: opts.audioUrl })
+          : null
+      if (!said) {
+        if (!settings.answerAll && !(await aiTalkedRecently(db, c.id, now))) return
+        await sendAi(deps, account, token, c, AUDIO_ASK_TEXT, [], agentId)
+        return
+      }
+      await saveTranscript(db, c.id, said)
+      text = said
+    }
+
     // a keyword or a story: the team's instruction for that case goes to the AI
-    let trigger = pickTrigger(await listTriggers(db, account.user_id), kind, text)
+    let trigger = pickTrigger(await listTriggers(db, account.user_id, agentId), kind, text)
     if (trigger && !(await allowedNow(db, trigger, c.id, now))) trigger = null
     // a mention has no text: it is answered only when the team turned that case on
     if (kind === "story_mention" && !trigger) return
@@ -89,6 +120,7 @@ export async function answerDm(
       { db, ai: deps.ai, encKey: deps.encKey, now: deps.now },
       {
         userId: account.user_id,
+        agentId,
         contactId: c.id,
         source: "dm",
         history,
@@ -118,7 +150,7 @@ export async function answerDm(
     if (r.whatsapp && validWhatsappNumber(settings.whatsappNumber)) {
       buttons.push(await whatsappButton(db, settings, c.id, account, r.data ?? null, state))
     }
-    await sendAi(deps, account, token, c, r.text, buttons)
+    await sendAi(deps, account, token, c, r.text, buttons, agentId)
     if (trigger) await recordHit(db, trigger.id, c.id)
     if (r.kind === "handoff") {
       await db.query(`update contacts set ai_mode = 'human', ai_handoff_reason = $2, ai_handoff_at = now() where id = $1`, [c.id, r.reason])
@@ -145,7 +177,15 @@ async function aiTalkedRecently(db: Db, contactId: string, now: Date): Promise<b
   return rows.length > 0
 }
 
-async function sendAi(deps: DmDeps, account: Account, token: string, c: ContactRow, text: string, buttons: { title: string; url: string }[]) {
+export async function sendAi(
+  deps: DmDeps,
+  account: Account,
+  token: string,
+  c: ContactRow,
+  text: string,
+  buttons: { title: string; url: string }[],
+  agentId: string,
+) {
   const whatsapp = buttons.some((b) => b.url.startsWith("https://wa.me/"))
   const message: IgMessage = buttons.length
     ? {
@@ -162,15 +202,15 @@ async function sendAi(deps: DmDeps, account: Account, token: string, c: ContactR
   const recipient: IgRecipient = { id: c.igsid }
   const res = await deps.ig.sendMessage(token, account.ig_user_id, recipient, message)
   await deps.db.query(
-    `insert into messages (contact_id, direction, mid, kind, body, sent_by, ai) values ($1, 'out', $2, $3, $4, 'bot', true)
+    `insert into messages (contact_id, direction, mid, kind, body, sent_by, ai, ai_agent_id) values ($1, 'out', $2, $3, $4, 'bot', true, $5)
      on conflict do nothing`,
-    [c.id, res.message_id ?? null, buttons.length ? "template" : "text", JSON.stringify(message)],
+    [c.id, res.message_id ?? null, buttons.length ? "template" : "text", JSON.stringify(message), agentId],
   )
   await deps.db.query(`update contacts set last_message_at = now()${whatsapp ? ", whatsapp_sent_at = now()" : ""} where id = $1`, [c.id])
 }
 
 /** The button that opens the clinic's WhatsApp with a message carrying what the person wants. */
-async function whatsappButton(
+export async function whatsappButton(
   db: Db,
   s: AiSettings,
   contactId: string,
@@ -237,4 +277,9 @@ export async function onEcho(db: Db, account: { id: string }, m: EchoEvent): Pro
     `update contacts set ai_mode = 'human', ai_handoff_reason = null, ai_handoff_at = now(), last_message_at = now() where id = $1`,
     [c.id],
   )
+}
+
+export async function userTimezone(db: Db, userId: string): Promise<string> {
+  const [u] = await db.query<{ timezone: string }>(`select timezone from users where id = $1`, [userId])
+  return u?.timezone || "America/Sao_Paulo"
 }

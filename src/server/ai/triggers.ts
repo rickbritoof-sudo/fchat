@@ -10,6 +10,7 @@
 
 import type { Db } from "../db"
 import { matchesKeyword, normalizeKeyword } from "@/lib/keywords"
+import { ownAgent } from "./agents"
 
 export type TriggerKind = "keyword" | "story_reply" | "story_mention"
 export type InboundKind = "text" | "story_reply" | "story_mention"
@@ -67,11 +68,14 @@ export function validLink(url: string): boolean {
   }
 }
 
-export async function listTriggers(db: Db, userId: string): Promise<AiTrigger[]> {
+/** The triggers of one agent (the first one when none is given; none for null). */
+export async function listTriggers(db: Db, userId: string, agentId?: string | null): Promise<AiTrigger[]> {
+  const agent = await ownAgent(db, userId, agentId)
+  if (!agent) return []
   const rows = await db.query<Row>(
     `select t.*, (select count(*) from ai_trigger_hits h where h.trigger_id = t.id and h.created_at > now() - interval '7 days') hits_7d
-     from ai_triggers t where t.user_id = $1 order by t.created_at, t.id`,
-    [userId],
+     from ai_triggers t where t.user_id = $1 and t.agent_id = $2 order by t.created_at, t.id`,
+    [userId, agent],
   )
   return rows.map(toTrigger)
 }
@@ -89,11 +93,13 @@ function values(t: TriggerInput) {
   }
 }
 
-export async function addKeywordTrigger(db: Db, userId: string, t: TriggerInput): Promise<AiTrigger> {
+export async function addKeywordTrigger(db: Db, userId: string, t: TriggerInput, agentId?: string): Promise<AiTrigger> {
+  const agent = await ownAgent(db, userId, agentId)
+  if (!agent) throw new Error("agent not found")
   const v = values(t)
   const [r] = await db.query<Row>(
-    `insert into ai_triggers (user_id, kind, keywords, instruction, link_title, link_url) values ($1, 'keyword', $2, $3, $4, $5) returning *`,
-    [userId, v.keywords, v.instruction, v.linkTitle, v.linkUrl],
+    `insert into ai_triggers (user_id, agent_id, kind, keywords, instruction, link_title, link_url) values ($1, $6, 'keyword', $2, $3, $4, $5) returning *`,
+    [userId, v.keywords, v.instruction, v.linkTitle, v.linkUrl, agent],
   )
   return toTrigger(r)
 }
@@ -122,14 +128,23 @@ export async function updateTrigger(db: Db, userId: string, id: string, t: Parti
 }
 
 /** The single configuration of a story case, created or replaced. */
-export async function saveStoryTrigger(db: Db, userId: string, kind: "story_reply" | "story_mention", t: TriggerInput & { enabled: boolean }) {
+export async function saveStoryTrigger(
+  db: Db,
+  userId: string,
+  kind: "story_reply" | "story_mention",
+  t: TriggerInput & { enabled: boolean },
+  agentId?: string,
+): Promise<boolean> {
+  const agent = await ownAgent(db, userId, agentId)
+  if (!agent) return false
   const v = values(t)
   await db.query(
-    `insert into ai_triggers (user_id, kind, instruction, link_title, link_url, enabled) values ($1, $2, $3, $4, $5, $6)
-     on conflict (user_id, kind) where kind <> 'keyword' do update set
+    `insert into ai_triggers (user_id, agent_id, kind, instruction, link_title, link_url, enabled) values ($1, $7, $2, $3, $4, $5, $6)
+     on conflict (agent_id, kind) where kind <> 'keyword' do update set
        instruction = excluded.instruction, link_title = excluded.link_title, link_url = excluded.link_url, enabled = excluded.enabled`,
-    [userId, kind, v.instruction, v.linkTitle, v.linkUrl, t.enabled],
+    [userId, kind, v.instruction, v.linkTitle, v.linkUrl, t.enabled, agent],
   )
+  return true
 }
 
 export async function deleteTrigger(db: Db, userId: string, id: string) {
