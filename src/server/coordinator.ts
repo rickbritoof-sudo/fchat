@@ -20,6 +20,7 @@ import { findKey, hasActiveKeys, type KeyScope } from "./coordinator-keys"
 import { createAgentApi, deleteAgentApi, linkAccountApi, unlinkAccountApi, updateAgentApi, type Actor } from "./coordinator-agents"
 import { createTriggerApi, deleteTriggerApi, updateTriggerApi } from "./coordinator-triggers"
 import { replyCommentApi, sendDmApi } from "./coordinator-send"
+import { activityRead, contactTimelineRead, pipelineRead } from "./coordinator-crm"
 import { activateAutomationApi, createAutomationApi, pauseAutomationApi, testAutomationApi, updateAutomationApi } from "./coordinator-automations"
 import type { Db } from "./db"
 import { conversationTimeline, getConversationContact, inboxCounts, listConversations, messageText, type InboxFilters } from "./inbox"
@@ -170,6 +171,10 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (get && a === "posts" && !b) return listPostsRead({ db, encKey: deps.encKey, igFor: deps.igFor }, userId, req.query)
   if (get && a === "contacts" && !b) return listContactsRead(db, userId, req.query)
   if (get && a === "contacts" && b && !c) return contactRead(db, userId, b)
+  // phase E (the CRM, read per account): see coordinator-crm.ts
+  if (get && a === "crm" && b === "pipeline" && !c) return pipelineRead(db, userId, req.query)
+  if (get && a === "contacts" && b && c === "timeline" && req.path.length === 3) return contactTimelineRead(db, userId, b, req.query)
+  if (get && a === "activity" && !b) return activityRead(db, userId, req.query, deps.now?.())
   if (get && a === "inbox" && !b) return inbox(db, userId, req.query)
   if (get && a === "inbox" && b && !c) return contactDetail(db, userId, b)
   if (get && a === "report" && b === "daily" && !c) return dailyReport(db, userId, req.query)
@@ -209,7 +214,7 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   }
   if (post && a === "inbox" && b && c === "note" && req.path.length === 3) return addNote(db, userId, b, req.body)
 
-  const known = ["health", "agents", "inbox", "report", "simulate", "lessons", "diagnostics", "accounts", "automations", "posts", "contacts", "comments"]
+  const known = ["health", "agents", "inbox", "report", "simulate", "lessons", "diagnostics", "accounts", "automations", "posts", "contacts", "comments", "crm", "activity"]
   if (known.includes(a ?? "") && !get && !post) return fail(405, "method_not_allowed", "method not allowed")
   return fail(404, "not_found", "no such endpoint")
 }

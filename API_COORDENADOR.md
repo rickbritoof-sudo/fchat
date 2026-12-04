@@ -30,8 +30,8 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `POST /agents/{id}/triggers`, `PATCH` e `DELETE /agents/{id}/triggers/{triggerId}` | **feito** (fase C2) |
 | `POST /automations`, `PATCH /automations/{id}`, `POST /automations/{id}/activate`, `/pause`, `/test` | **feito** (fase C3) |
 | `POST /contacts/{id}/send`, `POST /comments/{id}/reply` | **feito** (fase D) |
-| Fase E (CRM) | planejado, uma fase por vez, cada uma com aprovação do dono |
-| `POST /crm/sync` | planejado, só quando o CRM existir (a migration 0014 já deixa o banco pronto) |
+| `GET /crm/pipeline`, `GET /contacts/{id}/timeline`, `GET /activity` | **feito** (fase E, leitura) |
+| Escrita no CRM (mover card, etiquetas, `POST /crm/sync`) | aguarda aprovação do dono |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
 
@@ -294,6 +294,28 @@ DM para a pessoa, pela conta à qual o contato pertence (nunca por outra conta).
 Resposta pública embaixo de um comentário (o `id` vem da timeline de `GET /inbox/{contactId}`).
 Texto até 300. Nunca duas respostas da conta no mesmo comentário (de automação, da IA ou do
 coordenador): `409 already_replied`. Resposta `{ sent: true, commentId, accountId, replyId }`.
+
+## Fase E — CRM por conta (leitura)
+
+Só leitura (chave `read` serve). Tudo é de **uma conta**: com mais de uma conta conectada,
+`accountId` é obrigatório (`422 account_required`). A mesma pessoa em duas contas são dois
+contatos, cada um com sua timeline e seu card.
+
+### `GET /crm/pipeline?accountId=`
+`{ accountId, pipeline: { id, name, stages: [{ id, name, position, kind: open|won|lost, humanOnly, cards, valueCents }] }, totals: { open, won, lost } }`.
+
+### `GET /contacts/{id}/timeline?limit=`
+Tudo de uma pessoa, do mais antigo ao mais novo: `{ contactId, accountId, timeline: [...] }`.
+Itens `message` (`direction`, `kind`, `text`, `by`: contact | ai | team | automation,
+`automation`, `error`), `comment` (`text`, `status`, `automation`) e `card` (`kind`: created |
+moved | won | lost | reopened | note, `by`: human | ai | system, `fromStage`, `toStage`, `note`).
+Até 200 mensagens (`limit` até 500), 50 comentários e 100 movimentos de card.
+
+### `GET /activity?accountId=&since=&limit=`
+O que aconteceu na conta desde `since` (ISO; padrão: últimas 24 h): `{ accountId, since,
+comments: { total, byAutomation, byAi, sentToDm, unanswered }, events: [...] }`. Eventos, do
+mais novo ao mais antigo: `contact.created` (com `origin: { channel, keyword, postId }`) e
+`card.moved|won|lost|reopened|note` (com `contactId`, `username`, `by`, `fromStage`, `toStage`).
 
 ## Migration 0014 (feita) e CRM pelo telefone
 
