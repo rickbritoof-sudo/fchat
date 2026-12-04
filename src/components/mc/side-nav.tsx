@@ -6,6 +6,7 @@ import {
   BotIcon,
   ChartColumnIcon,
   ChevronDownIcon,
+  ImageIcon,
   FileTextIcon,
   HomeIcon,
   InboxIcon,
@@ -33,7 +34,7 @@ import { useLocalPath, useT } from "@/components/i18n"
 import { Logo } from "@/components/mc/logo"
 import { cn } from "@/lib/utils"
 
-type Item = { href: string; label: "navHome" | "navAutomations" | "navInbox" | "navAssistant" | "navContacts" | "navFunnel" | "navPanel" | "navAds" | "navSettings" | "menuConnect"; icon: typeof HomeIcon }
+type Item = { href: string; label: "navHome" | "navAutomations" | "navInbox" | "navAssistant" | "navContacts" | "navFunnel" | "navPanel" | "navAds" | "navPosts" | "navSettings" | "menuConnect"; icon: typeof HomeIcon }
 
 /** Menu groups. New sections go in the group that matches the job: Posts will sit in "Grow", next to Ads. */
 export const NAV_GROUPS: { label: "navGroupToday" | "navGroupSupport" | "navGroupSell" | "navGroupGrow" | "navGroupConnections"; items: Item[] }[] = [
@@ -61,6 +62,7 @@ export const NAV_GROUPS: { label: "navGroupToday" | "navGroupSupport" | "navGrou
   {
     label: "navGroupGrow",
     items: [
+      { href: "/posts", label: "navPosts", icon: ImageIcon },
       { href: "/anuncios", label: "navAds", icon: MegaphoneIcon },
       { href: "/painel", label: "navPanel", icon: ChartColumnIcon },
     ],
