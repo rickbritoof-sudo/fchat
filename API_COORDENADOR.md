@@ -398,3 +398,16 @@ reach, clicks, result, leads, conversations, costPerLead, costPerConversation }]
 primeira contagem de lead que existir (lead, lead do formulário, lead do pixel; nunca somadas);
 `conversations` é conversa iniciada por mensagem; custo = gasto ÷ quantidade, `null` sem nenhuma.
 Em conjuntos, `objective` é a meta de otimização. `/ads/campaigns` continua igual.
+
+### `GET /ads/policy?adAccountId=act_…`
+O que o dono permite nessa conta de anúncio: `{ policy: { adAccountId, autonomy, dailyCap,
+monthlyCap, currency, igAccountId, isDefault, updatedAt } }`. `autonomy`: `suggest` (só lê e
+sugere), `approve` (cria tudo pausado; ativar, publicar ou aumentar gasto espera aprovação do
+dono) ou `auto` (age sozinho dentro dos tetos). Tetos na moeda da conta, aplicados pelo servidor
+em qualquer nível. Sem nada salvo: `approve`, 30 por dia, 1000 por mês (`isDefault: true`). Só o
+dono muda, na página Anúncios: não há endpoint de escrita para isso.
+
+### `GET /ads/actions?adAccountId=act_…&limit=50`
+Registro do que foi pedido ou feito nessa conta, mais novo primeiro: `{ actions: [{ id, kind,
+targetType, targetId, status (pending|approved|rejected|done|failed|blocked), requestedBy
+(owner|coordinator), keyName, reason, before, after, error, createdAt, decidedAt }] }`.

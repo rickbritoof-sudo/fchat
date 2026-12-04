@@ -7,6 +7,7 @@ import type { Db } from "./db"
 import { env } from "./env"
 import { fail, type Res } from "./coordinator-agents"
 import { ADS_LEVELS, ADS_PERIODS, AdsError, adsReport, adsState, httpAds, type AdsClient, type AdsLevel, type AdsPeriod } from "./meta-ads"
+import { getPolicy, listActions } from "./meta-ads-policy"
 
 const ok = (body: Record<string, unknown>): Res => ({ status: 200, body: { ok: true, ...body } })
 
@@ -62,4 +63,25 @@ export async function adReportRead(deps: AdsDeps, userId: string, q: URLSearchPa
     }
     throw e
   }
+}
+
+/**
+ * GET /ads/policy?adAccountId=: what the owner allows in this ad account (autonomy and caps).
+ * Read only here: only the owner changes it, on the Anúncios page.
+ */
+export async function adPolicyRead(db: Db, userId: string, q: URLSearchParams): Promise<Res> {
+  const id = q.get("adAccountId") ?? ""
+  if (!/^act_\d+$/.test(id)) return fail(422, "validation", "adAccountId is required, like act_123 (see GET /ads/accounts)")
+  const [acc] = await db.query<{ currency: string | null; ig_account_id: string | null }>(`select currency, ig_account_id from meta_ad_accounts where id = $1 and user_id = $2`, [id, userId])
+  if (!acc) return fail(404, "not_found", "ad account not found")
+  return ok({ policy: { ...(await getPolicy(db, userId, id)), currency: acc.currency, igAccountId: acc.ig_account_id } })
+}
+
+/** GET /ads/actions?adAccountId=&limit=: the log of changes asked for or made, newest first. */
+export async function adActionsRead(db: Db, userId: string, q: URLSearchParams): Promise<Res> {
+  const id = q.get("adAccountId") ?? ""
+  if (!/^act_\d+$/.test(id)) return fail(422, "validation", "adAccountId is required, like act_123 (see GET /ads/accounts)")
+  const [acc] = await db.query(`select 1 from meta_ad_accounts where id = $1 and user_id = $2`, [id, userId])
+  if (!acc) return fail(404, "not_found", "ad account not found")
+  return ok({ actions: await listActions(db, userId, id, Number(q.get("limit")) || 50) })
 }

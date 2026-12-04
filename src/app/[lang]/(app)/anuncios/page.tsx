@@ -12,7 +12,8 @@ import { secrets } from "@/server/config"
 import { getT, pageTitle } from "@/server/i18n"
 import { requireUser } from "@/server/session"
 import { ADS_LEVELS, ADS_PERIODS, AdsError, adsApp, adsReport, adsState, httpAds, lastConnectDetail, type AdsLevel, type AdsPeriod, type CampaignRow } from "@/server/meta-ads"
-import { disconnectAction, linkAction, saveConfigAction } from "./actions"
+import { disconnectAction, linkAction, saveConfigAction, savePolicyAction } from "./actions"
+import { AUTONOMY, getPolicy, listActions } from "@/server/meta-ads-policy"
 import { CopyField } from "../conectar/conectar-client"
 import { REPORT_TZ } from "@/server/owner-report"
 
@@ -117,6 +118,7 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
     currency ? new Intl.NumberFormat(intlLocale(locale), { style: "currency", currency }).format(n) : n.toFixed(2)
   const int = (n: number) => n.toLocaleString(intlLocale(locale))
 
+  const [policy, actions] = current ? await Promise.all([getPolicy(db, user.id, current.id), listActions(db, user.id, current.id, 10)]) : [null, []]
   let report: Awaited<ReturnType<typeof adsReport>> | null = null
   let failure: string | null = null
   if (current) {
@@ -273,6 +275,70 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
             <p className="text-sm text-muted-foreground">{level === "campaign" ? t.noCampaigns : t.noRows}</p>
           )}
         </>
+      )}
+      {current && policy && (
+        <form action={savePolicyAction} className="grid max-w-xl gap-3 rounded-md bg-card p-5 shadow-card">
+          <input type="hidden" name="adAccountId" value={current.id} />
+          <h2 className="font-semibold">{t.policyTitle}</h2>
+          <fieldset className="grid gap-2 text-sm">
+            {AUTONOMY.map((a) => (
+              <label key={a} className="flex items-start gap-2">
+                <input type="radio" name="autonomy" value={a} defaultChecked={policy.autonomy === a} className="mt-1" />
+                {t[`autonomy_${a}`]}
+              </label>
+            ))}
+          </fieldset>
+          <div className="grid grid-cols-2 gap-3">
+            {(
+              [
+                ["dailyCap", t.dailyCap, policy.dailyCap],
+                ["monthlyCap", t.monthlyCap, policy.monthlyCap],
+              ] as const
+            ).map(([name, label, value]) => (
+              <label key={name} className="grid gap-1 text-sm font-medium">
+                {fmt(label, { currency: current.currency ?? "" })}
+                <input
+                  name={name}
+                  type="number"
+                  min="1"
+                  step="0.01"
+                  required
+                  defaultValue={value}
+                  className="h-9 rounded-lg border border-input bg-card px-3 text-sm font-normal tabular-nums"
+                />
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {policy.isDefault ? `${t.policyDefault} ` : ""}
+            {t.policyHint}
+          </p>
+          <div>
+            <Button size="sm" type="submit">
+              {t.savePolicy}
+            </Button>
+          </div>
+        </form>
+      )}
+      {current && (
+        <section className="grid max-w-xl gap-2 rounded-md bg-card p-5 text-sm shadow-card">
+          <h2 className="font-semibold">{t.actionsTitle}</h2>
+          {actions.length ? (
+            <ul className="grid gap-1">
+              {actions.map((a) => (
+                <li key={a.id} className="flex flex-wrap gap-2">
+                  <span className="text-muted-foreground tabular-nums">{dateFmt.format(new Date(a.createdAt))}</span>
+                  <span>{a.kind}</span>
+                  {a.targetId && <span className="text-muted-foreground">{a.targetId}</span>}
+                  <span className="text-xs">{a.status}</span>
+                  <span className="text-xs text-muted-foreground">{a.requestedBy}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-muted-foreground">{t.actionsEmpty}</p>
+          )}
+        </section>
       )}
       <p className="text-xs text-muted-foreground">{t.readOnly}</p>
     </div>

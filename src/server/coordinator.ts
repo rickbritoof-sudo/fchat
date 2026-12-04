@@ -4,7 +4,7 @@
 // The handler is a pure function of the request so it is tested without HTTP.
 
 import { ownerReport } from "./owner-report"
-import { adAccountsRead, adCampaignsRead, adReportRead } from "./coordinator-ads"
+import { adAccountsRead, adActionsRead, adCampaignsRead, adPolicyRead, adReportRead } from "./coordinator-ads"
 import type { AdsClient } from "./meta-ads"
 import { webhookDiagnostics } from "./webhook-diagnostics"
 import type { InstagramClient } from "./instagram"
@@ -188,6 +188,8 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (get && a === "ads" && b === "accounts" && !c) return adAccountsRead(db, userId, req.query) as Promise<CoordinatorResponse>
   if (get && a === "ads" && b === "campaigns" && !c) return adCampaignsRead({ db, encKey: deps.encKey, ads: deps.ads }, userId, req.query) as Promise<CoordinatorResponse>
   if (get && a === "ads" && b === "report" && !c) return adReportRead({ db, encKey: deps.encKey, ads: deps.ads }, userId, req.query) as Promise<CoordinatorResponse>
+  if (get && a === "ads" && b === "policy" && !c) return adPolicyRead(db, userId, req.query) as Promise<CoordinatorResponse>
+  if (get && a === "ads" && b === "actions" && !c) return adActionsRead(db, userId, req.query) as Promise<CoordinatorResponse>
   if (get && a === "diagnostics" && b === "webhook" && !c) {
     const data = await webhookDiagnostics(db, userId, { live: req.query.get("live") === "1", encKey: deps.encKey })
     return ok(data)
