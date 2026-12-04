@@ -398,6 +398,12 @@ primeira contagem de lead que existir (lead, lead do formulário, lead do pixel;
 `conversations` é conversa iniciada por mensagem; custo = gasto ÷ quantidade, `null` sem nenhuma.
 Em conjuntos, `objective` é a meta de otimização. `/ads/campaigns` continua igual.
 
+### `POST /ads/accounts/{adAccountId}/link` `{ accountId: uuid | null, reason? }`
+Vincula a conta de anúncio a uma conta conectada do dono (`null` desvincula). A conta conectada
+precisa ser do mesmo dono (`404 account_not_found`), então os números nunca se misturam. Fica no
+registro (`/ads/actions`, `kind: link|unlink`) com o nome da chave. Liberado pela Akane em 04/12.
+Vincular conta a agente de IA é outra coisa e continua exigindo o sim do dono.
+
 ### `GET /ads/policy?adAccountId=act_…`
 O que o dono permite nessa conta de anúncio: `{ policy: { adAccountId, autonomy, dailyCap,
 monthlyCap, currency, igAccountId, isDefault, updatedAt } }`. `autonomy`: `suggest` (só lê e

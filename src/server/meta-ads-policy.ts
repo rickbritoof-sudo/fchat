@@ -162,3 +162,40 @@ export function decide(
   if (!change.spends) return { verdict: "run" }
   return { verdict: p.autonomy === "auto" ? "run" : "ask" }
 }
+
+/**
+ * Links an ad account to one of the owner's connected accounts (or unlinks it with null), and
+ * logs who did it. The owner on the page or the Coordinator through the API (Akane allowed it,
+ * 04/12); either way the connected account must be the owner's own, so accounts never mix.
+ */
+export async function linkAdAccountLogged(
+  db: Db,
+  userId: string,
+  adAccountId: string,
+  igAccountId: string | null,
+  by: { requestedBy: "owner" | "coordinator"; keyName?: string; reason?: string },
+): Promise<{ ok: true; before: string | null; after: string | null } | { ok: false; error: "not_found" | "account_not_found" }> {
+  const [acc] = await db.query<{ ig_account_id: string | null }>(`select ig_account_id from meta_ad_accounts where id = $1 and user_id = $2`, [adAccountId, userId])
+  if (!acc) return { ok: false, error: "not_found" }
+  if (igAccountId) {
+    const [own] = await db.query(`select 1 from ig_accounts where id::text = $1 and user_id = $2`, [igAccountId, userId])
+    if (!own) return { ok: false, error: "account_not_found" }
+  }
+  await db.query(`update meta_ad_accounts set ig_account_id = $3, updated_at = now() where id = $1 and user_id = $2`, [adAccountId, userId, igAccountId])
+  if (acc.ig_account_id !== igAccountId) {
+    await logAction(db, {
+      userId,
+      adAccountId,
+      kind: igAccountId ? "link" : "unlink",
+      targetType: "account",
+      targetId: igAccountId ?? acc.ig_account_id ?? undefined,
+      requestedBy: by.requestedBy,
+      status: "done",
+      keyName: by.keyName,
+      reason: by.reason,
+      before: { accountId: acc.ig_account_id },
+      after: { accountId: igAccountId },
+    })
+  }
+  return { ok: true, before: acc.ig_account_id, after: igAccountId }
+}

@@ -8,7 +8,7 @@ import { createAdApi, createAdSetApi, createCampaignApi } from "./meta-ads-write
 import { requestChangeApi } from "./meta-ads-manage"
 import { httpAds, type AdsClient } from "./meta-ads"
 import { env } from "./env"
-import { adAccountsRead, adActionsRead, adCampaignsRead, adPolicyRead, adReportRead } from "./coordinator-ads"
+import { adAccountsRead, adActionsRead, adLinkApi, adCampaignsRead, adPolicyRead, adReportRead } from "./coordinator-ads"
 import { webhookDiagnostics } from "./webhook-diagnostics"
 import type { InstagramClient } from "./instagram"
 import {
@@ -193,6 +193,7 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (get && a === "ads" && b === "report" && !c) return adReportRead({ db, encKey: deps.encKey, ads: deps.ads }, userId, req.query) as Promise<CoordinatorResponse>
   if (get && a === "ads" && b === "policy" && !c) return adPolicyRead(db, userId, req.query) as Promise<CoordinatorResponse>
   if (get && a === "ads" && b === "actions" && !c) return adActionsRead(db, userId, req.query) as Promise<CoordinatorResponse>
+  if (post && a === "ads" && b === "accounts" && c && req.path[3] === "link" && req.path.length === 4) return adLinkApi(db, actor, c, req.body) as Promise<CoordinatorResponse>
   // Meta Ads, creation: always PAUSED, under the owner's rules (see meta-ads-write.ts)
   if (post && a === "ads" && ["campaigns", "adsets", "ads"].includes(b ?? "") && !c) {
     const adsDeps = { db, encKey: deps.encKey, ads: deps.ads ?? httpAds(env.apiVersion()) }

@@ -5,9 +5,9 @@
 
 import type { Db } from "./db"
 import { env } from "./env"
-import { fail, type Res } from "./coordinator-agents"
+import { fail, object, type Actor, type Res } from "./coordinator-agents"
 import { ADS_LEVELS, ADS_PERIODS, AdsError, adsReport, adsState, httpAds, type AdsClient, type AdsLevel, type AdsPeriod } from "./meta-ads"
-import { getPolicy, listActions } from "./meta-ads-policy"
+import { getPolicy, linkAdAccountLogged, listActions } from "./meta-ads-policy"
 
 const ok = (body: Record<string, unknown>): Res => ({ status: 200, body: { ok: true, ...body } })
 
@@ -84,4 +84,21 @@ export async function adActionsRead(db: Db, userId: string, q: URLSearchParams):
   const [acc] = await db.query(`select 1 from meta_ad_accounts where id = $1 and user_id = $2`, [id, userId])
   if (!acc) return fail(404, "not_found", "ad account not found")
   return ok({ actions: await listActions(db, userId, id, Number(q.get("limit")) || 50) })
+}
+
+/**
+ * POST /ads/accounts/{adAccountId}/link { accountId: uuid | null, reason? }: links the ad account to
+ * one of the owner's connected accounts (null unlinks). Logged with the key's name. Linking an
+ * account to an AI agent is another thing and still needs the owner's yes.
+ */
+export async function adLinkApi(db: Db, actor: Actor, adAccountId: string, raw: unknown): Promise<Res> {
+  const body = object(raw) ?? {}
+  if (!/^act_\d+$/.test(adAccountId)) return fail(422, "validation", "the ad account id looks like act_123")
+  const accountId = body.accountId
+  if (accountId !== null && (typeof accountId !== "string" || !/^[0-9a-f-]{36}$/i.test(accountId)))
+    return fail(422, "validation", "accountId is a connected account id (GET /accounts), or null to unlink")
+  const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : undefined
+  const r = await linkAdAccountLogged(db, actor.userId, adAccountId, accountId, { requestedBy: "coordinator", keyName: actor.keyName, reason })
+  if (!r.ok) return fail(404, r.error, r.error === "not_found" ? "ad account not found" : "connected account not found")
+  return ok({ adAccountId, accountId: r.after, previousAccountId: r.before })
 }
