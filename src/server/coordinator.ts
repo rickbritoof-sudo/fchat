@@ -18,6 +18,7 @@ import {
 import { safeEqual } from "./crypto"
 import { findKey, hasActiveKeys, type KeyScope } from "./coordinator-keys"
 import { createAgentApi, deleteAgentApi, linkAccountApi, unlinkAccountApi, updateAgentApi, type Actor } from "./coordinator-agents"
+import { createTriggerApi, deleteTriggerApi, updateTriggerApi } from "./coordinator-triggers"
 import type { Db } from "./db"
 import { conversationTimeline, getConversationContact, inboxCounts, listConversations, messageText, type InboxFilters } from "./inbox"
 import { listAgents, ownAgent } from "./ai/agents"
@@ -177,6 +178,11 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (post && a === "agents" && b && (c === "link" || c === "unlink") && req.path.length === 3) {
     return c === "link" ? linkAccountApi(db, actor, b, req.body) : unlinkAccountApi(db, actor, b, req.body)
   }
+  // phase C2 (AI triggers; turning one on needs the owner's yes): see coordinator-triggers.ts
+  const d = req.path[3]
+  if (post && a === "agents" && b && c === "triggers" && req.path.length === 3) return createTriggerApi(db, actor, b, req.body)
+  if (req.method === "PATCH" && a === "agents" && b && c === "triggers" && d && req.path.length === 4) return updateTriggerApi(db, actor, b, d, req.body)
+  if (req.method === "DELETE" && a === "agents" && b && c === "triggers" && d && req.path.length === 4) return deleteTriggerApi(db, actor, b, d)
   if (post && a === "simulate" && !b) return simulate(deps, userId, req.body)
   if (post && a === "lessons" && !b) return proposeLesson(db, userId, req.body)
   if (post && a === "lessons" && b && (c === "approve" || c === "reject") && req.path.length === 3) {
