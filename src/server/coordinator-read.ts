@@ -40,7 +40,7 @@ const platformOf = (p: string) => (p === "facebook" ? "facebook" : "instagram")
  * The account a request is about. Given: it must be the owner's. Not given: allowed only
  * when there is exactly one account, so nothing is ever read across accounts by accident.
  */
-async function accountOr(db: Db, userId: string, raw: string | null): Promise<{ id: string; platform: string; ig_user_id: string; status: string } | ReadResponse> {
+export async function accountOr(db: Db, userId: string, raw: string | null): Promise<{ id: string; platform: string; ig_user_id: string; status: string } | ReadResponse> {
   if (raw) {
     if (!UUID.test(raw)) return fail(404, "not_found", "account not found")
     const [a] = await db.query<{ id: string; platform: string; ig_user_id: string; status: string; user_id: string }>(
