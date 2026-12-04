@@ -29,7 +29,8 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `POST /agents/{id}/link` e `/unlink` | **feito** (fase B) |
 | `POST /agents/{id}/triggers`, `PATCH` e `DELETE /agents/{id}/triggers/{triggerId}` | **feito** (fase C2) |
 | `POST /automations`, `PATCH /automations/{id}`, `POST /automations/{id}/activate`, `/pause`, `/test` | **feito** (fase C3) |
-| Fase D (envio), E (CRM) | planejado, uma fase por vez, cada uma com aprovação do dono |
+| `POST /contacts/{id}/send`, `POST /comments/{id}/reply` | **feito** (fase D) |
+| Fase E (CRM) | planejado, uma fase por vez, cada uma com aprovação do dono |
 | `POST /crm/sync` | planejado, só quando o CRM existir (a migration 0014 já deixa o banco pronto) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
@@ -273,6 +274,26 @@ name, isThis } | null, messages, publicReply, missingToActivate }`. `reasons`: `
 `excluded_keyword`, `other_post`, `post_required`, `next_post_only`. `wouldAnswer` segue a
 mesma prioridade do motor (post antes de global, palavra antes de "qualquer comentário", a mais
 antiga antes), contando só as automações ativas da mesma conta.
+
+## Fase D — envio (escrita, sempre com o sim do dono)
+
+Exige chave de leitura e escrita e `{ "confirmedByOwner": true }` em todo envio: o coordenador
+mostra ao dono o texto exato e só manda depois do sim. Corpo `{ text, confirmedByOwner }`;
+campo desconhecido dá `422 validation`. Texto que promete resultado, diagnostica ou dá ordem à
+IA: `422 forbidden_content`. Cada envio (e cada falha) fica em `coordinator_audit`.
+
+### `POST /contacts/{id}/send`
+DM para a pessoa, pela conta à qual o contato pertence (nunca por outra conta). Texto até 1000.
+- Só dentro da janela de 24 h da Meta desde a última mensagem da pessoa: senão `409 window_closed` (com `lastInboundAt`).
+- **Uma mensagem do coordenador por pessoa até ela responder** (a mesma regra do follow-up): `409 already_sent`.
+- Contato bloqueado `409 contact_blocked`; conta desconectada `409 account_not_ok`; erro da Meta `502 meta_error` (fica no histórico com o erro e não conta como enviado).
+- Não muda o modo da IA da conversa. Na inbox aparece como mensagem da equipe.
+- Resposta `{ sent: true, contactId, accountId, messageId }`.
+
+### `POST /comments/{id}/reply`
+Resposta pública embaixo de um comentário (o `id` vem da timeline de `GET /inbox/{contactId}`).
+Texto até 300. Nunca duas respostas da conta no mesmo comentário (de automação, da IA ou do
+coordenador): `409 already_replied`. Resposta `{ sent: true, commentId, accountId, replyId }`.
 
 ## Migration 0014 (feita) e CRM pelo telefone
 
