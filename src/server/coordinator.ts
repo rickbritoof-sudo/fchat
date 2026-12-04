@@ -4,6 +4,17 @@
 // The handler is a pure function of the request so it is tested without HTTP.
 
 import { webhookDiagnostics } from "./webhook-diagnostics"
+import type { InstagramClient } from "./instagram"
+import {
+  accountDetailRead,
+  agentTriggersRead,
+  automationDetailRead,
+  contactRead,
+  listAccountsRead,
+  listAutomationsRead,
+  listContactsRead,
+  listPostsRead,
+} from "./coordinator-read"
 import { safeEqual } from "./crypto"
 import { checkKey, hasActiveKeys, type KeyScope } from "./coordinator-keys"
 import type { Db } from "./db"
@@ -41,6 +52,8 @@ export type CoordinatorDeps = {
   version: string
   limiter?: RateLimiter
   now?: () => Date
+  /** Meta client per platform, for GET /posts (tests pass a fake). */
+  igFor?: (platform: string) => InstagramClient
 }
 
 /** Best-effort per server instance: serverless instances do not share memory. */
@@ -132,6 +145,15 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (get && a === "agents" && !b) return ok({ agents: await listAgents(db, userId) })
   if (get && a === "agents" && b && !c) return agentDetail(db, userId, b)
   if (get && a === "agents" && b && c === "lessons" && req.path.length === 3) return lessons(db, userId, b, req.query)
+  if (get && a === "agents" && b && c === "triggers" && req.path.length === 3) return agentTriggersRead(db, userId, b)
+  // phase A (read only, per account): see coordinator-read.ts
+  if (get && a === "accounts" && !b) return listAccountsRead(db, userId)
+  if (get && a === "accounts" && b && !c) return accountDetailRead(db, userId, b)
+  if (get && a === "automations" && !b) return listAutomationsRead(db, userId, req.query)
+  if (get && a === "automations" && b && !c) return automationDetailRead(db, userId, b)
+  if (get && a === "posts" && !b) return listPostsRead({ db, encKey: deps.encKey, igFor: deps.igFor }, userId, req.query)
+  if (get && a === "contacts" && !b) return listContactsRead(db, userId, req.query)
+  if (get && a === "contacts" && b && !c) return contactRead(db, userId, b)
   if (get && a === "inbox" && !b) return inbox(db, userId, req.query)
   if (get && a === "inbox" && b && !c) return contactDetail(db, userId, b)
   if (get && a === "report" && b === "daily" && !c) return dailyReport(db, userId, req.query)
@@ -149,7 +171,7 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   }
   if (post && a === "inbox" && b && c === "note" && req.path.length === 3) return addNote(db, userId, b, req.body)
 
-  const known = ["health", "agents", "inbox", "report", "simulate", "lessons", "diagnostics"]
+  const known = ["health", "agents", "inbox", "report", "simulate", "lessons", "diagnostics", "accounts", "automations", "posts", "contacts"]
   if (known.includes(a ?? "") && !get && !post) return fail(405, "method_not_allowed", "method not allowed")
   return fail(404, "not_found", "no such endpoint")
 }
