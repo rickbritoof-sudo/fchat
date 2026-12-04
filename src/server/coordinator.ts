@@ -19,6 +19,7 @@ import { safeEqual } from "./crypto"
 import { findKey, hasActiveKeys, type KeyScope } from "./coordinator-keys"
 import { createAgentApi, deleteAgentApi, linkAccountApi, unlinkAccountApi, updateAgentApi, type Actor } from "./coordinator-agents"
 import { createTriggerApi, deleteTriggerApi, updateTriggerApi } from "./coordinator-triggers"
+import { replyCommentApi, sendDmApi } from "./coordinator-send"
 import { activateAutomationApi, createAutomationApi, pauseAutomationApi, testAutomationApi, updateAutomationApi } from "./coordinator-automations"
 import type { Db } from "./db"
 import { conversationTimeline, getConversationContact, inboxCounts, listConversations, messageText, type InboxFilters } from "./inbox"
@@ -194,6 +195,10 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (post && a === "automations" && b && c === "activate" && req.path.length === 3) return activateAutomationApi(db, actor, b, req.body)
   if (post && a === "automations" && b && c === "pause" && req.path.length === 3) return pauseAutomationApi(db, actor, b)
   if (post && a === "automations" && b && c === "test" && req.path.length === 3) return testAutomationApi(db, userId, b, req.body)
+  // phase D (sending: owner's yes, Meta's 24 h window, one message until the person answers): see coordinator-send.ts
+  const sendDeps = { db, encKey: deps.encKey, igFor: deps.igFor, now: deps.now }
+  if (post && a === "contacts" && b && c === "send" && req.path.length === 3) return sendDmApi(sendDeps, actor, b, req.body)
+  if (post && a === "comments" && b && c === "reply" && req.path.length === 3) return replyCommentApi(sendDeps, actor, b, req.body)
   if (post && a === "simulate" && !b) return simulate(deps, userId, req.body)
   if (post && a === "lessons" && !b) return proposeLesson(db, userId, req.body)
   if (post && a === "lessons" && b && (c === "approve" || c === "reject") && req.path.length === 3) {
@@ -204,7 +209,7 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   }
   if (post && a === "inbox" && b && c === "note" && req.path.length === 3) return addNote(db, userId, b, req.body)
 
-  const known = ["health", "agents", "inbox", "report", "simulate", "lessons", "diagnostics", "accounts", "automations", "posts", "contacts"]
+  const known = ["health", "agents", "inbox", "report", "simulate", "lessons", "diagnostics", "accounts", "automations", "posts", "contacts", "comments"]
   if (known.includes(a ?? "") && !get && !post) return fail(405, "method_not_allowed", "method not allowed")
   return fail(404, "not_found", "no such endpoint")
 }
