@@ -13,6 +13,7 @@ import { getT, pageTitle } from "@/server/i18n"
 import { requireUser } from "@/server/session"
 import { ADS_PERIODS, AdsError, adsApp, adsReport, adsState, httpAds, type AdsPeriod, type CampaignRow } from "@/server/meta-ads"
 import { disconnectAction, linkAction, saveConfigAction } from "./actions"
+import { CopyField } from "../conectar/conectar-client"
 
 export const generateMetadata = pageTitle((t) => t.ads.title)
 
@@ -53,7 +54,19 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
         {banner}
         {!app && !q.error && <Banner tone="warning" title={t.err_config} />}
         {app?.needsConfig && q.error !== "adsconfig" && <Banner tone="warning" title={t.err_adsconfig} />}
-        {app && (app.needsConfig || configId) && (
+        <section className="grid max-w-xl gap-3 rounded-md bg-card p-5 shadow-card">
+          <h2 className="font-semibold">{t.setupTitle}</h2>
+          <ol className="grid list-decimal gap-3 pl-5 text-sm">
+            <li className="grid gap-2">
+              {t.setupStep1}
+              <CopyField label={t.setupCallback} value={`${env.publicUrl()}/api/meta-ads/callback`} />
+            </li>
+            <li>{t.setupStep2}</li>
+            <li>{t.setupStep3}</li>
+            <li>{t.setupStep4}</li>
+          </ol>
+        </section>
+        {app && (
           <form action={saveConfigAction} className="grid max-w-xl gap-2 rounded-md bg-card p-5 shadow-card">
             <label className="grid gap-1.5 text-sm font-medium">
               {t.configLabel}
