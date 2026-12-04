@@ -8,6 +8,7 @@ import {
   FileTextIcon,
   HomeIcon,
   InboxIcon,
+  KanbanIcon,
   LinkIcon,
   LogOutIcon,
   MenuIcon,
@@ -36,6 +37,7 @@ export const NAV = [
   { href: "/inbox", label: "navInbox", icon: InboxIcon },
   { href: "/atendente", label: "navAssistant", icon: BotIcon },
   { href: "/contacts", label: "navContacts", icon: UsersIcon },
+  { href: "/funil", label: "navFunnel", icon: KanbanIcon },
   { href: "/settings", label: "navSettings", icon: SettingsIcon },
 ] as const
 
