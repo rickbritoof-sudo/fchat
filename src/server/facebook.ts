@@ -62,8 +62,8 @@ export function httpFacebook(apiVersion: string, fetchImpl: typeof fetch = fetch
       return { name, is_user_follow_business: true }
     },
     getMedia: async (token, postId) => {
-      const r = await call<{ id: string; created_time: string }>(token, "GET", postId, { fields: "id,created_time" })
-      return { id: r.id, timestamp: r.created_time }
+      const r = await call<{ id: string; created_time: string; message?: string }>(token, "GET", postId, { fields: "id,created_time,message" })
+      return { id: r.id, timestamp: r.created_time, caption: r.message }
     },
     listMedia: async (token, pageId, after) => {
       const r = await call<{

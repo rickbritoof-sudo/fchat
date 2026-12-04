@@ -40,6 +40,7 @@ const FIELDS: Record<string, Col> = {
   maxReplies: { col: "max_replies", kind: "int" },
   fillContacts: { col: "fill_contacts", kind: "bool" },
   answerAll: { col: "answer_all", kind: "bool" },
+  answerComments: { col: "answer_comments", kind: "bool" },
   enabled: { col: "enabled", kind: "bool" },
   learningMode: { col: "learning_mode", kind: "mode" },
 }
@@ -81,6 +82,8 @@ function readPatch(b: Record<string, unknown>, creating: boolean): Patch | Res {
   if (creating && "enabled" in set) return fail(422, "validation", "a new agent starts turned off; turn it on with PATCH after the owner says yes")
   // turning the AI on and letting it learn by itself are the owner's call; turning off and going back to manual are not
   if (set.enabled === true) sensitive.push("enabled")
+  // answering every comment in public speaks for the business
+  if (set.answerComments === true) sensitive.push("answerComments")
   if (set.learningMode === "semi" || set.learningMode === "auto") sensitive.push("learningMode")
   return { set, sensitive }
 }

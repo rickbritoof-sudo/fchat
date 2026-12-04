@@ -25,6 +25,7 @@ import {
   saveModelSettings,
   setAiEnabled,
   setAnswerAll,
+  setAnswerComments,
 } from "@/server/ai/settings"
 import { cleanAgentName, createAgent, deleteAgent, MAX_AGENTS, ownAgent, renameAgent, setAccountAgent } from "@/server/ai/agents"
 import type { Db } from "@/server/db"
@@ -483,4 +484,11 @@ export async function assignAccount(accountId: string, agentId: string | null): 
   const ok = await setAccountAgent(await getDb(), user.id, String(accountId), agentId ? String(agentId) : null)
   refresh()
   return ok ? { ok: true } : { ok: false, error: t.agentNotFound }
+}
+
+export async function changeAnswerComments(agentId: string, on: boolean): Promise<void> {
+  const user = await requireUser()
+  const db = await getDb()
+  await setAnswerComments(db, user.id, on, await agentOf(db, user.id, agentId))
+  refresh()
 }

@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useT } from "@/components/i18n"
 import { fmt } from "@/lib/i18n/locale"
 import { cn } from "@/lib/utils"
-import { changeAnswerAll, createKeywordTrigger, editKeywordTrigger, removeKeywordTrigger, saveStory } from "./actions"
+import { changeAnswerAll, changeAnswerComments, createKeywordTrigger, editKeywordTrigger, removeKeywordTrigger, saveStory } from "./actions"
 import { useAgent } from "./agent-context"
 
 export type TriggerView = {
@@ -24,7 +24,17 @@ export type TriggerView = {
   hits7d: number
 }
 
-export function Triggers({ triggers, answerAll, aiOn }: { triggers: TriggerView[]; answerAll: boolean; aiOn: boolean }) {
+export function Triggers({
+  triggers,
+  answerAll,
+  answerComments,
+  aiOn,
+}: {
+  triggers: TriggerView[]
+  answerAll: boolean
+  answerComments: boolean
+  aiOn: boolean
+}) {
   const { t } = useT()
   const a = t.ai
   const story = (kind: "story_reply" | "story_mention") => triggers.find((x) => x.kind === kind)
@@ -35,6 +45,7 @@ export function Triggers({ triggers, answerAll, aiOn }: { triggers: TriggerView[
         <p className="text-sm text-muted-foreground">{a.trigText}</p>
         {!aiOn && <p className="rounded-md bg-muted/50 p-3 text-sm text-muted-foreground">{a.trigNeedAi}</p>}
         <Scope answerAll={answerAll} />
+        <AnswerComments on={answerComments} />
       </div>
 
       <div className="grid gap-3 rounded-md bg-card p-4 shadow-card sm:p-5">
@@ -84,6 +95,27 @@ function Scope({ answerAll }: { answerAll: boolean }) {
         ))}
       </div>
       <p className="text-xs text-muted-foreground">{a.trigScopeHelp}</p>
+    </div>
+  )
+}
+
+function AnswerComments({ on }: { on: boolean }) {
+  const agentId = useAgent()
+  const { t } = useT()
+  const a = t.ai
+  const [pending, start] = useTransition()
+  return (
+    <div className="flex items-start justify-between gap-3 border-t pt-3">
+      <div className="grid gap-1">
+        <span className="text-sm font-medium">{a.trigCommentsLabel}</span>
+        <p className="text-xs text-muted-foreground">{a.trigCommentsHelp}</p>
+      </div>
+      <Switch
+        checked={on}
+        disabled={pending}
+        aria-label={a.trigCommentsLabel}
+        onCheckedChange={(v) => start(() => changeAnswerComments(agentId, v))}
+      />
     </div>
   )
 }

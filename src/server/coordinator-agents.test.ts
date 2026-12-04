@@ -76,6 +76,13 @@ describe("coordinator API, phase B (agents and links)", () => {
     expect(code(await call("PATCH", `/agents/${agentId}`, { monthlyBudgetUsd: 50 }))).toBe("shared_setting")
   })
 
+  it("answering every comment in public needs the owner's yes; turning it off does not", async () => {
+    expect(code(await call("PATCH", `/agents/${agentId}`, { answerComments: true }))).toBe("owner_confirmation_required")
+    const r = await call("PATCH", `/agents/${agentId}`, { answerComments: true, confirmedByOwner: true })
+    expect(b(r).agent.answerComments).toBe(true)
+    expect(b(await call("PATCH", `/agents/${agentId}`, { answerComments: false })).agent.answerComments).toBe(false)
+  })
+
   it("deletes only with the owner's yes and never the last agent; its accounts are left without AI", async () => {
     expect(code(await call("DELETE", `/agents/${agentId}`, { confirmedByOwner: true }))).toBe("last_agent")
     const other = b(await call("POST", "/agents", { name: "Outro" })).agent.id

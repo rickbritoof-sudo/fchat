@@ -15,6 +15,7 @@ import { IgError, type IgRecipient, type InstagramClient } from "../instagram"
 import { matchesKeyword } from "@/lib/keywords"
 import type { AiClient } from "../ai/openrouter"
 import { answerDm, onEcho } from "../ai/dm"
+import { queueCommentReply } from "../ai/comments"
 import {
   type Graph,
   type SendMessageNode,
@@ -169,6 +170,8 @@ async function onComment(deps: EngineDeps, account: Account, token: string, c: C
   const trigger = await matchTrigger(deps, account, token, mediaId, c.text ?? "")
   if (!trigger) {
     await db.query(`update comment_events set status = 'ignored' where id = $1`, [ce.id])
+    // no automation took it: the agent answers it in public a few minutes later, if it answers comments
+    await queueCommentReply(db, account.id, ce.id, deps.now?.())
     return
   }
 
