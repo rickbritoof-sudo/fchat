@@ -129,11 +129,14 @@ describe("follow-up, voice messages and office hours", () => {
     await ingest(db, toIngestItems(body))
     await processPending(deps)
   }
+  // the reason the person came (the "interesse" field ends up here)
+  const withReason = (why = "limpeza") => db.query(`update contacts set source_intent = $1`, [why])
   const follow = () => runFollowups({ db, ig: ig.client, ai, encKey: KEY, now: () => new Date(clock) }, { force: true })
 
   describe("follow-up", () => {
     it("writes once after the hours without an answer, with the team's instruction", async () => {
       await hook(dm("u1", "quanto custa?", "m1"))
+      await withReason()
       expect(ig.sent).toHaveLength(1)
       clock += 3 * H
       expect(await follow()).toBe(0) // too early
@@ -143,6 +146,7 @@ describe("follow-up, voice messages and office hours", () => {
       const last = calls.at(-1)!
       expect(last.at(-1)?.content).toBe(FOLLOWUP_TEXT)
       expect(last[0].content).toContain("Lembre da avaliação grátis.")
+      expect(last[0].content).toContain("«limpeza»")
       // only one per conversation window
       clock += 5 * H
       expect(await follow()).toBe(0)
@@ -150,6 +154,7 @@ describe("follow-up, voice messages and office hours", () => {
 
     it("a new message from the person opens a new window, up to the limit per person", async () => {
       await hook(dm("u1", "oi", "m1"))
+      await withReason()
       clock += 5 * H
       expect(await follow()).toBe(1)
       await hook(dm("u1", "e o preço?", "m2"))
@@ -163,6 +168,7 @@ describe("follow-up, voice messages and office hours", () => {
 
     it("never after the 24 h window, nor with the team, nor when turned off", async () => {
       await hook(dm("u1", "oi", "m1"))
+      await withReason()
       clock += 23.5 * H
       expect(await follow()).toBe(0)
       clock -= 18 * H
@@ -172,6 +178,18 @@ describe("follow-up, voice messages and office hours", () => {
       await saveBehavior(db, userId, undefined, { ...BEHAVIOR, followupEnabled: false })
       expect(await follow()).toBe(0)
       await saveBehavior(db, userId, undefined, BEHAVIOR)
+      expect(await follow()).toBe(1)
+    })
+
+    it("only for contacts with origin and reason recorded", async () => {
+      await hook(dm("u1", "oi", "m1"))
+      clock += 5 * H
+      expect(await follow()).toBe(0) // origin (DM) but no reason
+      await db.query(`update contacts set source_channel = null, source_intent = 'limpeza'`)
+      expect(await follow()).toBe(0) // reason but no origin
+      await db.query(`update contacts set source_channel = 'instagram_dm', source_intent = '  '`)
+      expect(await follow()).toBe(0) // blank reason
+      await withReason()
       expect(await follow()).toBe(1)
     })
 
