@@ -11,6 +11,7 @@
 import type { Db } from "../db"
 import { channelFor, matchedKeyword, recordOrigin } from "../contact-origin"
 import { decrypt } from "../crypto"
+import { isOn } from "../switches"
 import { IgError, type IgRecipient, type InstagramClient } from "../instagram"
 import { matchesKeyword } from "@/lib/keywords"
 import type { AiClient } from "../ai/openrouter"
@@ -169,6 +170,14 @@ async function onComment(deps: EngineDeps, account: Account, token: string, c: C
     [account.id, c.id, mediaId, igsid, c.from?.username ?? null, c.text ?? ""],
   )
   if (!ce) return // already seen
+
+  // the owner turned automations off for this account: they stay saved but do not fire
+  // (the AI's own public replies are another module and go on)
+  if (!(await isOn(db, account.id, "automation"))) {
+    await db.query(`update comment_events set status = 'ignored' where id = $1`, [ce.id])
+    await queueCommentReply(db, account.id, ce.id, deps.now?.())
+    return
+  }
 
   const trigger = await matchTrigger(deps, account, token, mediaId, c.text ?? "")
   if (!trigger) {
@@ -337,6 +346,7 @@ async function onTap(
     JSON.stringify({ payload, title }),
   ])
   if (!p) return
+  if (!(await isOn(db, account.id, "automation"))) return // automations off: the tap is recorded, no flow moves
   const [run] = await db.query<Run>(`select * from flow_runs where id = $1 and contact_id = $2`, [p.runId, contact.id])
   if (!run || run.status !== "waiting") return // not this person's, or it already moved on, as in a repeated tap
   const [v] = await db.query<{ graph: Graph }>(`select graph from automation_versions where id = $1`, [run.version_id])
@@ -399,7 +409,7 @@ async function onInboundText(deps: EngineDeps, account: Account, m: MessagingEve
   // the AI answers texts, keywords, story replies and story mentions (see ai/triggers.ts)
   const text = m.message?.text ?? ""
   // a flow waiting for the person's data takes the answer first; the AI does not answer it
-  if (kind === "text" && text.trim() && (await continueCollect(deps, account, contact, text))) return
+  if (kind === "text" && text.trim() && (await isOn(deps.db, account.id, "automation")) && (await continueCollect(deps, account, contact, text))) return
   // a voice message: the AI transcribes it (or asks the person to write), see ai/audio.ts
   const audioUrl = kind === "media" ? m.message?.attachments?.find((x) => x.type === "audio")?.payload?.url : undefined
   if (deps.ai && account.user_id && ((kind !== "media" && (text || kind === "story_mention")) || audioUrl)) {
@@ -700,6 +710,8 @@ export async function resumeDueRuns(deps: EngineDeps, limit = 10): Promise<numbe
     const [run] = await db.query<Run>(
       `update flow_runs set status = 'running', waiting_for = null, resume_at = null
        where id = (select id from flow_runs where status = 'waiting' and waiting_for = 'time' and resume_at <= $1
+                     and not exists (select 1 from contacts c join account_switches s on s.ig_account_id = c.ig_account_id
+                                     where c.id = flow_runs.contact_id and s.module = 'automation' and not s.enabled)
                    order by resume_at limit 1 for update skip locked)
        returning *`,
       [now],

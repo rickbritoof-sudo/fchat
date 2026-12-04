@@ -131,6 +131,29 @@ describe("engine", () => {
     expect(run).toMatchObject({ status: "waiting", current_node: "open", waiting_for: "button" })
   })
 
+  it("automation switch off: the comment fires nothing, the automation stays saved; back on, it fires", async () => {
+    const { accountId } = await setup(db)
+    await db.query(`insert into account_switches (ig_account_id, module, enabled) values ($1, 'automation', false)`, [accountId])
+    await hook(commentHook("c1", "quiero el link"))
+    expect(ig.sent).toHaveLength(0)
+    const [ce] = await db.query(`select status from comment_events`)
+    expect(ce.status).toBe("ignored")
+    expect((await db.query(`select 1 from automations where status = 'live'`)).length).toBe(1)
+    await db.query(`update account_switches set enabled = true where ig_account_id = $1`, [accountId])
+    await hook(commentHook("c2", "quiero el link"))
+    expect(ig.sent).toHaveLength(1)
+  })
+
+  it("automation switch off: a button tap in a waiting flow does not move it", async () => {
+    const { accountId } = await setup(db)
+    await hook(commentHook("c1", "link"))
+    await db.query(`insert into account_switches (ig_account_id, module, enabled) values ($1, 'automation', false)`, [accountId])
+    await hook(tapHook("u1", postbackPayload(ig.sent[0].message), "t1"))
+    expect(ig.sent).toHaveLength(1)
+    const [run] = await db.query(`select status from flow_runs`)
+    expect(run.status).toBe("waiting")
+  })
+
   it("public reply: answers under the comment with one of the variants, only once", async () => {
     const variantes = ["¡Te escribí por privado!", "Revisa tus mensajes", "Te mandé todo por DM"]
     await setup(db, { publicReplies: variantes })
