@@ -12,13 +12,20 @@ import { fmt } from "@/lib/i18n/locale"
 import type { Messages } from "@/lib/i18n"
 import { getDb } from "@/server/db"
 import { getT, pageTitle } from "@/server/i18n"
-import { listContactsWithData, listUserFields, listUserTags } from "@/server/contact-fields"
+import { listContactsWithData, listOriginCounts, listUserFields, listUserTags } from "@/server/contact-fields"
+import { isSourceChannel } from "@/server/contact-origin"
 import { requireUser } from "@/server/session"
 import { ContactTabs } from "./tabs"
 
 export const generateMetadata = pageTitle((t) => t.contacts.title)
 
-type Params = { q?: string; tag?: string }
+type Params = { q?: string; tag?: string; source?: string }
+
+type ContactsT = Messages["contacts"]
+
+function originLabel(channel: string, t: ContactsT): string {
+  return isSourceChannel(channel) ? t[`origin_${channel}`] : channel
+}
 
 function windowText(last: Date | null, t: Messages["contacts"]) {
   if (!last) return { text: t.neverWrote, open: false }
@@ -28,10 +35,11 @@ function windowText(last: Date | null, t: Messages["contacts"]) {
 
 const PHONE = ["telefone", "celular", "whatsapp"]
 
-function query(p: { q?: string; tag?: string }) {
+function query(p: { q?: string; tag?: string; source?: string }) {
   const s = new URLSearchParams()
   if (p.q) s.set("q", p.q)
   if (p.tag) s.set("tag", p.tag)
+  if (p.source) s.set("source", p.source)
   const str = s.toString()
   return str ? `/contacts?${str}` : "/contacts"
 }
@@ -40,11 +48,13 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
   const p = await searchParams
   const q = (p.q ?? "").trim().slice(0, 60)
   const tag = (p.tag ?? "").trim().slice(0, 40)
+  const source = isSourceChannel(p.source) ? p.source : ""
   const user = await requireUser()
   const db = await getDb()
-  const [rows, tags, fields, { locale, t: all }] = await Promise.all([
-    listContactsWithData(db, user.id, { q, tag }),
+  const [rows, tags, origins, fields, { locale, t: all }] = await Promise.all([
+    listContactsWithData(db, user.id, { q, tag, source }),
     listUserTags(db, user.id),
+    listOriginCounts(db, user.id),
     listUserFields(db, user.id),
     getT(),
   ])
@@ -59,6 +69,7 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
           <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input name="q" defaultValue={q} placeholder={t.search} aria-label={t.search} className="pl-8" />
           {tag && <input type="hidden" name="tag" value={tag} />}
+          {source && <input type="hidden" name="source" value={source} />}
         </form>
         {tags.length > 0 && (
           <nav aria-label={t.filterByTag} className="flex flex-wrap gap-1">
@@ -67,7 +78,7 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
               return (
                 <Link
                   key={tg.name}
-                  href={query({ q, tag: active ? undefined : tg.name })}
+                  href={query({ q, source, tag: active ? undefined : tg.name })}
                   aria-current={active ? "true" : undefined}
                   className={cn(
                     "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs hover:bg-muted",
@@ -81,9 +92,30 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
             })}
           </nav>
         )}
+        {origins.length > 0 && (
+          <nav aria-label={t.filterByOrigin} className="flex flex-wrap gap-1">
+            {origins.map((o) => {
+              const active = o.channel === source
+              return (
+                <Link
+                  key={o.channel}
+                  href={query({ q, tag, source: active ? undefined : o.channel })}
+                  aria-current={active ? "true" : undefined}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full border border-dashed px-2.5 py-0.5 text-xs hover:bg-muted",
+                    active && "border-solid border-primary bg-primary text-primary-foreground hover:bg-primary-hover",
+                  )}
+                >
+                  {originLabel(o.channel, t)} <span className={active ? "" : "text-muted-foreground"}>{o.contacts}</span>
+                  {active && <XIcon className="size-3" aria-hidden />}
+                </Link>
+              )
+            })}
+          </nav>
+        )}
       </div>
       {!rows.length ? (
-        q || tag ? (
+        q || tag || source ? (
           <EmptyState icon={SearchIcon} title={t.noResults} description={t.noResultsText} />
         ) : (
           <EmptyState icon={UsersIcon} title={t.emptyTitle} description={t.emptyText} />
@@ -98,6 +130,7 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
                 {extra.map((f) => (
                   <TableHead key={f.key}>{f.label}</TableHead>
                 ))}
+                <TableHead>{t.originTitle}</TableHead>
                 <TableHead>{t.tagsTitle}</TableHead>
                 <TableHead>{t.window}</TableHead>
                 <TableHead>{t.since}</TableHead>
@@ -137,10 +170,30 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
                         <span className="line-clamp-2 whitespace-normal">{c.fields[f.key] ?? <span className="text-muted-foreground">·</span>}</span>
                       </TableCell>
                     ))}
+                    <TableCell className="max-w-48">
+                      {c.source_channel ? (
+                        <>
+                          <Link href={query({ q, tag, source: c.source_channel })} className="block truncate hover:underline">
+                            {originLabel(c.source_channel, t)}
+                          </Link>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {[
+                              c.source_keyword ? fmt(t.originKeyword, { k: c.source_keyword }) : "",
+                              c.source_post_id ? fmt(t.originPost, { id: c.source_post_id.slice(-6) }) : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                          {c.source_intent && <span className="line-clamp-2 text-xs whitespace-normal text-muted-foreground">{c.source_intent}</span>}
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">·</span>
+                      )}
+                    </TableCell>
                     <TableCell className="max-w-56">
                       <span className="flex flex-wrap gap-1">
                         {c.tags.map((tg) => (
-                          <Link key={tg} href={query({ q, tag: tg })} className="rounded-full bg-muted px-2 py-0.5 text-xs hover:bg-accent">
+                          <Link key={tg} href={query({ q, source, tag: tg })} className="rounded-full bg-muted px-2 py-0.5 text-xs hover:bg-accent">
                             {tg}
                           </Link>
                         ))}
