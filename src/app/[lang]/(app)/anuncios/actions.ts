@@ -3,8 +3,9 @@
 import { refresh } from "next/cache"
 import { getDb } from "@/server/db"
 import { requireUser } from "@/server/session"
-import { disconnectAds, linkAdAccount, saveAdsConfigId } from "@/server/meta-ads"
-import { setPolicy } from "@/server/meta-ads-policy"
+import { disconnectAds, saveAdsConfigId } from "@/server/meta-ads"
+import { linkAdAccountLogged, setPolicy } from "@/server/meta-ads-policy"
+import { redirect } from "next/navigation"
 import { decideAction } from "@/server/meta-ads-manage"
 import { httpAds } from "@/server/meta-ads"
 import { secrets } from "@/server/config"
@@ -18,8 +19,9 @@ export async function linkAction(form: FormData) {
   const user = await requireUser()
   const ad = String(form.get("adAccountId") ?? "").slice(0, 40)
   const ig = String(form.get("igAccountId") ?? "").slice(0, 40)
-  await linkAdAccount(await getDb(), user.id, ad, ig || null)
-  refresh()
+  const r = await linkAdAccountLogged(await getDb(), user.id, ad, ig || null, { requestedBy: "owner" })
+  // back on the same ad account, with a message: the choice must visibly stick
+  redirect(`/anuncios?ad=${encodeURIComponent(ad)}&linked=${r.ok ? "1" : "0"}`)
 }
 
 export async function disconnectAction() {

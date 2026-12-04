@@ -19,7 +19,7 @@ import { REPORT_TZ } from "@/server/owner-report"
 
 export const generateMetadata = pageTitle((t) => t.ads.title)
 
-type Params = { ad?: string; p?: string; error?: string; lvl?: string; c?: string; s?: string }
+type Params = { ad?: string; p?: string; error?: string; lvl?: string; c?: string; s?: string; linked?: string }
 
 function Pills({ items }: { items: { href: string; label: string; on: boolean }[] }) {
   return (
@@ -159,12 +159,13 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
         <Pills items={state.accounts.map((a) => ({ href: href(a.id, period), label: a.name || a.id, on: a.id === current?.id }))} />
       )}
 
+      {q.linked && <Banner tone={q.linked === "1" ? "success" : "warning"} title={q.linked === "1" ? t.linkedOk : t.linkedFail} />}
       {current && (
         <form action={linkAction} className="flex flex-wrap items-end gap-2 rounded-md bg-card p-4 shadow-card">
           <input type="hidden" name="adAccountId" value={current.id} />
           <label className="grid gap-1 text-sm font-medium">
             {t.linkTo} · {current.name || current.id}
-            <select name="igAccountId" defaultValue={current.igAccountId ?? ""} className="h-9 rounded-lg border border-input bg-card px-3 text-sm font-normal">
+            <select key={`${current.id}:${current.igAccountId ?? ""}`} name="igAccountId" defaultValue={current.igAccountId ?? ""} className="h-9 rounded-lg border border-input bg-card px-3 text-sm font-normal">
               <option value="">{t.notLinked}</option>
               {igAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -315,7 +316,7 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
         </section>
       )}
       {current && policy && (
-        <form action={savePolicyAction} className="grid max-w-xl gap-3 rounded-md bg-card p-5 shadow-card">
+        <form key={`${current.id}:${policy.updatedAt ?? "default"}`} action={savePolicyAction} className="grid max-w-xl gap-3 rounded-md bg-card p-5 shadow-card">
           <input type="hidden" name="adAccountId" value={current.id} />
           <h2 className="font-semibold">{t.policyTitle}</h2>
           <fieldset className="grid gap-2 text-sm">
