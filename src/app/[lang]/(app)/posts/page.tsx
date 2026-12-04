@@ -12,6 +12,8 @@ import { getT, pageTitle } from "@/server/i18n"
 import { requireUser } from "@/server/session"
 import { listPosts, POST_STATUSES, postView, previewCaption, type PostStatus, type PostView } from "@/server/social-posts"
 import { COORDINATOR_TZ } from "@/server/coordinator"
+import { getSwitches, SWITCH_MODULES } from "@/server/switches"
+import { ApproveButton, DeleteButton, NewDraftForm, Switches } from "./posts-client"
 
 export const generateMetadata = pageTitle((t) => t.posts.title)
 
@@ -61,6 +63,8 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
   const account = accounts.find((a) => a.id === p.a) ?? accounts[0]
   const status = (POST_STATUSES as readonly string[]).includes(p.s ?? "") ? (p.s as PostStatus) : null
   const { posts } = await listPosts(db, user.id, account.id, { statuses: status ? [status] : undefined, limit: 50 })
+  const sw = await getSwitches(db, account.id)
+  const swState = Object.fromEntries(SWITCH_MODULES.map((m) => [m, sw[m].enabled])) as Record<(typeof SWITCH_MODULES)[number], boolean>
   const link = (s: PostStatus | null) => `/posts?a=${account.id}${s ? `&s=${s}` : ""}`
   const pill = (active: boolean) => cn("rounded-full border px-3 py-1 text-sm hover:bg-muted", active && "border-primary bg-primary text-primary-foreground hover:bg-primary-hover")
   return (
@@ -74,6 +78,10 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
           ))}
         </nav>
       )}
+      <Switches accountId={account.id} state={swState} />
+      <div>
+        <NewDraftForm accountId={account.id} />
+      </div>
       <nav className="flex flex-wrap gap-1" aria-label={t.posts.filterAll}>
         <Link href={link(null)} aria-current={!status ? "page" : undefined} className={pill(!status)}>
           {t.posts.filterAll}
@@ -103,12 +111,19 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
                   {post.publishedAt && <p>{fmt(t.posts.publishedAt, { date: when(post.publishedAt) })}</p>}
                   {post.approvedBy && <p>{fmt(t.posts.approvedBy, { who: post.approvedBy === "panel" ? t.common.navPanel : post.approvedBy })}</p>}
                   {post.status === "failed" && post.error && <p className="text-destructive">{fmt(t.posts.failedWhy, { error: post.error })}</p>}
+                  {post.status === "draft" && <p>{t.posts.approveHint}</p>}
                   {post.permalink && (
                     <a href={post.permalink} target="_blank" rel="noreferrer" className="underline">
                       {t.posts.viewOnInstagram}
                     </a>
                   )}
                 </div>
+                {post.status !== "published" && (
+                  <div className="flex gap-2">
+                    {post.status === "draft" && <ApproveButton accountId={account.id} postId={post.id} />}
+                    <DeleteButton accountId={account.id} postId={post.id} />
+                  </div>
+                )}
               </li>
             ))}
           </ul>

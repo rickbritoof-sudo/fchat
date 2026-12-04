@@ -26,7 +26,7 @@ import { findKey, hasActiveKeys, type KeyScope } from "./coordinator-keys"
 import { createAgentApi, deleteAgentApi, linkAccountApi, unlinkAccountApi, updateAgentApi, type Actor } from "./coordinator-agents"
 import { createTriggerApi, deleteTriggerApi, updateTriggerApi } from "./coordinator-triggers"
 import { replyCommentApi, sendDmApi } from "./coordinator-send"
-import { accountPostRead, accountPostsRead } from "./coordinator-posts"
+import { accountPostRead, accountPostsRead, approvePostApi, createPostApi, deletePostApi, switchesPatchApi, switchesRead } from "./coordinator-posts"
 import { activityRead, contactTimelineRead, pipelineRead } from "./coordinator-crm"
 import { changeTagsApi, moveCardApi } from "./coordinator-crm-write"
 import { activateAutomationApi, createAutomationApi, pauseAutomationApi, testAutomationApi, updateAutomationApi } from "./coordinator-automations"
@@ -178,6 +178,11 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   // posts panel, phase 1 (per account): see coordinator-posts.ts
   if (get && a === "accounts" && b && c === "posts" && req.path.length === 3) return accountPostsRead(db, userId, b, req.query)
   if (get && a === "accounts" && b && c === "posts" && req.path.length === 4) return accountPostRead(db, userId, b, req.path[3])
+  if (get && a === "accounts" && b && c === "switches" && req.path.length === 3) return switchesRead(db, userId, b)
+  if (req.method === "PATCH" && a === "accounts" && b && c === "switches" && req.path.length === 3) return switchesPatchApi(db, actor, b, req.body)
+  if (post && a === "accounts" && b && c === "posts" && req.path.length === 3) return createPostApi(db, actor, b, req.body, deps.now?.())
+  if (post && a === "accounts" && b && c === "posts" && req.path[4] === "approve" && req.path.length === 5) return approvePostApi(db, actor, b, req.path[3], req.body)
+  if (req.method === "DELETE" && a === "accounts" && b && c === "posts" && req.path.length === 4) return deletePostApi(db, actor, b, req.path[3])
   if (get && a === "accounts" && b && !c) return accountDetailRead(db, userId, b)
   if (get && a === "automations" && !b) return listAutomationsRead(db, userId, req.query)
   if (get && a === "automations" && b && !c) return automationDetailRead(db, userId, b)

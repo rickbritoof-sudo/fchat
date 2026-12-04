@@ -1,10 +1,19 @@
 // Coordinator API, posts panel (phase 1, reading):
 //   GET /accounts/{accountId}/posts?status=&limit=&cursor=
 //   GET /accounts/{accountId}/posts/{postId}
-// Always for one account. A post of another account answers 404. Nothing here changes anything.
+// Always for one account. A post of another account answers 404.
+// Phase 2 (writing, see posts-write.ts and switches.ts):
+//   POST   /accounts/{accountId}/posts                 create a draft (never published)
+//   POST   /accounts/{accountId}/posts/{postId}/approve  { confirmedByOwner: true }
+//   DELETE /accounts/{accountId}/posts/{postId}
+//   GET    /accounts/{accountId}/switches
+//   PATCH  /accounts/{accountId}/switches              { module, enabled, confirmedByOwner: true }
 
 import type { Db } from "./db"
 import { accountOr, type ReadResponse } from "./coordinator-read"
+import type { Actor } from "./coordinator-agents"
+import { approvePost, createDraft, deletePost } from "./posts-write"
+import { getSwitches, setSwitch, SWITCH_DEFAULT, SWITCH_MODULES, type SwitchModule } from "./switches"
 import { decodeCursor, getPost, listAttempts, listPosts, POST_STATUSES, postView, previewCaption, type PostStatus } from "./social-posts"
 
 const fail = (status: number, code: string, message: string): ReadResponse => ({ status, body: { ok: false, error: { code, message } } })
@@ -31,4 +40,59 @@ export async function accountPostRead(db: Db, userId: string, rawAccount: string
   if (!p) return fail(404, "not_found", "post not found")
   const v = postView(p)
   return { status: 200, body: { ok: true, post: { ...v, preview: { type: v.type, accountId: acc.id, caption: previewCaption(p), mediaUrls: v.mediaUrls }, attemptsLog: await listAttempts(db, p.id) } } }
+}
+
+// ─── phase 2: writing ────────────────────────────────────────────────────
+
+const obj = (raw: unknown) => (raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null)
+const needsOwner = (what: string): ReadResponse => fail(422, "owner_confirmation_required", `${what} needs the owner's yes: send { confirmedByOwner: true } only after the owner said yes`)
+const fromWrite = (r: { ok: true; [k: string]: unknown } | { ok: false; status: number; code: string; message: string }): ReadResponse =>
+  r.ok ? { status: 200, body: r } : fail(r.status, r.code, r.message)
+
+export async function createPostApi(db: Db, actor: Actor, rawAccount: string, body: unknown, now?: Date): Promise<ReadResponse> {
+  const acc = await accountOr(db, actor.userId, rawAccount)
+  if (isFail(acc)) return acc
+  return fromWrite(await createDraft(db, actor, acc.id, body, { createdBy: "coordinator", now }))
+}
+
+export async function approvePostApi(db: Db, actor: Actor, rawAccount: string, postId: string, body: unknown): Promise<ReadResponse> {
+  const acc = await accountOr(db, actor.userId, rawAccount)
+  if (isFail(acc)) return acc
+  if (obj(body)?.confirmedByOwner !== true) return needsOwner("approving a post")
+  return fromWrite(await approvePost(db, actor, acc.id, postId))
+}
+
+export async function deletePostApi(db: Db, actor: Actor, rawAccount: string, postId: string): Promise<ReadResponse> {
+  const acc = await accountOr(db, actor.userId, rawAccount)
+  if (isFail(acc)) return acc
+  return fromWrite(await deletePost(db, actor, acc.id, postId))
+}
+
+export async function switchesRead(db: Db, userId: string, rawAccount: string): Promise<ReadResponse> {
+  const acc = await accountOr(db, userId, rawAccount)
+  if (isFail(acc)) return acc
+  const sw = await getSwitches(db, acc.id)
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      accountId: acc.id,
+      switches: Object.fromEntries(SWITCH_MODULES.map((m) => [m, sw[m].enabled])),
+      // false = nobody set it yet, it is the default (posts and publishing start off)
+      explicit: Object.fromEntries(SWITCH_MODULES.map((m) => [m, sw[m].set])),
+      defaults: SWITCH_DEFAULT,
+    },
+  }
+}
+
+export async function switchesPatchApi(db: Db, actor: Actor, rawAccount: string, body: unknown): Promise<ReadResponse> {
+  const acc = await accountOr(db, actor.userId, rawAccount)
+  if (isFail(acc)) return acc
+  const b = obj(body)
+  if (!b || typeof b.module !== "string" || !(SWITCH_MODULES as readonly string[]).includes(b.module) || typeof b.enabled !== "boolean") {
+    return fail(422, "validation", `send { module: ${SWITCH_MODULES.join("|")}, enabled: true|false, confirmedByOwner: true }`)
+  }
+  if (b.confirmedByOwner !== true) return needsOwner("changing a switch")
+  await setSwitch(db, actor, acc.id, b.module as SwitchModule, b.enabled)
+  return switchesRead(db, actor.userId, acc.id)
 }

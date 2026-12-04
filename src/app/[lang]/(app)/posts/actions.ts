@@ -1,0 +1,54 @@
+"use server"
+
+import { refresh } from "next/cache"
+import { getDb } from "@/server/db"
+import { requireUser } from "@/server/session"
+import type { Actor } from "@/server/coordinator-agents"
+import { approvePost, createDraft, deletePost } from "@/server/posts-write"
+import { setSwitch, SWITCH_MODULES, type SwitchModule } from "@/server/switches"
+
+export type Result = { ok: true } | { ok: false; error: string }
+
+/** The owner on the page. Only the owner's own accounts are reachable. */
+async function owner(accountId: string) {
+  const user = await requireUser()
+  const db = await getDb()
+  const [acc] = await db.query<{ id: string }>(`select id from ig_accounts where id::text = $1 and user_id = $2`, [String(accountId).slice(0, 40), user.id])
+  const actor: Actor = { userId: user.id, keyId: null, keyName: "panel" }
+  return { db, actor, accountId: acc?.id ?? null }
+}
+
+const done = (r: { ok: true } | { ok: false; message: string }): Result => {
+  refresh()
+  return r.ok ? { ok: true } : { ok: false, error: r.message }
+}
+const NOT_FOUND: Result = { ok: false, error: "not found" }
+
+export async function createDraftAction(accountId: string, input: { type: string; mediaUrls: string; caption: string; hashtags: string; firstComment: string }): Promise<Result> {
+  const { db, actor, accountId: id } = await owner(accountId)
+  if (!id) return NOT_FOUND
+  const mediaUrls = String(input.mediaUrls ?? "").split(/\s+/).filter(Boolean).slice(0, 20)
+  const r = await createDraft(db, actor, id, { type: input.type, mediaUrls, caption: String(input.caption ?? "").slice(0, 5000), hashtags: String(input.hashtags ?? "").slice(0, 2000), firstComment: String(input.firstComment ?? "").slice(0, 5000) }, { createdBy: "panel" })
+  return done(r)
+}
+
+/** The owner clicking Approve is the owner's yes. It does not publish. */
+export async function approvePostAction(accountId: string, postId: string): Promise<Result> {
+  const { db, actor, accountId: id } = await owner(accountId)
+  if (!id) return NOT_FOUND
+  return done(await approvePost(db, actor, id, String(postId).slice(0, 40)))
+}
+
+export async function deletePostAction(accountId: string, postId: string): Promise<Result> {
+  const { db, actor, accountId: id } = await owner(accountId)
+  if (!id) return NOT_FOUND
+  return done(await deletePost(db, actor, id, String(postId).slice(0, 40)))
+}
+
+export async function setSwitchAction(accountId: string, module: string, enabled: boolean): Promise<Result> {
+  const { db, actor, accountId: id } = await owner(accountId)
+  if (!id || !(SWITCH_MODULES as readonly string[]).includes(module)) return NOT_FOUND
+  await setSwitch(db, actor, id, module as SwitchModule, Boolean(enabled))
+  refresh()
+  return { ok: true }
+}

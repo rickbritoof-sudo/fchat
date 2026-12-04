@@ -9,6 +9,7 @@ import { decrypt } from "./crypto"
 import { fail, object, type Actor, type Res } from "./coordinator-agents"
 import { AdsError, type AdsClient } from "./meta-ads"
 import { decide, getPolicy, logAction } from "./meta-ads-policy"
+import { adGate } from "./switches"
 
 export const OBJECTIVES = ["OUTCOME_AWARENESS", "OUTCOME_TRAFFIC", "OUTCOME_ENGAGEMENT", "OUTCOME_LEADS", "OUTCOME_SALES", "OUTCOME_APP_PROMOTION"]
 /** Housing, credit, employment, politics: Meta requires them declared; none is the usual case. */
@@ -42,6 +43,11 @@ async function context(deps: Deps, userId: string, body: Record<string, unknown>
 
 /** The owner's rules for something created paused (it never spends, but its budget must fit the daily cap). */
 async function allowed(deps: Deps, actor: Actor, ctx: Ctx, kind: string, payload: Record<string, unknown>, dailyBudget: number | null): Promise<Res | null> {
+  const off = await adGate(deps.db, actor.userId, ctx.adAccountId, false)
+  if (off) {
+    await logAction(deps.db, { userId: actor.userId, adAccountId: ctx.adAccountId, kind, requestedBy: "coordinator", status: "blocked", keyName: actor.keyName, reason: off.code, payload })
+    return fail(403, off.code, off.message)
+  }
   const policy = await getPolicy(deps.db, actor.userId, ctx.adAccountId)
   const d = decide(policy, { spends: false, dailyBudgetAfter: dailyBudget ?? undefined, daysInMonth: 1 })
   if (d.verdict === "run") return null
