@@ -20,6 +20,12 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `POST /lessons/{id}/approve` e `/reject` | **feito** |
 | `POST /lessons/{id}/disable` e `/delete` | **feito** |
 | `POST /inbox/{contactId}/note` | **feito** |
+| `GET /accounts`, `GET /accounts/{id}` | **feito** (fase A) |
+| `GET /agents/{agentId}/triggers` | **feito** (fase A) |
+| `GET /automations`, `GET /automations/{id}` | **feito** (fase A) |
+| `GET /posts` | **feito** (fase A) |
+| `GET /contacts`, `GET /contacts/{id}` | **feito** (fase A) |
+| Fases B–E (escrita de agentes e vínculos, gatilhos e automações, envio, CRM) | planejado, uma fase por vez, cada uma com aprovação do dono |
 | `POST /crm/sync` | planejado, só quando o CRM existir (a migration 0014 já deixa o banco pronto) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
@@ -49,6 +55,9 @@ Sucesso: `{ "ok": true, ... }`. Erro: `{ "ok": false, "error": { "code", "messag
 | 404 | `not_found` | endpoint, agente ou contato inexistente |
 | 405 | `method_not_allowed` | método não suportado num endpoint conhecido |
 | 422 | `validation` | parâmetro ou corpo inválido |
+| 422 | `account_required` | a instalação tem mais de uma conta e faltou `accountId` |
+| 409 | `account_not_ok` | `GET /posts` numa conta expirada ou sem permissão |
+| 502 | `meta_error` | a Meta não respondeu ao listar posts |
 | 429 | `rate_limited` | acima de 60 req/min |
 | 503 | `coordinator_not_configured` | sem chave criada e sem `PLUGCHAT_COORDINATOR_SECRET` |
 | 503 | `unavailable` | a IA não pode responder (`no_key`, `no_model`, `budget`); nada é enviado |
@@ -109,6 +118,38 @@ Apaga o **rascunho**. Lição já ativa não é apagada por aqui (`422`): o dono
 
 ### `POST /inbox/{contactId}/note`
 Corpo: `{ text }` (máx. 2000). Grava uma nota interna (`kind='note'`, `sent_by='bot'`, com `by: "coordinator"` no corpo). Nunca é enviada à pessoa, não vira "última mensagem" nem conta como não lida.
+
+## Fase A — leitura por conta
+
+Tudo aqui só lê. **Cada lista é de uma conta só.** Se a instalação tem mais de uma conta
+conectada, `accountId` é obrigatório (`422 account_required`); com uma conta só, pode omitir.
+Nunca sai token da Meta nem chave.
+
+### `GET /accounts`
+`{ accounts: [{ id, platform: instagram|facebook, loginType, username, status, tokenExpiresAt, webhooksSubscribed, agent: {id, name} | null, contacts, openDeals, connectedAt }] }`
+
+### `GET /accounts/{id}`
+`{ account: {...como acima}, automations: n, funnel: [{ id, name, kind: open|won|lost, humanOnly, deals }] }`
+
+### `GET /agents/{agentId}/triggers`
+`{ triggers: [{ id, kind: keyword|story_reply|story_mention, keywords, instruction, linkTitle, linkUrl, enabled, hits7d }], limits: { maxTriggers: 30, maxKeywordsPerTrigger: 20, maxInstruction: 1000, maxLinkTitle: 20, storyMentionCooldownHours: 24, kinds } }`
+
+### `GET /automations?accountId=&status=draft|live|stopped`
+`{ accountId, automations: [{ id, accountId, name, status, template, trigger: { postScope, postIds, match, keywords, excludedKeywords, publicReplies }, runs: { total, last7d }, createdAt, updatedAt }] }`
+
+### `GET /automations/{id}`
+`{ automation: {...como acima}, content: { scope, posts, match, keywords, excludedKeywords, publicReplies: {on, texts}, firstDm: {text, button}, askFollow, linkDm: {text, links} } }`
+(o mesmo conteúdo que o assistente do painel edita).
+
+### `GET /posts?accountId=&after=`
+Lido na Meta na hora: `{ accountId, posts: [{ id, url, caption, kind: post|reel|carousel, timestamp }], after }`. Stories e anúncios ficam de fora.
+
+### `GET /contacts?accountId=&source=&stageId=&q=&limit=`
+`{ accountId, contacts: [{ id, accountId, username, name, phoneE164, origin: { channel, postId, keyword, intent, firstMessageAt }, deal: { id, stageId, stage, status, valueCents } | null, aiMode, aiSummary, tags, lastMessageAt, createdAt }] }`.
+`source` é um dos canais de origem (`instagram_comment`, `instagram_dm`, `instagram_story`, `facebook_comment`, `facebook_dm`, `whatsapp`, `threads`, `manual`). Até 200 por vez.
+
+### `GET /contacts/{id}`
+`{ contact: {...como acima, fields: { chave: valor }} }`. A linha do tempo completa vem na fase E.
 
 ## Modos de aprendizado (migration 0015)
 Cada agente tem `learningMode` (aparece em `GET /agents/{id}`): `manual` (padrão, como antes), `semi` ou `auto`. **Só o dono troca o modo, no painel (Atendente IA > Comportamento); a API não tem endpoint para isso.**
