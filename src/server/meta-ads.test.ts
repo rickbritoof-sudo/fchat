@@ -32,8 +32,26 @@ function fakeAds(): AdsClient & { calls: string[]; fail?: AdsError } {
         { id: "c2", name: "Parada", effective_status: "PAUSED" },
       ]
     },
-    async insights(_t, _id, period) {
+    async adsets() {
+      return [
+        { id: "s1", name: "Público A", campaign_id: "c1", effective_status: "ACTIVE", daily_budget: "2000", optimization_goal: "CONVERSATIONS" },
+        { id: "s2", name: "Público B", campaign_id: "c2", effective_status: "PAUSED" },
+      ]
+    },
+    async ads() {
+      return [
+        { id: "a1", name: "Vídeo", campaign_id: "c1", adset_id: "s1", effective_status: "ACTIVE" },
+        { id: "a2", name: "Foto", campaign_id: "c1", adset_id: "s1", effective_status: "ACTIVE" },
+      ]
+    },
+    async insights(_t, _id, period, level = "campaign") {
       f.calls.push(`insights ${period}`)
+      if (level === "adset") return [{ adset_id: "s1", spend: "20", actions: [{ action_type: "lead", value: "4" }] }]
+      if (level === "ad")
+        return [
+          { ad_id: "a1", spend: "10", actions: [{ action_type: "lead", value: "2" }, { action_type: "onsite_conversion.lead_grouped", value: "2" }] },
+          { ad_id: "a2", spend: "5" },
+        ]
       return [
         {
           campaign_id: "c1",
@@ -98,14 +116,14 @@ describe("Meta Ads, read only", () => {
     if ("error" in r) throw new Error(r.error)
     expect(ads.calls).toContain("campaigns act_111 user-token")
     expect(ads.calls).toContain("insights last_30d")
-    expect(r.totals).toEqual({ spend: 45.1, impressions: 9000, clicks: 120 })
-    expect(r.campaigns.map((c) => c.id)).toEqual(["c1", "c2"])
-    expect(r.campaigns[0]).toMatchObject({
+    expect(r.totals).toEqual({ spend: 45.1, impressions: 9000, clicks: 120, leads: 0, conversations: 30, costPerLead: null, costPerConversation: 1.5 })
+    expect(r.rows.map((c) => c.id)).toEqual(["c1", "c2"])
+    expect(r.rows[0]).toMatchObject({
       dailyBudget: 30,
       status: "ACTIVE",
       result: { type: "onsite_conversion.messaging_conversation_started_7d", count: 30, costPer: 1.503 },
     })
-    expect(r.campaigns[1]).toMatchObject({ spend: 0, dailyBudget: null, lifetimeBudget: null, result: null })
+    expect(r.rows[1]).toMatchObject({ spend: 0, dailyBudget: null, lifetimeBudget: null, result: null })
     expect(await adsReport({ db, ads, encKey: KEY }, other, "act_111", "today")).toEqual({ error: "not_found" })
     await disconnectAds(db, userId)
     expect((await adsState(db, userId)).connected).toBe(false)
@@ -120,6 +138,20 @@ describe("Meta Ads, read only", () => {
     expect(await adsApp({ fb: none, ig: app("meta", "111"), saved: saved("98765") })).toMatchObject({ appId: "meta", configId: "98765", needsConfig: false, sameAsLogin: false })
     expect(await adsApp({ fb: none, ig: app("meta", "111"), saved: saved("111") })).toMatchObject({ configId: "111", sameAsLogin: true })
     expect(await adsApp({ fb: app("fb"), ig: app("meta", "111"), saved: saved() })).toMatchObject({ appId: "fb", needsConfig: false })
+  })
+
+  it("goes down to ad sets and ads, filtered, with cost per lead; lead names are never added up", async () => {
+    const sets = await adsReport({ db, ads, encKey: KEY }, userId, "act_111", "last_7d", { level: "adset", campaignId: "c1" })
+    if ("error" in sets) throw new Error(sets.error)
+    expect(sets.rows.map((x) => x.id)).toEqual(["s1"])
+    expect(sets.rows[0]).toMatchObject({ level: "adset", campaignId: "c1", dailyBudget: 20, objective: "CONVERSATIONS", leads: 4, costPerLead: 5 })
+    const adsR = await adsReport({ db, ads, encKey: KEY }, userId, "act_111", "last_7d", { level: "ad", adsetId: "s1" })
+    if ("error" in adsR) throw new Error(adsR.error)
+    expect(adsR.rows.map((x) => [x.id, x.leads, x.costPerLead])).toEqual([
+      ["a1", 2, 5],
+      ["a2", 0, null],
+    ])
+    expect(adsR.totals).toMatchObject({ spend: 15, leads: 2, costPerLead: 7.5 })
   })
 
   it("result falls back to link clicks when there are no conversations or leads", () => {
@@ -162,6 +194,19 @@ describe("Meta Ads, read only", () => {
       expect(body(await call("/ads/accounts", `accountId=${acc}`)).adAccounts).toHaveLength(1)
       expect(body(await call("/ads/accounts", "accountId=00000000-0000-0000-0000-000000000000")).adAccounts).toHaveLength(0)
       expect(JSON.stringify(body(r))).not.toContain("user-token")
+    })
+
+    it("reports by level, only under the connected account the ad account is linked to", async () => {
+      const r = body(await call("/ads/report", "adAccountId=act_111&level=ad&adsetId=s1"))
+      expect(r).toMatchObject({ ok: true, level: "ad", adsetId: "s1", totals: { leads: 2 } })
+      expect(r.rows).toHaveLength(2)
+      expect((await call("/ads/report", "adAccountId=act_111&level=keyword")).status).toBe(422)
+      expect((await call("/ads/report", "adAccountId=act_111&level=adset&campaignId=a%20b")).status).toBe(422)
+      // not linked yet: asking under an account finds nothing
+      expect((await call("/ads/report", `adAccountId=act_111&accountId=${acc}`)).status).toBe(404)
+      await linkAdAccount(db, userId, "act_111", acc)
+      expect((await call("/ads/report", `adAccountId=act_111&accountId=${acc}`)).status).toBe(200)
+      expect(JSON.stringify(r)).not.toContain("user-token")
     })
 
     it("reads campaigns; validates; reports an expired Meta login without retrying anything", async () => {

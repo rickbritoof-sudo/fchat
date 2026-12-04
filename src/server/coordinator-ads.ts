@@ -1,11 +1,12 @@
 // Coordinator API, Meta Ads: READ ONLY. The ad accounts the owner connected and, for one of
-// them, campaigns with spend and results for a period, read live from Meta. There is no
-// endpoint that creates, changes, pauses or turns on anything in Ads.
+// them, campaigns, ad sets or ads with spend, leads, conversations and cost per each, for a
+// period, read live from Meta. There is no endpoint that creates, changes, pauses or turns on
+// anything in Ads.
 
 import type { Db } from "./db"
 import { env } from "./env"
 import { fail, type Res } from "./coordinator-agents"
-import { ADS_PERIODS, AdsError, adsReport, adsState, httpAds, type AdsClient, type AdsPeriod } from "./meta-ads"
+import { ADS_LEVELS, ADS_PERIODS, AdsError, adsReport, adsState, httpAds, type AdsClient, type AdsLevel, type AdsPeriod } from "./meta-ads"
 
 const ok = (body: Record<string, unknown>): Res => ({ status: 200, body: { ok: true, ...body } })
 
@@ -22,14 +23,36 @@ export async function adAccountsRead(db: Db, userId: string, q: URLSearchParams)
   })
 }
 
-export async function adCampaignsRead(deps: { db: Db; encKey: string; ads?: AdsClient }, userId: string, q: URLSearchParams): Promise<Res> {
+type AdsDeps = { db: Db; encKey: string; ads?: AdsClient }
+
+/** GET /ads/campaigns: kept as it was (campaign level, rows under "campaigns"). */
+export async function adCampaignsRead(deps: AdsDeps, userId: string, q: URLSearchParams): Promise<Res> {
+  const r = await adReportRead(deps, userId, q, "campaign")
+  if (r.status !== 200) return r
+  const { rows, ...rest } = r.body as Record<string, unknown>
+  return { status: 200, body: { ...rest, campaigns: rows } }
+}
+
+/**
+ * GET /ads/report?adAccountId=act_..&period=last_7d&level=campaign|adset|ad[&campaignId][&adsetId][&accountId]
+ * With accountId, the ad account must be linked to that connected account: one account's
+ * numbers never come back under another's.
+ */
+export async function adReportRead(deps: AdsDeps, userId: string, q: URLSearchParams, fixedLevel?: AdsLevel): Promise<Res> {
   const id = q.get("adAccountId") ?? ""
   if (!/^act_\d+$/.test(id)) return fail(422, "validation", "adAccountId is required, like act_123 (see GET /ads/accounts)")
   const period = (q.get("period") ?? "last_7d") as AdsPeriod
   if (!ADS_PERIODS.includes(period)) return fail(422, "validation", `period must be one of ${ADS_PERIODS.join(", ")}`)
+  const level = (fixedLevel ?? q.get("level") ?? "campaign") as AdsLevel
+  if (!ADS_LEVELS.includes(level)) return fail(422, "validation", `level must be one of ${ADS_LEVELS.join(", ")}`)
+  const campaignId = q.get("campaignId")
+  const adsetId = q.get("adsetId")
+  for (const v of [campaignId, adsetId]) if (v !== null && !/^\w{1,30}$/.test(v)) return fail(422, "validation", "campaignId and adsetId are Meta ids (see level=campaign / level=adset)")
+  const accountId = q.get("accountId")
   try {
-    const r = await adsReport({ db: deps.db, encKey: deps.encKey, ads: deps.ads ?? httpAds(env.apiVersion()) }, userId, id, period)
+    const r = await adsReport({ db: deps.db, encKey: deps.encKey, ads: deps.ads ?? httpAds(env.apiVersion()) }, userId, id, period, { level, campaignId, adsetId })
     if ("error" in r) return r.error === "not_found" ? fail(404, "not_found", "ad account not found") : fail(409, "not_connected", "Meta Ads is not connected (the owner connects it in Anúncios)")
+    if (accountId && r.igAccountId !== accountId) return fail(404, "not_found", "this ad account is not linked to that account")
     return ok(r)
   } catch (e) {
     if (e instanceof AdsError) {

@@ -386,3 +386,15 @@ do pixel, clique no link. O alcance não é somado entre campanhas (a mesma pess
 Erros: `422 validation`, `404` (conta de anúncio de outro dono ou não listada), `409 not_connected`,
 `409 meta_login_expired` (o login de 60 dias venceu: o dono conecta de novo), `409 meta_permission`,
 `502 meta_error`. O token nunca aparece nas respostas.
+
+### `GET /ads/report?adAccountId=act_…&period=…&level=campaign|adset|ad[&campaignId=][&adsetId=][&accountId=]`
+O mesmo relatório descendo a árvore da Meta: campanhas, conjuntos ou anúncios. `campaignId` filtra
+conjuntos e anúncios de uma campanha; `adsetId` filtra anúncios de um conjunto. Com `accountId`, a
+conta de anúncio precisa estar vinculada a essa conta conectada (senão `404`). Resposta:
+`{ adAccountId, name, currency, igAccountId, period, level, campaignId, adsetId, totals { spend,
+impressions, clicks, leads, conversations, costPerLead, costPerConversation }, rows: [{ level, id,
+name, campaignId, adsetId, status, objective, dailyBudget, lifetimeBudget, spend, impressions,
+reach, clicks, result, leads, conversations, costPerLead, costPerConversation }] }`. `leads` é a
+primeira contagem de lead que existir (lead, lead do formulário, lead do pixel; nunca somadas);
+`conversations` é conversa iniciada por mensagem; custo = gasto ÷ quantidade, `null` sem nenhuma.
+Em conjuntos, `objective` é a meta de otimização. `/ads/campaigns` continua igual.
