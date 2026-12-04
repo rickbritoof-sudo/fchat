@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useRef } from "react"
 import {
   BotIcon,
+  ChartColumnIcon,
   ChevronDownIcon,
   FileTextIcon,
   HomeIcon,
@@ -38,6 +39,7 @@ export const NAV = [
   { href: "/atendente", label: "navAssistant", icon: BotIcon },
   { href: "/contacts", label: "navContacts", icon: UsersIcon },
   { href: "/funil", label: "navFunnel", icon: KanbanIcon },
+  { href: "/painel", label: "navPanel", icon: ChartColumnIcon },
   { href: "/settings", label: "navSettings", icon: SettingsIcon },
 ] as const
 

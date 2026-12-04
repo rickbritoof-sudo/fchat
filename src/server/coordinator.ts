@@ -3,6 +3,7 @@
 // and tests. Everything is for the installation's owner (one installation = one user).
 // The handler is a pure function of the request so it is tested without HTTP.
 
+import { ownerReport } from "./owner-report"
 import { webhookDiagnostics } from "./webhook-diagnostics"
 import type { InstagramClient } from "./instagram"
 import {
@@ -324,6 +325,10 @@ async function dailyReport(db: Db, userId: string, q: URLSearchParams): Promise<
     [date, COORDINATOR_TZ],
   ).catch(() => [undefined])
   if (!day) return fail(422, "validation", "invalid date")
+  const accountId = q.get("accountId")
+  if (accountId !== null && !/^[0-9a-f-]{36}$/i.test(accountId)) return fail(422, "validation", "accountId must be an account id (see GET /accounts)")
+  const owner = await ownerReport(db, userId, { from: day.from, to: day.to }, accountId ?? undefined)
+  if (accountId && !owner.accounts.length) return fail(404, "not_found", "account not found")
   const [counts, [conv], handoffs, usage, s, spendMonth, recent, learning] = await Promise.all([
     inboxCounts(userId, db),
     db.query<{ n: number }>(
@@ -361,6 +366,9 @@ async function dailyReport(db: Db, userId: string, q: URLSearchParams): Promise<
     recentLessons: recent,
     // what the AI learned by itself in the last 24 h, drafts waiting and what the guardrails threw away
     learning,
+    // the same day, account by account (never mixed): see owner-report.ts
+    accounts: owner.accounts,
+    spendWithoutAccountUsd: owner.aiSpendWithoutAccountUsd,
   })
 }
 
