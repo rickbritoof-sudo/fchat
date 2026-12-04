@@ -4,7 +4,7 @@
 create table if not exists webhook_log (
   id bigint generated always as identity primary key,
   received_at timestamptz not null default now(),
-  signature text not null,   -- ok:instagram | ok:facebook | bad | missing
+  signature text not null,   -- ok:instagram | ok:facebook | bad | missing | verify:ok | verify:fail
   object text,
   items jsonb not null default '[]',
   inserted int not null default 0,

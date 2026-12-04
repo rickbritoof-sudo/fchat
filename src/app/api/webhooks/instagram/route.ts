@@ -12,6 +12,8 @@ export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams
   const ok = q.get("hub.mode") === "subscribe" && safeEqual(q.get("hub.verify_token")?.trim(), await secrets.webhookVerify())
   const challenge = q.get("hub.challenge")
+  // the handshake Meta runs when the callback URL is saved in an app: shows in the log which app did it
+  if (q.get("hub.mode")) await logWebhook(await getDb(), { signature: ok && challenge ? "verify:ok" : "verify:fail", note: "verification request" })
   if (!ok || !challenge) return new NextResponse("forbidden", { status: 403 })
   // so Connect your accounts marks the webhook step as done
   await setSetting("webhook_verified_at", new Date().toISOString()).catch(() => {})
