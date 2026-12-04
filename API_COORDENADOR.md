@@ -447,3 +447,25 @@ Acima de um teto → `422 cap_exceeded` (vale também no modo autônomo). No mod
 aprova ou recusa na página Anúncios, e na aprovação os tetos são conferidos de novo com números
 novos. No modo `auto`, dentro dos tetos, roda na hora. `suggest` → `403 autonomy_suggest`.
 Acompanhe em `/ads/actions` (`pending` → `done`, `rejected`, `blocked` ou `failed`).
+
+## Conector MCP
+
+`POST /api/mcp` (fora de `/api/coordinator/v1`) fala MCP por HTTP (Streamable HTTP, respostas
+JSON, sem sessão). Usa a mesma chave da API no cabeçalho `Authorization: Bearer <chave>`: sem
+chave válida, nada responde (nem `initialize`). Cada ferramenta vira uma chamada à API com a mesma
+chave, então valem as mesmas regras: chave só de leitura só lê, `confirmedByOwner` só depois do sim
+do dono, anúncios nascem pausados e gasto espera a aprovação e os tetos.
+
+Ferramentas: `plugchat_health`, `plugchat_accounts`, `plugchat_report_daily`, `plugchat_inbox`,
+`plugchat_contacts`, `plugchat_contact_timeline`, `plugchat_crm_pipeline`, `plugchat_activity`,
+`plugchat_ads_accounts`, `plugchat_ads_report`, `plugchat_ads_policy`, `plugchat_api_get` (qualquer
+GET desta API) e `plugchat_api_write` (POST, PATCH ou DELETE desta API).
+
+Exemplo no Claude Code (troque `<SUA_CHAVE>` pela chave gerada em Atendente IA › Coordenador):
+
+```
+claude mcp add --transport http plugchat https://fchat-gilt.vercel.app/api/mcp --header "Authorization: Bearer <SUA_CHAVE>"
+```
+
+Clientes que só aceitam conector com login OAuth (como os conectores personalizados do claude.ai
+na web) ainda não funcionam: este conector usa chave no cabeçalho.

@@ -4,7 +4,7 @@ import { LOCALE_COOKIE, pickLocale } from "@/lib/i18n/locale"
 
 // The whole dashboard needs a session. Public: login, setup, the terms, Meta webhooks,
 // the pages Meta asks for, the health check, tracked links and /design in development.
-// /api/cron and /api/coordinator/ do not use the cookie: they protect themselves.
+// /api/cron, /api/coordinator/ and /api/mcp do not use the cookie: they protect themselves.
 // Only the cookie is checked here; pages, actions and API routes also check that the
 // session is still active in the database, with requireUser or sessionUser.
 const PUBLIC = [
@@ -16,6 +16,7 @@ const PUBLIC = [
   /^\/api\/health$/,
   /^\/api\/cron$/,
   /^\/api\/coordinator\//,
+  /^\/api\/mcp$/,
   /^\/privacy$/,
   /^\/data-deletion$/,
   /^\/l\//,
