@@ -3,6 +3,7 @@
 import { refresh } from "next/cache"
 import { redirect } from "next/navigation"
 import { getDb } from "@/server/db"
+import { setAutomationLive } from "@/server/automations"
 import { decrypt } from "@/server/crypto"
 import { secrets } from "@/server/config"
 import { clientFor, webhookFieldsFor } from "@/server/channels"
@@ -13,23 +14,8 @@ import { destroySession, requireUser, revokeSessions } from "@/server/session"
 
 export async function setAutomationStatus(automationId: string, status: "live" | "stopped") {
   const user = await requireUser()
-  const db = await getDb()
-  await db.tx(async (q) => {
-    const [a] = await q.query<{ id: string }>(
-      `update automations a set status = $3
-       from ig_accounts acc
-       where a.id = $2 and acc.id = a.ig_account_id and acc.user_id = $1 and a.live_version_id is not null
-       returning a.id`,
-      [user.id, automationId, status],
-    )
-    if (!a) throw new Error((await getActionT()).t.common.notFound)
-    await q.query(
-      `update triggers set is_active = $2,
-         armed_at = case when $2 and post_scope = 'next' and media_id is null then now() else armed_at end
-       where automation_id = $1`,
-      [automationId, status === "live"],
-    )
-  })
+  const ok = await setAutomationLive(await getDb(), user.id, automationId, status)
+  if (!ok) throw new Error((await getActionT()).t.common.notFound)
   refresh()
 }
 

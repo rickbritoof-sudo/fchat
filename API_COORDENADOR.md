@@ -28,7 +28,8 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `POST /agents`, `PATCH /agents/{id}`, `DELETE /agents/{id}` | **feito** (fase B) |
 | `POST /agents/{id}/link` e `/unlink` | **feito** (fase B) |
 | `POST /agents/{id}/triggers`, `PATCH` e `DELETE /agents/{id}/triggers/{triggerId}` | **feito** (fase C2) |
-| Fase C3 (automações), D (envio), E (CRM) | planejado, uma fase por vez, cada uma com aprovação do dono |
+| `POST /automations`, `PATCH /automations/{id}`, `POST /automations/{id}/activate`, `/pause`, `/test` | **feito** (fase C3) |
+| Fase D (envio), E (CRM) | planejado, uma fase por vez, cada uma com aprovação do dono |
 | `POST /crm/sync` | planejado, só quando o CRM existir (a migration 0014 já deixa o banco pronto) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
@@ -233,6 +234,45 @@ Muda só os campos enviados; o `kind` não muda. `linkUrl: ""` tira o botão. Re
 
 ### `DELETE /agents/{id}/triggers/{triggerId}`
 Resposta `{ id, deleted: true }`.
+
+## Fase C3 — automações comentário → DM (escrita)
+
+O corpo usa os mesmos nomes que `GET /automations/{id}` devolve em `content`: `name`, `scope`
+(`specific` | `any` | `next`), `posts` (ids de `GET /posts`), `match` (`words` | `any`),
+`keywords`, `excludedKeywords`, `publicReplies { on, texts }`, `firstDm { text, button, extra:
+[{ title, kind: url|team, url, reply }] }` (até 2 extras; `team` manda `reply` e passa a
+conversa para a equipe), `askFollow { on, text, button, maxAsks }`, `linkDm { on, text, links:
+[{ title, url }] }` (`on: false` = sem DM final; `links: []` = só texto). Campo desconhecido ou
+formato errado: `422 validation`. Texto que promete resultado, diagnostica ou dá ordem à IA:
+`422 forbidden_content`. Cada mudança fica em `coordinator_audit`.
+
+As respostas trazem o mesmo formato de `GET /automations/{id}` e mais `missingToActivate`
+(`[{ field, message }]`, vazio quando pode ativar).
+
+### `POST /automations`
+Corpo com `accountId` (obrigatório, `422 account_required`) e o conteúdo. **Nasce sempre
+rascunho** (`draft`), mesmo completa; nada é enviado. Resposta 201.
+
+### `PATCH /automations/{id}`
+Muda só os campos enviados. Não troca de conta. Numa automação ativa, a versão publicada
+continua rodando e a resposta traz `pendingChanges: true`: as mudanças entram no próximo `/activate`.
+
+### `POST /automations/{id}/activate`
+Corpo `{ confirmedByOwner: true }` (começa a mandar DMs). Conteúdo incompleto: `422 incomplete`
+com `issues`. Outra automação ativa da mesma conta que responde aos mesmos comentários:
+`422 conflict` com `conflicts` (frases para mostrar ao dono); se ele concordar, mande também
+`acceptConflicts: true`. Automação de outra conta nunca conflita.
+
+### `POST /automations/{id}/pause`
+Desliga (sem confirmação). `409 not_published` se nunca foi ativada.
+
+### `POST /automations/{id}/test`
+Teste a seco, aceito também com chave só leitura. Corpo `{ commentText, postId? }`. Não envia
+nada e não grava nada. Resposta `{ sent: false, fires, reasons, wouldAnswer: { automationId,
+name, isThis } | null, messages, publicReply, missingToActivate }`. `reasons`: `no_keyword`,
+`excluded_keyword`, `other_post`, `post_required`, `next_post_only`. `wouldAnswer` segue a
+mesma prioridade do motor (post antes de global, palavra antes de "qualquer comentário", a mais
+antiga antes), contando só as automações ativas da mesma conta.
 
 ## Migration 0014 (feita) e CRM pelo telefone
 
