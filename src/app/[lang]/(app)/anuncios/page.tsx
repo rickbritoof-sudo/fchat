@@ -58,6 +58,7 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
           <section className="grid max-w-xl gap-1 rounded-md bg-card p-5 text-sm shadow-card">
             <h2 className="font-semibold">{fmt(t.detailTitle, { at: new Date(detail.at).toLocaleString(intlLocale(locale), { timeZone: REPORT_TZ, dateStyle: "short", timeStyle: "short" }) })}</h2>
             {detail.step === "granted" && <p>{t.detailNoAdsRead}</p>}
+            {detail.step === "granted" && detail.tokenType === "SYSTEM_USER" && <p className="font-medium">{t.detailSystemUser}</p>}
             <p>{fmt(t.detailGranted, { list: detail.granted.length ? detail.granted.join(", ") : t.detailNone })}</p>
             {detail.tokenType && <p>{fmt(t.detailType, { type: detail.tokenType })}</p>}
             {detail.message && <p className="text-muted-foreground">{fmt(t.detailMessage, { message: detail.code ? `(#${detail.code}) ${detail.message}` : detail.message })}</p>}
@@ -65,6 +66,7 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
         )}
         {!app && !q.error && <Banner tone="warning" title={t.err_config} />}
         {app?.needsConfig && q.error !== "adsconfig" && <Banner tone="warning" title={t.err_adsconfig} />}
+        {app?.sameAsLogin && <Banner tone="warning" title={t.err_sameaslogin} />}
         <section className="grid max-w-xl gap-3 rounded-md bg-card p-5 shadow-card">
           <h2 className="font-semibold">{t.setupTitle}</h2>
           <ol className="grid list-decimal gap-3 pl-5 text-sm">

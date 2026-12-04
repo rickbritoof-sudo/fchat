@@ -117,7 +117,8 @@ describe("Meta Ads, read only", () => {
     const saved = (v?: string) => async () => v
     expect(await adsApp({ fb: none, ig: app("ig-classic"), saved: saved() })).toBeNull()
     expect(await adsApp({ fb: none, ig: app("meta", "111"), saved: saved() })).toMatchObject({ appId: "meta", needsConfig: true })
-    expect(await adsApp({ fb: none, ig: app("meta", "111"), saved: saved("98765") })).toMatchObject({ appId: "meta", configId: "98765", needsConfig: false })
+    expect(await adsApp({ fb: none, ig: app("meta", "111"), saved: saved("98765") })).toMatchObject({ appId: "meta", configId: "98765", needsConfig: false, sameAsLogin: false })
+    expect(await adsApp({ fb: none, ig: app("meta", "111"), saved: saved("111") })).toMatchObject({ configId: "111", sameAsLogin: true })
     expect(await adsApp({ fb: app("fb"), ig: app("meta", "111"), saved: saved() })).toMatchObject({ appId: "fb", needsConfig: false })
   })
 
