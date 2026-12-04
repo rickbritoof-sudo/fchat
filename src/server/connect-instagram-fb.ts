@@ -5,6 +5,7 @@
 import type { Db } from "./db"
 import { encrypt } from "./crypto"
 import { httpFacebook } from "./facebook"
+import { readSubscriptions } from "./webhook-diagnostics"
 import { IGFB_SCOPES, IGFB_TOKEN_SECONDS, IGFB_WEBHOOK_FIELDS, httpInstagramFb } from "./instagram-fb"
 
 /** A portfolio token lasts 60 days and is not renewed yet: it is marked to expire a little earlier. */
@@ -55,6 +56,9 @@ export async function connectInstagramUnified(opts: {
     )
     try {
       await igfb.subscribe(a.pageToken, a.igUserId, IGFB_WEBHOOK_FIELDS)
+      // Meta answers success even when nothing sticks: read the subscription back
+      const seen = await readSubscriptions(a.pageToken, a.igUserId, apiVersion, fetchImpl).catch(() => null)
+      if (seen && !seen.appIds.length && !seen.fields.length) throw new Error("Meta shows no subscription for this account")
       await db.query(`update ig_accounts set webhooks_subscribed = true where ig_user_id = $1`, [a.igUserId])
       subscribed++
     } catch (e) {

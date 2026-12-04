@@ -3,6 +3,7 @@
 // and tests. Everything is for the installation's owner (one installation = one user).
 // The handler is a pure function of the request so it is tested without HTTP.
 
+import { webhookDiagnostics } from "./webhook-diagnostics"
 import { safeEqual } from "./crypto"
 import { checkKey, hasActiveKeys, type KeyScope } from "./coordinator-keys"
 import type { Db } from "./db"
@@ -134,6 +135,10 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (get && a === "inbox" && !b) return inbox(db, userId, req.query)
   if (get && a === "inbox" && b && !c) return contactDetail(db, userId, b)
   if (get && a === "report" && b === "daily" && !c) return dailyReport(db, userId, req.query)
+  if (get && a === "diagnostics" && b === "webhook" && !c) {
+    const data = await webhookDiagnostics(db, userId, { live: req.query.get("live") === "1", encKey: deps.encKey })
+    return ok(data)
+  }
   if (post && a === "simulate" && !b) return simulate(deps, userId, req.body)
   if (post && a === "lessons" && !b) return proposeLesson(db, userId, req.body)
   if (post && a === "lessons" && b && (c === "approve" || c === "reject") && req.path.length === 3) {
@@ -144,7 +149,7 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   }
   if (post && a === "inbox" && b && c === "note" && req.path.length === 3) return addNote(db, userId, b, req.body)
 
-  const known = ["health", "agents", "inbox", "report", "simulate", "lessons"]
+  const known = ["health", "agents", "inbox", "report", "simulate", "lessons", "diagnostics"]
   if (known.includes(a ?? "") && !get && !post) return fail(405, "method_not_allowed", "method not allowed")
   return fail(404, "not_found", "no such endpoint")
 }

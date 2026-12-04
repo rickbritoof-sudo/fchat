@@ -4,6 +4,7 @@ import { safeEqual, verifyMetaSignature } from "@/server/crypto"
 import { fbApp, igApp, secrets, setSetting } from "@/server/config"
 import { ingest, toIngestItems } from "@/server/engine/ingest"
 import { bootstrap, isServerless, kick, runCycle } from "@/server/worker"
+import { logWebhook } from "@/server/webhook-log"
 
 // One address for Instagram and Facebook Pages.
 // Meta's verification when the webhook is saved in its dashboard.
@@ -25,17 +26,29 @@ export async function POST(req: NextRequest) {
   // events with the Meta app secret: either one is accepted.
   const [ig, fb] = await Promise.all([igApp().catch(() => null), fbApp().catch(() => null)])
   const sig = req.headers.get("x-hub-signature-256")
-  const secretsToTry = [ig?.appSecret, fb?.appSecret].filter((s): s is string => !!s)
-  if (!secretsToTry.some((s) => verifyMetaSignature(raw, sig, s))) {
+  const db = await getDb()
+  const okIg = !!ig?.appSecret && verifyMetaSignature(raw, sig, ig.appSecret)
+  const okFb = !okIg && !!fb?.appSecret && verifyMetaSignature(raw, sig, fb.appSecret)
+  if (!okIg && !okFb) {
+    await logWebhook(db, { signature: sig ? "bad" : "missing", note: `body ${raw.length} bytes` })
     return new NextResponse("bad signature", { status: 403 })
   }
   let body: unknown
   try {
     body = JSON.parse(raw)
   } catch {
+    await logWebhook(db, { signature: okIg ? "ok:instagram" : "ok:facebook", note: "bad json" })
     return new NextResponse("bad json", { status: 400 })
   }
-  const inserted = await ingest(await getDb(), toIngestItems(body))
+  const items = toIngestItems(body)
+  const inserted = await ingest(db, items)
+  await logWebhook(db, {
+    signature: okIg ? "ok:instagram" : "ok:facebook",
+    object: typeof (body as { object?: unknown })?.object === "string" ? (body as { object: string }).object : undefined,
+    items,
+    inserted,
+    note: items.length ? undefined : "no usable events in the payload",
+  })
   if (inserted) {
     if (isServerless()) {
       after(async () => {
