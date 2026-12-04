@@ -4,6 +4,8 @@ import { refresh } from "next/cache"
 import { fbApp, igApp, saveFbApp, saveIgApp } from "@/server/config"
 import { getActionT } from "@/server/i18n"
 import { requireUser } from "@/server/session"
+import { getDb } from "@/server/db"
+import { linkWhatsAppNumber, unlinkWhatsAppNumber } from "@/server/whatsapp/numbers"
 
 export type IgAppState = { ok?: boolean; error?: string; field?: "appId" | "appSecret" | "configId" }
 
@@ -53,4 +55,15 @@ export async function saveFbAppAction(_prev: FbAppState, form: FormData): Promis
   await saveFbApp(appId, appSecret, configId)
   refresh()
   return { ok: true }
+}
+
+/** Links a WhatsApp business number to one of the user's connected accounts (or unlinks it). */
+export async function linkWhatsAppNumberAction(form: FormData): Promise<void> {
+  const user = await requireUser()
+  const db = await getDb()
+  const phone = String(form.get("phone") ?? "").trim()
+  const account = String(form.get("account") ?? "").trim()
+  if (form.get("unlink")) await unlinkWhatsAppNumber(db, user.id, phone)
+  else if (account) await linkWhatsAppNumber(db, user.id, phone, account)
+  refresh()
 }
