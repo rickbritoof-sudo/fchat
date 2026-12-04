@@ -11,9 +11,10 @@ import { env } from "@/server/env"
 import { secrets } from "@/server/config"
 import { getT, pageTitle } from "@/server/i18n"
 import { requireUser } from "@/server/session"
-import { ADS_PERIODS, AdsError, adsApp, adsReport, adsState, httpAds, type AdsPeriod, type CampaignRow } from "@/server/meta-ads"
+import { ADS_PERIODS, AdsError, adsApp, adsReport, adsState, httpAds, lastConnectDetail, type AdsPeriod, type CampaignRow } from "@/server/meta-ads"
 import { disconnectAction, linkAction, saveConfigAction } from "./actions"
 import { CopyField } from "../conectar/conectar-client"
+import { REPORT_TZ } from "@/server/owner-report"
 
 export const generateMetadata = pageTitle((t) => t.ads.title)
 
@@ -49,9 +50,19 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
   if (!state.connected) {
     const app = await adsApp()
     const configId = app?.configId ?? ""
+    const detail = q.error ? await lastConnectDetail() : null
     return (
       <div className="grid gap-4">
         {banner}
+        {detail && (
+          <section className="grid max-w-xl gap-1 rounded-md bg-card p-5 text-sm shadow-card">
+            <h2 className="font-semibold">{fmt(t.detailTitle, { at: new Date(detail.at).toLocaleString(intlLocale(locale), { timeZone: REPORT_TZ, dateStyle: "short", timeStyle: "short" }) })}</h2>
+            {detail.step === "granted" && <p>{t.detailNoAdsRead}</p>}
+            <p>{fmt(t.detailGranted, { list: detail.granted.length ? detail.granted.join(", ") : t.detailNone })}</p>
+            {detail.tokenType && <p>{fmt(t.detailType, { type: detail.tokenType })}</p>}
+            {detail.message && <p className="text-muted-foreground">{fmt(t.detailMessage, { message: detail.code ? `(#${detail.code}) ${detail.message}` : detail.message })}</p>}
+          </section>
+        )}
         {!app && !q.error && <Banner tone="warning" title={t.err_config} />}
         {app?.needsConfig && q.error !== "adsconfig" && <Banner tone="warning" title={t.err_adsconfig} />}
         <section className="grid max-w-xl gap-3 rounded-md bg-card p-5 shadow-card">
