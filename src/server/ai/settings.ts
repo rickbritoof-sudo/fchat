@@ -32,6 +32,8 @@ export type AiSettings = {
   whatsappMessage: string
   /** true = the AI answers every DM; false = only the ones that fire a trigger (and the rest of that conversation). */
   answerAll: boolean
+  /** Answer in public any comment no automation took. */
+  answerComments: boolean
   /** Follow-up before the 24 h window closes. */
   followupEnabled: boolean
   followupHours: number
@@ -74,6 +76,7 @@ type AgentRow = {
   whatsapp_button: string
   whatsapp_message: string
   answer_all: boolean
+  answer_comments: boolean
   followup_enabled: boolean
   followup_hours: number
   followup_max: number
@@ -113,6 +116,7 @@ export async function getAiSettings(db: Db, userId: string, agentId?: string | n
     whatsappButton: r?.whatsapp_button ?? "",
     whatsappMessage: r?.whatsapp_message ?? "",
     answerAll: r?.answer_all ?? true,
+    answerComments: r?.answer_comments ?? false,
     followupEnabled: r?.followup_enabled ?? false,
     followupHours: r?.followup_hours ?? 4,
     followupMax: r?.followup_max ?? 2,
@@ -182,6 +186,13 @@ export async function setAnswerAll(db: Db, userId: string, answerAll: boolean, a
   return true
 }
 
+export async function setAnswerComments(db: Db, userId: string, on: boolean, agentId?: string): Promise<boolean> {
+  const id = await ownAgent(db, userId, agentId)
+  if (!id) return false
+  await db.query(`update ai_agents set answer_comments = $2 where id = $1`, [id, on])
+  return true
+}
+
 /** Saves the key encrypted; an empty string removes it. */
 export async function saveApiKey(db: Db, userId: string, key: string, encKey: string) {
   const enc = key ? encrypt(key, encKey) : null
@@ -211,7 +222,7 @@ export async function monthSpend(db: Db, userId: string, now = new Date()): Prom
 
 export async function recordUsage(
   db: Db,
-  u: { userId: string; agentId?: string | null; contactId?: string | null; source: "dm" | "simulator" | "import" | "followup" | "audio" | "learning"; model: string; promptTokens: number; completionTokens: number; costUsd: number },
+  u: { userId: string; agentId?: string | null; contactId?: string | null; source: "dm" | "simulator" | "import" | "followup" | "audio" | "learning" | "comment"; model: string; promptTokens: number; completionTokens: number; costUsd: number },
 ) {
   await db.query(
     `insert into ai_usage (user_id, agent_id, contact_id, source, model, prompt_tokens, completion_tokens, cost_usd)

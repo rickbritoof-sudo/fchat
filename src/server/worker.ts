@@ -15,6 +15,7 @@ import { httpOpenRouter } from "./ai/openrouter"
 import { importAccountFromEnv, ensureOwner, seedDefaultAutomation } from "./bootstrap"
 import { expireStaleRuns, processPending, resumeDueRuns } from "./engine/engine"
 import { runFollowups } from "./ai/followup"
+import { runCommentReplies } from "./ai/comments"
 import { runLearning } from "./ai/learning"
 
 type WorkerState = { started: boolean; busy: boolean; lastExpire: number; lastRefresh: number }
@@ -67,6 +68,8 @@ export async function runCycle(opts: { expire?: boolean; refresh?: boolean } = {
   await resumeDueRuns(d)
   // the AI writes once more to people who stopped answering, before the 24 h window closes
   await runFollowups(d)
+  // the agent answers in public the comments no automation took, after a short wait
+  await runCommentReplies(d)
   // agents set to learn by themselves read the closed conversations (once a day)
   await runLearning(d)
   const expired = opts.expire ? await expireStaleRuns(d.db) : 0

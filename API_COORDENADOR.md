@@ -164,14 +164,14 @@ Lido na Meta na hora: `{ accountId, posts: [{ id, url, caption, kind: post|reel|
 
 Exige chave de leitura e escrita. **Ações sensíveis exigem `{ "confirmedByOwner": true }`**, que o
 coordenador só manda depois que o dono disse sim: ligar um agente, mudar o aprendizado para
-`semi` ou `auto`, apagar agente, vincular ou desvincular conta. Desligar e voltar para `manual`
+`semi` ou `auto`, ligar `answerComments` (responder em público todo comentário), apagar agente, vincular ou desvincular conta. Desligar e voltar para `manual`
 não precisam. Cada mudança fica em `coordinator_audit` (migration 0021): qual chave (pelo
 nome, ou `env` para `PLUGCHAT_COORDINATOR_SECRET`), ação, alvo, estado antes e depois e se veio
 com a confirmação do dono. O texto da base de conhecimento não vai para o log, só o tamanho.
 
 Campos de agente: `name`, `assistantName` (60), `businessName` (120), `knowledge` (40 000),
 `tone` (1000), `handoffMessage` (500), `whatsappNumber` (10–15 dígitos), `whatsappButton` (20),
-`whatsappMessage` (500), `maxReplies` (0–50), `fillContacts`, `answerAll`, `enabled`,
+`whatsappMessage` (500), `maxReplies` (0–50), `fillContacts`, `answerAll`, `answerComments`, `enabled`,
 `learningMode` (`manual` | `semi` | `auto`). Texto acima do limite dá 422 (nada é cortado
 calado). Campo desconhecido dá 422. `model`, `fallbackModel`, `monthlyBudgetUsd` e
 `privacyStrict` são de todos os agentes e dão `422 shared_setting`.
