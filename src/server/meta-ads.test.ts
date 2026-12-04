@@ -35,6 +35,9 @@ function fakeAds(): AdsClient & { calls: string[]; fail?: AdsError } {
     async create() {
       throw new Error("no writes in read tests")
     },
+    async update() {
+      throw new Error("no writes in read tests")
+    },
     async adsets() {
       return [
         { id: "s1", name: "Público A", campaign_id: "c1", effective_status: "ACTIVE", daily_budget: "2000", optimization_goal: "CONVERSATIONS" },

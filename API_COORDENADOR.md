@@ -429,5 +429,15 @@ actionId }`. `reason` (opcional) explica o porquê e fica no registro.
   message, link (https), imageUrl? | imageHash?, headline?, description?, callToAction? },
   reason? }`. Com `creative`, o criativo é criado antes do anúncio.
 
-Ativar, publicar e mudar orçamento ainda não existem pela API (próxima etapa, com aprovação do
-dono).
+### Ligar, pausar e orçamento
+- `POST /ads/{campaigns|adsets|ads}/{id}/status` `{ adAccountId, status: ACTIVE|PAUSED, reason? }`
+- `POST /ads/{campaigns|adsets}/{id}/budget` `{ adAccountId, dailyBudget, reason? }`
+
+Pausar e baixar orçamento rodam na hora (`200 { done: true }`). Ligar e aumentar orçamento podem
+gastar: o servidor calcula o orçamento diário da conta depois da mudança (campanhas ligadas, com
+orçamento próprio ou dos conjuntos ligados, lido na hora da Meta) e aplica as regras do dono.
+Acima de um teto → `422 cap_exceeded` (vale também no modo autônomo). No modo `approve` →
+`202 { pending: true, actionId, dailyTotalBefore, dailyTotalAfter, dailyCap, monthlyCap }`: o dono
+aprova ou recusa na página Anúncios, e na aprovação os tetos são conferidos de novo com números
+novos. No modo `auto`, dentro dos tetos, roda na hora. `suggest` → `403 autonomy_suggest`.
+Acompanhe em `/ads/actions` (`pending` → `done`, `rejected`, `blocked` ou `failed`).

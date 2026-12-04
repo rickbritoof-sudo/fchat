@@ -12,7 +12,7 @@ import { secrets } from "@/server/config"
 import { getT, pageTitle } from "@/server/i18n"
 import { requireUser } from "@/server/session"
 import { ADS_LEVELS, ADS_PERIODS, AdsError, adsApp, adsReport, adsState, httpAds, lastConnectDetail, type AdsLevel, type AdsPeriod, type CampaignRow } from "@/server/meta-ads"
-import { disconnectAction, linkAction, saveConfigAction, savePolicyAction } from "./actions"
+import { decideAdAction, disconnectAction, linkAction, saveConfigAction, savePolicyAction } from "./actions"
 import { AUTONOMY, getPolicy, listActions } from "@/server/meta-ads-policy"
 import { CopyField } from "../conectar/conectar-client"
 import { REPORT_TZ } from "@/server/owner-report"
@@ -118,7 +118,7 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
     currency ? new Intl.NumberFormat(intlLocale(locale), { style: "currency", currency }).format(n) : n.toFixed(2)
   const int = (n: number) => n.toLocaleString(intlLocale(locale))
 
-  const [policy, actions] = current ? await Promise.all([getPolicy(db, user.id, current.id), listActions(db, user.id, current.id, 10)]) : [null, []]
+  const [policy, actions] = current ? await Promise.all([getPolicy(db, user.id, current.id), listActions(db, user.id, current.id, 30)]) : [null, []]
   let report: Awaited<ReturnType<typeof adsReport>> | null = null
   let failure: string | null = null
   if (current) {
@@ -277,6 +277,43 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
           )}
         </>
       )}
+      {current && actions.some((x) => x.status === "pending") && (
+        <section className="grid max-w-xl gap-3 rounded-md bg-card p-5 text-sm shadow-card">
+          <h2 className="font-semibold">{t.pendingTitle}</h2>
+          {actions
+            .filter((x) => x.status === "pending")
+            .map((x) => {
+              const p = (x.payload ?? {}) as { change?: { status?: string; dailyBudget?: number }; dailyTotalBefore?: number; dailyTotalAfter?: number; dailyCap?: number }
+              return (
+                <form key={x.id} action={decideAdAction} className="grid gap-2 border-t border-border pt-3 first-of-type:border-0 first-of-type:pt-0">
+                  <input type="hidden" name="actionId" value={x.id} />
+                  <p className="font-medium">
+                    {fmt(t.pendingWhat, { kind: x.kind, type: x.targetType ?? "", id: x.targetId ?? "" })}
+                    {p.change?.dailyBudget != null ? ` → ${money(p.change.dailyBudget, current.currency)}` : p.change?.status ? ` → ${p.change.status}` : ""}
+                  </p>
+                  {p.dailyTotalAfter != null && (
+                    <p className="text-muted-foreground">
+                      {fmt(t.pendingTotals, {
+                        before: money(p.dailyTotalBefore ?? 0, current.currency),
+                        after: money(p.dailyTotalAfter, current.currency),
+                        cap: money(p.dailyCap ?? 0, current.currency),
+                      })}
+                    </p>
+                  )}
+                  {x.reason && <p className="text-muted-foreground">{x.reason}</p>}
+                  <div className="flex gap-2">
+                    <Button size="sm" type="submit" name="decision" value="approve">
+                      {t.approve}
+                    </Button>
+                    <Button size="sm" variant="ghost" type="submit" name="decision" value="reject">
+                      {t.reject}
+                    </Button>
+                  </div>
+                </form>
+              )
+            })}
+        </section>
+      )}
       {current && policy && (
         <form action={savePolicyAction} className="grid max-w-xl gap-3 rounded-md bg-card p-5 shadow-card">
           <input type="hidden" name="adAccountId" value={current.id} />
@@ -326,7 +363,7 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
           <h2 className="font-semibold">{t.actionsTitle}</h2>
           {actions.length ? (
             <ul className="grid gap-1">
-              {actions.map((a) => (
+              {actions.slice(0, 10).map((a) => (
                 <li key={a.id} className="flex flex-wrap gap-2">
                   <span className="text-muted-foreground tabular-nums">{dateFmt.format(new Date(a.createdAt))}</span>
                   <span>{a.kind}</span>
