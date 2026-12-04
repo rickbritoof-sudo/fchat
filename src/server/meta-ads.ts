@@ -8,6 +8,7 @@
 
 import type { Db } from "./db"
 import { decrypt, encrypt } from "./crypto"
+import { fbApp, getSetting, igApp, setSetting } from "./config"
 
 /** Only this permission is asked for: reading. */
 export const ADS_SCOPES = ["ads_read"]
@@ -93,6 +94,41 @@ export function httpAds(apiVersion: string, fetchImpl: typeof fetch = fetch): Ad
         fields: "campaign_id,campaign_name,spend,impressions,reach,clicks,actions,cost_per_action_type",
       }),
   }
+}
+
+// ─── which Meta app and login ───────────────────────────────────────────
+
+/**
+ * The Meta app used to log in for Ads: the Facebook app when it is set (Conectar › Facebook),
+ * otherwise the Instagram one when it uses the unified login (Facebook Login for Business),
+ * because then it is the same Meta app. configId is a Login for Business configuration with
+ * ads_read: META_ADS_CONFIG_ID, or the one saved on the Anúncios page. It is not a secret.
+ */
+type AppSource = { appId: string; appSecret: string; configId?: string }
+export async function adsApp(
+  load: { fb: () => Promise<AppSource | null>; ig: () => Promise<AppSource | null>; saved: () => Promise<string | undefined> } = {
+    fb: fbApp,
+    ig: igApp,
+    saved: async () => (await getSetting("meta_ads_config_id"))?.value,
+  },
+): Promise<{ appId: string; appSecret: string; configId?: string; needsConfig: boolean } | null> {
+  const fb = await load.fb().catch(() => null)
+  const ig = fb ? null : await load.ig().catch(() => null)
+  const app = fb ?? (ig?.configId ? ig : null)
+  if (!app) return null
+  const configId = process.env.META_ADS_CONFIG_ID?.trim() || (await load.saved()) || undefined
+  // an app on Login for Business takes permissions only from a configuration
+  const business = !!app.configId
+  return { appId: app.appId, appSecret: app.appSecret, configId, needsConfig: business && !configId }
+}
+
+export const validConfigId = (v: string) => /^\d{5,25}$/.test(v)
+
+export async function saveAdsConfigId(value: string): Promise<boolean> {
+  const v = value.replace(/\s/g, "")
+  if (v && !validConfigId(v)) return false
+  await setSetting("meta_ads_config_id", v)
+  return true
 }
 
 // ─── storage ─────────────────────────────────────────────────────────────
