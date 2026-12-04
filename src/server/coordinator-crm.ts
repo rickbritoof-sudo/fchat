@@ -93,7 +93,7 @@ export async function activityRead(db: Db, userId: string, q: URLSearchParams, n
   if (Number.isNaN(since.getTime())) return fail(422, "validation", "since must be an ISO date")
   const limitRaw = Number(q.get("limit"))
   const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(500, Math.round(limitRaw)) : 100
-  const [contacts, cards, comments] = await Promise.all([
+  const [contacts, cards, comments, queue] = await Promise.all([
     db.query<{ id: string; at: Date; username: string | null; source_channel: string | null; source_keyword: string | null; source_post_id: string | null }>(
       `select id, created_at at, username, source_channel, source_keyword, source_post_id from contacts
        where ig_account_id = $1 and created_at >= $2 order by created_at desc limit $3`,
@@ -111,6 +111,12 @@ export async function activityRead(db: Db, userId: string, q: URLSearchParams, n
     ),
     db.query<{ status: string; ai_reply_status: string | null; n: number }>(
       `select status, ai_reply_status, count(*)::int n from comment_events where ig_account_id = $1 and created_at >= $2 group by 1, 2`,
+      [acc.id, since],
+    ),
+    // the comments the agent was asked to answer, to see where each one is
+    db.query<{ id: string; at: Date; username: string | null; text: string; ai_reply_status: string; ai_reply_due_at: Date | null; ai_reply_text: string | null; error: { attempts?: number; reason?: string } | null }>(
+      `select id, created_at at, username, text, ai_reply_status, ai_reply_due_at, ai_reply_text, error from comment_events
+       where ig_account_id = $1 and created_at >= $2 and ai_reply_status is not null order by created_at desc limit 20`,
       [acc.id, since],
     ),
   ])
@@ -136,7 +142,21 @@ export async function activityRead(db: Db, userId: string, q: URLSearchParams, n
       byAi: sum((r) => r.ai_reply_status === "sent"),
       sentToDm: sum((r) => r.ai_reply_status === "team"),
       unanswered: sum((r) => r.status === "ignored" && (r.ai_reply_status === null || r.ai_reply_status === "skipped" || r.ai_reply_status === "failed")),
+      aiWaiting: sum((r) => r.ai_reply_status === "pending" || r.ai_reply_status === "sending"),
+      aiFailed: sum((r) => r.ai_reply_status === "failed"),
     },
+    aiCommentQueue: queue.map((c) => ({
+      commentEventId: c.id,
+      at: c.at,
+      username: c.username,
+      text: c.text.slice(0, 200),
+      status: c.ai_reply_status,
+      // pending: when it will be answered; sending: when the answer started
+      dueAt: c.ai_reply_due_at,
+      reply: c.ai_reply_text,
+      attempts: c.error?.attempts ?? 0,
+      reason: c.error?.reason ? c.error.reason.replace(/access_token=[^&\s]+/gi, "access_token=***").slice(0, 300) : null,
+    })),
     events,
   })
 }

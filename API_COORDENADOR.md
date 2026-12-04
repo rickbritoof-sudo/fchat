@@ -320,6 +320,12 @@ O que aconteceu na conta desde `since` (ISO; padrão: últimas 24 h): `{ account
 comments: { total, byAutomation, byAi, sentToDm, unanswered }, events: [...] }`. Eventos, do
 mais novo ao mais antigo: `contact.created` (com `origin: { channel, keyword, postId }`) e
 `card.moved|won|lost|reopened|note` (com `contactId`, `username`, `by`, `fromStage`, `toStage`).
+`comments` também traz `aiWaiting` (resposta da IA na fila) e `aiFailed`. `aiCommentQueue` lista
+os últimos 20 comentários que o agente foi responder (`status`: pending | sending | sent | team |
+skipped | failed, `dueAt`, `reply`, `attempts`, `reason`). A resposta sai no primeiro ciclo depois de
+`dueAt` (cron a cada 10 min ou qualquer webhook novo): espera de 3 a 8 min + até 10 min do cron.
+Falha do Instagram ou da IA tenta de novo em 5 e 15 min (3 tentativas no total); resposta
+interrompida no meio (servidor parado) volta para a fila depois de 10 min.
 
 ## Fase E — escrita no CRM (aprovada pelo dono em 04/12)
 

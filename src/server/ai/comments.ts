@@ -26,6 +26,12 @@ export const COMMENT_DELAY_MIN = { min: 3, max: 8 }
 /** A public answer stays short. */
 export const COMMENT_MAX_CHARS = 300
 const BATCH = 10
+/** A failed answer (Instagram or the AI out for a moment) is tried again, up to this many times in all. */
+export const COMMENT_MAX_ATTEMPTS = 3
+/** Minutes before the next try: 5, then 15. */
+const RETRY_MIN = [5, 15]
+/** An answer left half-way (the server was stopped while sending) is taken up again after this. */
+const STUCK_MS = 10 * 60_000
 
 /** When the AI does not know the subject: the person is invited to the DM, where the team sees it. */
 export const COMMENT_DM_INVITE = "Oi! Me chama no direct que a gente te ajuda por lá 😊"
@@ -63,7 +69,16 @@ export async function queueCommentReply(db: Db, accountId: string, commentEventI
        and not exists (select 1 from contacts c where c.ig_account_id = ce.ig_account_id and c.igsid = ce.igsid and c.blocked)`,
     [commentEventId, accountId],
   )
-  if (!ok) return false
+  if (!ok) {
+    // the agent answers comments but leaves this one: say why, so the owner can see it
+    await db.query(
+      `update comment_events ce set ai_reply_status = 'skipped', error = jsonb_build_object('reason', 'already answered by an automation on this post, blocked, or empty')
+       from ig_accounts acc join ai_agents ag on ag.id = acc.ai_agent_id and ag.enabled and ag.answer_comments
+       where ce.id = $1 and acc.id = $2 and ce.ig_account_id = acc.id and ce.ai_reply_status is null`,
+      [commentEventId, accountId],
+    )
+    return false
+  }
   try {
     const rows = await db.query(
       `update comment_events set ai_reply_status = 'pending', ai_reply_due_at = $2 where id = $1 and ai_reply_status is null returning id`,
@@ -73,7 +88,9 @@ export async function queueCommentReply(db: Db, accountId: string, commentEventI
   } catch (e) {
     // the unique index: this person already has an AI answer on this post
     if ((e as { code?: string })?.code === "23505") {
-      await db.query(`update comment_events set ai_reply_status = 'skipped' where id = $1`, [commentEventId])
+      await db.query(`update comment_events set ai_reply_status = 'skipped', error = '{"reason":"this person already has an AI answer on this post"}' where id = $1`, [
+        commentEventId,
+      ])
       return false
     }
     throw e
@@ -109,6 +126,15 @@ export async function runCommentReplies(deps: CommentReplyDeps): Promise<number>
   const { db } = deps
   const now = (deps.now ?? (() => new Date()))()
   try {
+    // a cycle stopped in the middle of an answer (serverless time limit): its comment is tried again
+    await db.query(
+      `update comment_events set
+         ai_reply_status = case when coalesce((error->>'attempts')::int, 0) + 1 >= $3 then 'failed' else 'pending' end,
+         ai_reply_due_at = $1,
+         error = jsonb_build_object('attempts', coalesce((error->>'attempts')::int, 0) + 1, 'reason', 'interrupted while sending')
+       where ai_reply_status = 'sending' and ai_reply_due_at < $2`,
+      [now, new Date(now.getTime() - STUCK_MS), COMMENT_MAX_ATTEMPTS],
+    )
     const due = await db.query<Due>(
       `select ce.id, ce.comment_id, ce.media_id, ce.text, acc.id account_id, acc.user_id, acc.platform, acc.access_token_enc,
               ag.id agent_id, ag.schedule
@@ -133,14 +159,17 @@ async function answer(deps: CommentReplyDeps, c: Due, now: Date): Promise<boolea
   // the agent may have been turned off, or stopped answering comments, while it waited
   const [ag] = await db.query<{ enabled: boolean; answer_comments: boolean }>(`select enabled, answer_comments from ai_agents where id = $1`, [c.agent_id])
   if (!ag?.enabled || !ag.answer_comments) {
-    await db.query(`update comment_events set ai_reply_status = 'skipped' where id = $1 and ai_reply_status = 'pending'`, [c.id])
+    await db.query(`update comment_events set ai_reply_status = 'skipped', error = '{"reason":"the agent was turned off or stopped answering comments"}' where id = $1 and ai_reply_status = 'pending'`, [c.id])
     return false
   }
   // outside the agent's hours it waits for them (the comment stays pending)
   const schedule = cleanSchedule(c.schedule)
   if (schedule.mode !== "always" && !aiActiveNow(schedule, now, await userTimezone(db, c.user_id))) return false
-  // claimed first, so two cycles never answer the same comment twice; a failure is not retried
-  const claimed = await db.query(`update comment_events set ai_reply_status = 'sending' where id = $1 and ai_reply_status = 'pending' returning id`, [c.id])
+  // claimed first, so two cycles never answer the same comment twice (due_at becomes the claim time)
+  const claimed = await db.query(
+    `update comment_events set ai_reply_status = 'sending', ai_reply_due_at = $2 where id = $1 and ai_reply_status = 'pending' returning id`,
+    [c.id, now],
+  )
   if (!claimed.length) return false
   try {
     const ig = c.platform === "facebook" && deps.fb ? deps.fb : c.platform === "instagram_fb" && deps.igfb ? deps.igfb : deps.ig
@@ -163,8 +192,17 @@ async function answer(deps: CommentReplyDeps, c: Due, now: Date): Promise<boolea
     deps.log?.("ai comment reply", { comment: c.comment_id, status })
     return true
   } catch (e) {
-    await db.query(`update comment_events set ai_reply_status = 'failed', error = $2 where id = $1`, [c.id, JSON.stringify({ reason: String(e).slice(0, 300) })])
-    deps.log?.("ai comment reply failed", { comment: c.comment_id, error: String(e) })
+    // Instagram or the AI failed for a moment: tried again a bit later, a few times at most
+    const [row] = await db.query<{ attempts: number }>(`select coalesce((error->>'attempts')::int, 0) + 1 attempts from comment_events where id = $1`, [c.id])
+    const attempts = row?.attempts ?? 1
+    const again = attempts < COMMENT_MAX_ATTEMPTS
+    await db.query(`update comment_events set ai_reply_status = $2, ai_reply_due_at = $3, error = $4 where id = $1`, [
+      c.id,
+      again ? "pending" : "failed",
+      again ? new Date(now.getTime() + RETRY_MIN[Math.min(attempts - 1, RETRY_MIN.length - 1)] * 60_000) : now,
+      JSON.stringify({ attempts, reason: String(e).slice(0, 300) }),
+    ])
+    deps.log?.("ai comment reply failed", { comment: c.comment_id, attempts, retry: again, error: String(e) })
     return false
   }
 }
