@@ -7,6 +7,9 @@ import { encrypt } from "./crypto"
 import { httpFacebook } from "./facebook"
 import { IGFB_SCOPES, IGFB_TOKEN_SECONDS, IGFB_WEBHOOK_FIELDS, httpInstagramFb } from "./instagram-fb"
 
+/** A portfolio token lasts 60 days and is not renewed yet: it is marked to expire a little earlier. */
+const PORTFOLIO_TOKEN_SECONDS = 55 * 86400
+
 export type ConnectResult = { ok: true; accounts: string[]; subscribed: number } | { ok: false; error: "exchange" | "noaccount" | "subscribe" }
 
 export async function connectInstagramUnified(opts: {
@@ -30,7 +33,10 @@ export async function connectInstagramUnified(opts: {
   const short = (await (await fetchImpl(tokenUrl, { signal: AbortSignal.timeout(20_000) })).json().catch(() => ({}))) as { access_token?: string }
   if (!short.access_token) return { ok: false, error: "exchange" }
 
-  const longUser = await httpFacebook(apiVersion, fetchImpl).longLivedUserToken(app.appId, app.appSecret, short.access_token)
+  // 60-day token; if Meta refuses the exchange, the short one is used as it is
+  const longUser = await httpFacebook(apiVersion, fetchImpl)
+    .longLivedUserToken(app.appId, app.appSecret, short.access_token)
+    .catch(() => short.access_token!)
   const igfb = httpInstagramFb(apiVersion, fetchImpl)
   const linked = await igfb.listLinkedInstagram(longUser)
   if (!linked.length) return { ok: false, error: "noaccount" }
@@ -45,7 +51,7 @@ export async function connectInstagramUnified(opts: {
          access_token_enc = excluded.access_token_enc, token_expires_at = excluded.token_expires_at,
          scopes = excluded.scopes, status = 'ok', platform = 'instagram_fb'
        where ig_accounts.user_id = excluded.user_id and ig_accounts.platform in ('instagram', 'instagram_fb')`,
-      [opts.userId, a.igUserId, a.username, a.pictureUrl ?? null, encrypt(a.pageToken, opts.encKey), IGFB_TOKEN_SECONDS, IGFB_SCOPES],
+      [opts.userId, a.igUserId, a.username, a.pictureUrl ?? null, encrypt(a.pageToken, opts.encKey), a.pageId ? IGFB_TOKEN_SECONDS : PORTFOLIO_TOKEN_SECONDS, IGFB_SCOPES],
     )
     try {
       await igfb.subscribe(a.pageToken, a.igUserId, IGFB_WEBHOOK_FIELDS)
