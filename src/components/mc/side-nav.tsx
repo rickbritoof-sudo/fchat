@@ -6,7 +6,6 @@ import {
   BotIcon,
   ChartColumnIcon,
   ChevronDownIcon,
-  ImageIcon,
   FileTextIcon,
   HomeIcon,
   ImageIcon,
