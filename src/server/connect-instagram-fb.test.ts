@@ -12,7 +12,7 @@ const APP = { appId: "3184465285098132", appSecret: "s".repeat(32) }
 type Call = { url: URL; method: string; body?: unknown }
 
 /** A Meta that answers the unified-login calls and remembers what it was asked. */
-function fakeMeta(opts: { codeOk?: boolean; pages?: unknown[]; assigned?: unknown[]; subscribeFails?: boolean; nothingSticks?: boolean } = {}) {
+function fakeMeta(opts: { codeOk?: boolean; pages?: unknown[]; assigned?: unknown[]; subscribeFails?: boolean; nothingSticks?: boolean; noComments?: boolean } = {}) {
   const calls: Call[] = []
   const impl = (async (input: URL | string, init?: RequestInit) => {
     const url = new URL(String(input))
@@ -32,7 +32,7 @@ function fakeMeta(opts: { codeOk?: boolean; pages?: unknown[]; assigned?: unknow
     if (url.pathname.endsWith("/me/assigned_instagram_accounts"))
       return json({ data: opts.assigned ?? [] })
     if (url.pathname.endsWith("/subscribed_apps") && (init?.method ?? "GET") === "GET")
-      return json({ data: opts.nothingSticks ? [] : [{ id: APP.appId, subscribed_fields: ["messages", "messaging_postbacks"] }] })
+      return json({ data: opts.nothingSticks ? [] : [{ id: APP.appId, subscribed_fields: opts.noComments ? ["messages", "messaging_postbacks"] : ["comments", "messages", "messaging_postbacks"] }] })
     if (url.pathname.endsWith("/subscribed_apps"))
       return opts.subscribeFails ? json({ error: { message: "no", code: 200 } }, 400) : json({ success: true })
     return json({})
@@ -84,7 +84,7 @@ describe("Instagram unified login", () => {
     // the Page is subscribed to Instagram messages
     const sub = meta.calls.find((c) => c.url.pathname.endsWith("/subscribed_apps") && c.method === "POST")!
     expect(sub.method).toBe("POST")
-    expect(sub.url.searchParams.get("subscribed_fields")).toBe("messages,messaging_postbacks")
+    expect(sub.url.searchParams.get("subscribed_fields")).toBe("comments,messages,messaging_postbacks")
     expect(sub.url.searchParams.get("access_token")).toBe("PAGE-TOKEN")
   })
 
@@ -133,6 +133,11 @@ describe("Instagram unified login", () => {
     expect(a.webhooks_subscribed).toBe(false)
   })
 
+  it("is not subscribed when Meta keeps messages but drops comments", async () => {
+    const r = await run(fakeMeta({ noComments: true }), await user(db))
+    expect(r).toMatchObject({ ok: true, subscribed: 0 })
+  })
+
   it("sends and subscribes as the Page, with the Page token", async () => {
     const meta = fakeMeta()
     const c = httpInstagramFb("v23.0", meta.impl)
@@ -146,7 +151,7 @@ describe("Instagram unified login", () => {
   })
 
   it("picks the right client and webhook fields for each account type", () => {
-    expect(webhookFieldsFor("instagram_fb")).toEqual(["messages", "messaging_postbacks"])
+    expect(webhookFieldsFor("instagram_fb")).toEqual(["comments", "messages", "messaging_postbacks"])
     expect(webhookFieldsFor("instagram")).toContain("comments")
     expect(clientFor("instagram_fb")).not.toBe(clientFor("instagram"))
   })

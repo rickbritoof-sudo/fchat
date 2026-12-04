@@ -25,10 +25,11 @@ export const IGFB_SCOPES = [
 ]
 
 /**
- * Page webhook fields for Instagram messages. Comments are not a Page field: they come
- * through the app's own Instagram webhook, subscribed in the Meta dashboard.
+ * Fields subscribed on the Instagram account itself ({ig-id}/subscribed_apps). Comments
+ * need to be here too: without them Meta only sends messages, even if the app's
+ * dashboard lists "comments".
  */
-export const IGFB_WEBHOOK_FIELDS = ["messages", "messaging_postbacks"]
+export const IGFB_WEBHOOK_FIELDS = ["comments", "messages", "messaging_postbacks"]
 
 export function httpInstagramFb(apiVersion: string, fetchImpl: typeof fetch = fetch): InstagramClient & {
   listLinkedInstagram(userToken: string): Promise<LinkedInstagram[]>
