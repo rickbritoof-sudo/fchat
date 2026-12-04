@@ -56,6 +56,7 @@ export type ActionRow = {
   requestedBy: string
   keyName: string | null
   reason: string | null
+  payload: unknown
   before: unknown
   after: unknown
   error: string | null
@@ -114,13 +115,14 @@ export async function listActions(db: Db, userId: string, adAccountId: string, l
     requested_by: string
     key_name: string | null
     reason: string | null
+    payload: unknown
     before: unknown
     after: unknown
     error: string | null
     created_at: Date
     decided_at: Date | null
   }>(
-    `select id, kind, target_type, target_id, status, requested_by, key_name, reason, before, after, error, created_at, decided_at
+    `select id, kind, target_type, target_id, status, requested_by, key_name, reason, payload, before, after, error, created_at, decided_at
        from meta_ads_actions where user_id = $1 and ad_account_id = $2 order by created_at desc limit $3`,
     [userId, adAccountId, Math.min(Math.max(limit, 1), 200)],
   )
@@ -133,6 +135,7 @@ export async function listActions(db: Db, userId: string, adAccountId: string, l
     requestedBy: r.requested_by,
     keyName: r.key_name,
     reason: r.reason,
+    payload: r.payload,
     before: r.before,
     after: r.after,
     error: r.error,

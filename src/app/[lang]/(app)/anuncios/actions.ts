@@ -5,9 +5,14 @@ import { getDb } from "@/server/db"
 import { requireUser } from "@/server/session"
 import { disconnectAds, linkAdAccount, saveAdsConfigId } from "@/server/meta-ads"
 import { setPolicy } from "@/server/meta-ads-policy"
+import { decideAction } from "@/server/meta-ads-manage"
+import { httpAds } from "@/server/meta-ads"
+import { secrets } from "@/server/config"
+import { env } from "@/server/env"
 
-// Only Plugchat's own records change here (which connected account an ad account belongs to,
-// or forgetting the login). Nothing is sent to Meta Ads.
+// Plugchat's own records change here (which connected account an ad account belongs to, the
+// owner's rules, forgetting the login). The only call to Meta Ads is the owner approving a change
+// the Coordinator asked for, after the caps are checked again.
 
 export async function linkAction(form: FormData) {
   const user = await requireUser()
@@ -39,5 +44,18 @@ export async function savePolicyAction(form: FormData) {
     dailyCap: n("dailyCap"),
     monthlyCap: n("monthlyCap"),
   })
+  refresh()
+}
+
+/** The owner's answer to a change the Coordinator asked for. Approval re-checks the caps. */
+export async function decideAdAction(form: FormData) {
+  const user = await requireUser()
+  const approve = form.get("decision") === "approve"
+  await decideAction(
+    { db: await getDb(), encKey: await secrets.tokenEncKey(), ads: httpAds(env.apiVersion()) },
+    user.id,
+    String(form.get("actionId") ?? "").slice(0, 40),
+    approve,
+  )
   refresh()
 }

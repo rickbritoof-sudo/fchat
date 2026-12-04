@@ -72,6 +72,8 @@ export interface AdsClient {
   insights(token: string, adAccountId: string, period: AdsPeriod, level?: AdsLevel): Promise<MetaInsight[]>
   /** A write (POST) to the Marketing API; returns the id Meta gives. Only meta-ads-write.ts calls it. */
   create(token: string, path: string, params: Record<string, string>): Promise<{ id: string }>
+  /** Changes a campaign, ad set or ad (status, daily_budget). Only meta-ads-manage.ts calls it, after the owner's rules. */
+  update(token: string, id: string, params: Record<string, string>): Promise<void>
 }
 
 export class AdsError extends Error {
@@ -148,6 +150,13 @@ export function httpAds(apiVersion: string, fetchImpl: typeof fetch = fetch): Ad
       const json = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string; code?: number; error_user_msg?: string } }
       if (!res.ok || json.error || !json.id) throw new AdsError(json.error?.error_user_msg ?? json.error?.message ?? `HTTP ${res.status}`, json.error?.code)
       return { id: json.id }
+    },
+    async update(token, id, params) {
+      const body = new URLSearchParams(params)
+      body.set("access_token", token)
+      const res = await fetchImpl(`${base}/${id}`, { method: "POST", body, signal: AbortSignal.timeout(30_000) })
+      const json = (await res.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string; code?: number; error_user_msg?: string } }
+      if (!res.ok || json.error || json.success === false) throw new AdsError(json.error?.error_user_msg ?? json.error?.message ?? `HTTP ${res.status}`, json.error?.code)
     },
     adsets: (token, id) =>
       get<MetaAdSet>(token, `${id}/adsets`, { fields: "id,name,campaign_id,status,effective_status,optimization_goal,daily_budget,lifetime_budget" }),

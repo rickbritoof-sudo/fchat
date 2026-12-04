@@ -5,6 +5,7 @@
 
 import { ownerReport } from "./owner-report"
 import { createAdApi, createAdSetApi, createCampaignApi } from "./meta-ads-write"
+import { requestChangeApi } from "./meta-ads-manage"
 import { httpAds, type AdsClient } from "./meta-ads"
 import { env } from "./env"
 import { adAccountsRead, adActionsRead, adCampaignsRead, adPolicyRead, adReportRead } from "./coordinator-ads"
@@ -197,6 +198,13 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
     const adsDeps = { db, encKey: deps.encKey, ads: deps.ads ?? httpAds(env.apiVersion()) }
     const create = b === "campaigns" ? createCampaignApi : b === "adsets" ? createAdSetApi : createAdApi
     return create(adsDeps, actor, req.body) as Promise<CoordinatorResponse>
+  }
+  // Meta Ads, turn on/off and budgets: under the owner's rules, spending waits for approval (see meta-ads-manage.ts)
+  const op = req.path[3]
+  if (post && a === "ads" && ["campaigns", "adsets", "ads"].includes(b ?? "") && c && (op === "status" || op === "budget") && req.path.length === 4) {
+    const adsDeps = { db, encKey: deps.encKey, ads: deps.ads ?? httpAds(env.apiVersion()) }
+    const type = b === "campaigns" ? "campaign" : b === "adsets" ? "adset" : "ad"
+    return requestChangeApi(adsDeps, actor, type, c, op, req.body) as Promise<CoordinatorResponse>
   }
   if (get && a === "diagnostics" && b === "webhook" && !c) {
     const data = await webhookDiagnostics(db, userId, { live: req.query.get("live") === "1", encKey: deps.encKey })
