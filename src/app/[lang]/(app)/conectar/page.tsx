@@ -21,6 +21,7 @@ import { homeSummary, listAccounts, type AccountRow } from "@/server/queries"
 import { requireUser } from "@/server/session"
 import { CopyChip, CopyField, FbAppForm, IgAppForm } from "./conectar-client"
 import { ResubscribeButton } from "./resubscribe-button"
+import { WhatsAppCard } from "./whatsapp-card"
 import { AccountAgentSelect } from "../atendente/agents"
 import { listAgents } from "@/server/ai/agents"
 import { getDb } from "@/server/db"
@@ -591,6 +592,9 @@ export default async function ConectarPage({ searchParams }: PageProps<"/[lang]/
       </Suspense>
       <Suspense fallback={<Skeleton className="h-32 bg-muted/60" />}>
         <Channels />
+      </Suspense>
+      <Suspense fallback={<Skeleton className="h-32 bg-muted/60" />}>
+        <WhatsAppCard origin={env.publicUrl()} />
       </Suspense>
       <Suspense fallback={<Skeleton className="h-96 bg-muted/60" />}>
         <Guide />
