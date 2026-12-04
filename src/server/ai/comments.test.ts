@@ -24,6 +24,7 @@ describe("the agent answers any comment", () => {
   let answer: string
   let clock: number
   let deps: EngineDeps
+  let ai: AiClient
 
   beforeEach(async () => {
     delete process.env.OPENROUTER_API_KEY
@@ -57,7 +58,7 @@ describe("the agent answers any comment", () => {
         return { access_token: "x", expires_in: 1 }
       },
     }
-    const ai: AiClient = {
+    ai = {
       async chat({ messages, models }) {
         calls.push(messages)
         return { text: answer, model: models[0], promptTokens: 1, completionTokens: 1, costUsd: 0.001 }
@@ -99,7 +100,7 @@ describe("the agent answers any comment", () => {
   }
   const later = async (minutes: number) => {
     clock += minutes * MIN
-    return runCommentReplies({ ...deps, now: () => new Date(clock) })
+    return runCommentReplies({ ...deps, ai, now: () => new Date(clock) })
   }
   const statusOf = async (commentId: string) =>
     (await db.query<{ ai_reply_status: string | null }>(`select ai_reply_status from comment_events where comment_id = $1`, [commentId]))[0]?.ai_reply_status
