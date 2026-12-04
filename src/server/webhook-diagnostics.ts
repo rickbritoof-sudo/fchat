@@ -25,6 +25,7 @@ export type AccountCheck = {
     token_scopes?: string[]
     subscribed_fields?: string[]
     subscribed_app_ids?: string[]
+    subscribed_apps?: { id: string; name?: string; fields: string[] }[]
     subscription_has_current_app?: boolean
     errors: string[]
   }
@@ -36,12 +37,12 @@ export async function readSubscriptions(
   igUserId: string,
   apiVersion: string,
   fetchImpl: Fetch = fetch,
-): Promise<{ appIds: string[]; fields: string[] }> {
+): Promise<{ appIds: string[]; fields: string[]; apps: { id: string; name?: string; fields: string[] }[] }> {
   const url = new URL(`https://graph.facebook.com/${apiVersion}/${igUserId}/subscribed_apps`)
   url.searchParams.set("access_token", token)
   const res = await fetchImpl(url, { signal: AbortSignal.timeout(15_000) })
   const json = (await res.json().catch(() => ({}))) as {
-    data?: { id?: string; subscribed_fields?: string[] }[]
+    data?: { id?: string; name?: string; subscribed_fields?: string[] }[]
     error?: { message?: string }
   }
   if (!res.ok || json.error) throw new Error(json.error?.message ?? `HTTP ${res.status}`)
@@ -49,8 +50,12 @@ export async function readSubscriptions(
   return {
     appIds: data.map((d) => String(d.id ?? "")).filter(Boolean),
     fields: [...new Set(data.flatMap((d) => d.subscribed_fields ?? []))],
+    apps: data.map((d) => ({ id: String(d.id ?? ""), name: d.name, fields: d.subscribed_fields ?? [] })),
   }
 }
+
+/** True when every requested field shows up in what Meta says is subscribed. */
+export const hasAllFields = (seen: { fields: string[] }, wanted: string[]) => wanted.every((f) => seen.fields.includes(f))
 
 async function liveCheck(
   a: { platform: string; ig_user_id: string; token: string },
@@ -87,6 +92,7 @@ async function liveCheck(
     const s = await readSubscriptions(a.token, a.ig_user_id, env.apiVersion(), fetchImpl)
     out.subscribed_fields = s.fields
     out.subscribed_app_ids = s.appIds
+    out.subscribed_apps = s.apps
     if (app) out.subscription_has_current_app = s.appIds.includes(app.appId)
   } catch (e) {
     out.errors.push(`subscribed_apps: ${String(e)}`)

@@ -6,7 +6,7 @@ import { getDb } from "@/server/db"
 import { decrypt } from "@/server/crypto"
 import { secrets } from "@/server/config"
 import { clientFor, webhookFieldsFor } from "@/server/channels"
-import { readSubscriptions } from "@/server/webhook-diagnostics"
+import { hasAllFields, readSubscriptions } from "@/server/webhook-diagnostics"
 import { env } from "@/server/env"
 import { getActionT } from "@/server/i18n"
 import { destroySession, requireUser, revokeSessions } from "@/server/session"
@@ -47,10 +47,10 @@ export async function resubscribeWebhooks(accountId: string) {
   if (acc.platform === "instagram_fb") {
     // read it back: Meta can answer success without keeping the subscription
     const seen = await readSubscriptions(token, acc.ig_user_id, env.apiVersion()).catch(() => null)
-    if (seen && !seen.appIds.length && !seen.fields.length) {
+    if (seen && !hasAllFields(seen, webhookFieldsFor(acc.platform))) {
       await db.query(`update ig_accounts set webhooks_subscribed = false where id = $1`, [accountId])
       refresh()
-      throw new Error("Meta shows no webhook subscription for this account. Check the Instagram webhook fields in the Meta dashboard.")
+      throw new Error(`Meta only shows these webhook fields for this account: ${seen.fields.join(", ") || "none"}. Check the Instagram webhook fields in the Meta dashboard.`)
     }
   }
   await db.query(`update ig_accounts set webhooks_subscribed = true where id = $1`, [accountId])
