@@ -88,7 +88,7 @@
 
   /* Text with a brand gradient that shifts slowly. */
   .fc-gradient-text {
-    background: linear-gradient(90deg, #b85a38, #a3401c, #9b3a6b, #b85a38);
+    background: linear-gradient(90deg, #3d5bf5, #2f49d6, #d6307a, #3d5bf5);
     background-size: 300% 100%;
     -webkit-background-clip: text;
     background-clip: text;
@@ -107,7 +107,7 @@
     inset: -1px;
     z-index: -1;
     border-radius: inherit;
-    background: linear-gradient(120deg, #d97757, #e9a0c0, #b9a2ff, #d97757);
+    background: linear-gradient(120deg, #1fc8e8, #3d5bf5, #d6307a, #f58a3c);
     background-size: 300% 300%;
     animation: fc-pan 8s linear infinite;
   }

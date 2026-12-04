@@ -137,7 +137,7 @@ async function NextSteps() {
           aria-valuemax={steps.length}
           aria-valuenow={done}
         >
-          <div className="h-full rounded-pill bg-[linear-gradient(90deg,#d97757,#b9a2ff)]" style={{ width: `${(done / steps.length) * 100}%` }} />
+          <div className="h-full rounded-pill bg-[linear-gradient(90deg,#1fc8e8,#3d5bf5,#d6307a)]" style={{ width: `${(done / steps.length) * 100}%` }} />
         </div>
       </div>
       <ol className="grid gap-2">
