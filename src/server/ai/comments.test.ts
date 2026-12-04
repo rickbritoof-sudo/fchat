@@ -25,11 +25,13 @@ describe("the agent answers any comment", () => {
   let clock: number
   let deps: EngineDeps
   let ai: AiClient
+  let failReplies: number
 
   beforeEach(async () => {
     delete process.env.OPENROUTER_API_KEY
     db = await openDb({ pgliteDir: "memory://", url: "" })
     replies = []
+    failReplies = 0
     calls = []
     answer = "A receita completa está na legenda! 💛"
     clock = Date.now()
@@ -38,6 +40,10 @@ describe("the agent answers any comment", () => {
         return { message_id: "m" }
       },
       async replyToComment(_t, commentId, text) {
+        if (failReplies > 0) {
+          failReplies--
+          throw new Error("instagram unavailable")
+        }
         replies.push({ commentId, text })
         return { id: `r${replies.length}` }
       },
@@ -105,6 +111,38 @@ describe("the agent answers any comment", () => {
   const statusOf = async (commentId: string) =>
     (await db.query<{ ai_reply_status: string | null }>(`select ai_reply_status from comment_events where comment_id = $1`, [commentId]))[0]?.ai_reply_status
 
+  it("a failure is tried again later (5, then 15 min), up to 3 times in all", async () => {
+    await setAnswerComments(db, userId, true)
+    await hook(comment("c1", "passa a receita?"))
+    failReplies = 1
+    expect(await later(9)).toBe(0)
+    expect(await statusOf("c1")).toBe("pending")
+    expect(await later(4)).toBe(0) // not before 5 min
+    expect(await later(2)).toBe(1)
+    expect(await statusOf("c1")).toBe("sent")
+
+    await hook(comment("c2", "e o forno?", "p2"))
+    failReplies = 3
+    await later(9)
+    await later(6)
+    expect(await statusOf("c2")).toBe("pending")
+    await later(16)
+    expect(await statusOf("c2")).toBe("failed")
+    const [e] = await db.query<{ error: { attempts: number } }>(`select error from comment_events where comment_id = 'c2'`)
+    expect(e.error.attempts).toBe(3)
+    expect(await later(60)).toBe(0)
+  })
+
+  it("an answer left half-way (server stopped while sending) is taken up again", async () => {
+    await setAnswerComments(db, userId, true)
+    await hook(comment("c1", "passa a receita?"))
+    await db.query(`update comment_events set ai_reply_status = 'sending', ai_reply_due_at = $1 where comment_id = 'c1'`, [new Date(clock)])
+    expect(await later(5)).toBe(0) // still sending for all we know
+    expect(await later(6)).toBe(1)
+    expect(await statusOf("c1")).toBe("sent")
+    expect(replies).toHaveLength(1)
+  })
+
   it("is off by default: a comment without a keyword is left alone", async () => {
     await hook(comment("c1", "como faz?"))
     expect(await statusOf("c1")).toBeNull()
@@ -145,7 +183,8 @@ describe("the agent answers any comment", () => {
     await hook(comment("c1", "guia", "p1", "u5"))
     await hook(comment("c2", "valeu", "p1", "u5"))
     expect(await statusOf("c1")).toBeNull()
-    expect(await statusOf("c2")).toBeNull()
+    expect(await statusOf("c2")).toBe("skipped") // with the reason, so the owner sees why
+    expect(await later(20)).toBe(0)
   })
 
   it("when it does not know, or the answer is risky in public, it invites to the DM", async () => {
