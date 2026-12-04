@@ -10,6 +10,8 @@ export const conectar = defineMessages({
     errState: "El enlace de conexión venció. Toca «Conectar Instagram» de nuevo.",
     errExchange:
       "Instagram no devolvió el acceso. Revisa que la dirección de regreso del paso 5 esté pegada tal cual en Meta y que la clave secreta del paso 3 sea la correcta.",
+    errNoIgPage:
+      "Instagram no devolvió ninguna cuenta ligada a una página de Facebook. Liga el Instagram a la página y, al dar permiso, marca la página y la cuenta.",
     errConfig: "Primero pega el identificador y la clave secreta de tu app, en el paso 3.",
     connectedTitle: "¡Instagram conectado!",
     connectedText: "Ya llegan los comentarios y mensajes de tu cuenta.",
@@ -105,6 +107,8 @@ export const conectar = defineMessages({
     appSecret: "Clave secreta de la app de Instagram",
     appSecretSaved: "Guardada: pégala de nuevo para cambiarla",
     appSecretPlaceholder: "Letras y números",
+    igConfigIdHint:
+      "Si Meta te muestra solo el inicio de sesión unificado (apps nuevas), pega aquí el identificador de la configuración de inicio de sesión que creaste para Instagram. Si usas el inicio de sesión con Instagram, déjalo vacío.",
     hideSecret: "Ocultar la clave",
     showSecret: "Mostrar la clave",
     saveChanges: "Guardar los cambios",
@@ -123,6 +127,8 @@ export const conectar = defineMessages({
     errState: "The connection link expired. Click “Connect Instagram” again.",
     errExchange:
       "Instagram did not return access. Check that the redirect URI from step 5 is pasted exactly as is in Meta and that the app secret from step 3 is correct.",
+    errNoIgPage:
+      "Instagram returned no account linked to a Facebook Page. Link the Instagram to the Page and, when granting permission, tick the Page and the account.",
     errConfig: "First paste your app ID and app secret, in step 3.",
     connectedTitle: "Instagram connected!",
     connectedText: "Comments and messages from your account are now coming in.",
@@ -218,6 +224,8 @@ export const conectar = defineMessages({
     appSecret: "Instagram app secret",
     appSecretSaved: "Saved: paste it again to change it",
     appSecretPlaceholder: "Letters and numbers",
+    igConfigIdHint:
+      "If Meta only shows the unified login (new apps), paste here the ID of the login configuration you created for Instagram. If you use Instagram login, leave it empty.",
     hideSecret: "Hide the secret",
     showSecret: "Show the secret",
     saveChanges: "Save changes",
@@ -236,6 +244,8 @@ export const conectar = defineMessages({
     errState: "O link de conexão expirou. Clique em «Conectar Instagram» de novo.",
     errExchange:
       "O Instagram não devolveu o acesso. Confira se o endereço de retorno do passo 5 está colado exatamente como está na Meta e se a chave secreta do passo 3 é a correta.",
+    errNoIgPage:
+      "O Instagram não devolveu nenhuma conta ligada a uma página do Facebook. Ligue o Instagram à página e, ao dar a permissão, marque a página e a conta.",
     errConfig: "Primeiro cole o identificador e a chave secreta do seu app, no passo 3.",
     connectedTitle: "Instagram conectado!",
     connectedText: "Os comentários e mensagens da sua conta já estão chegando.",
@@ -331,6 +341,8 @@ export const conectar = defineMessages({
     appSecret: "Chave secreta do app do Instagram",
     appSecretSaved: "Salva: cole de novo para alterá-la",
     appSecretPlaceholder: "Letras e números",
+    igConfigIdHint:
+      "Se a Meta mostra só o login unificado (apps novos), cole aqui o ID da configuração de login que você criou para o Instagram. Se você usa o login do Instagram, deixe vazio.",
     hideSecret: "Ocultar a chave",
     showSecret: "Mostrar a chave",
     saveChanges: "Salvar as alterações",

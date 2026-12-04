@@ -38,31 +38,41 @@ export const secrets = {
     process.env.WEBHOOK_VERIFY_TOKEN?.trim() || generated("secret_webhook_verify", () => `fchat-${randomBytes(12).toString("hex")}`),
 }
 
-export type IgAppConfig = { appId: string; appSecret: string; source: "env" | "panel" }
+/**
+ * configId is the Facebook Login for Business configuration. Apps created recently only
+ * have the unified login, which needs it; without it the classic Instagram login is used.
+ */
+export type IgAppConfig = { appId: string; appSecret: string; configId?: string; source: "env" | "panel" }
 
 /** Instagram app ID and secret, or null if they have not been set yet. */
 export async function igApp(): Promise<IgAppConfig | null> {
   const id = process.env.IG_APP_ID?.trim()
   const secret = process.env.IG_APP_SECRET?.trim()
-  if (id && secret) return { appId: id, appSecret: secret, source: "env" }
+  if (id && secret) return { appId: id, appSecret: secret, configId: process.env.IG_LOGIN_CONFIG_ID?.trim() || undefined, source: "env" }
   const db = await getDb()
   const rows = await db.query<{ key: string; value: string }>(
-    `select key, value from app_settings where key in ('ig_app_id', 'ig_app_secret_enc')`,
+    `select key, value from app_settings where key in ('ig_app_id', 'ig_app_secret_enc', 'ig_login_config_id')`,
   )
   const get = (k: string) => rows.find((r) => r.key === k)?.value
   const appId = get("ig_app_id")
   const enc = get("ig_app_secret_enc")
   if (!appId || !enc) return null
-  return { appId, appSecret: decrypt(Buffer.from(enc, "base64"), await secrets.tokenEncKey()), source: "panel" }
+  return {
+    appId,
+    appSecret: decrypt(Buffer.from(enc, "base64"), await secrets.tokenEncKey()),
+    configId: get("ig_login_config_id") || undefined,
+    source: "panel",
+  }
 }
 
-export async function saveIgApp(appId: string, appSecret: string) {
+export async function saveIgApp(appId: string, appSecret: string, configId = "") {
   const db = await getDb()
   const enc = encrypt(appSecret, await secrets.tokenEncKey()).toString("base64")
   await db.tx(async (q) => {
     for (const [key, value] of [
       ["ig_app_id", appId],
       ["ig_app_secret_enc", enc],
+      ["ig_login_config_id", configId],
     ]) {
       await q.query(
         `insert into app_settings (key, value) values ($1, $2)

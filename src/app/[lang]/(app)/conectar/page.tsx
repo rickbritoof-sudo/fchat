@@ -33,6 +33,7 @@ const errors = (t: T, f: Messages["facebook"]): Record<string, string> => ({
   denied: t.errDenied,
   state: t.errState,
   exchange: t.errExchange,
+  noigpage: t.errNoIgPage,
   config: t.errConfig,
   fbconfig: f.errConfig,
   fbdenied: f.errDenied,
@@ -308,7 +309,7 @@ async function Guide() {
           <>
             <Where>{t.s3Where}</Where>
             <p className="text-muted-foreground">{b(t.s3Text)}</p>
-            <IgAppForm savedId={app?.appId} />
+            <IgAppForm savedId={app?.appId} savedConfigId={app?.configId} />
           </>
         ),
     },

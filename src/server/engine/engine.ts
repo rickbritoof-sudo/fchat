@@ -29,6 +29,8 @@ export type EngineDeps = {
   ig: InstagramClient
   /** Client for Facebook Pages. Without it, Page events use ig (tests). */
   fb?: InstagramClient
+  /** Client for Instagram accounts connected with the unified login (Page token). */
+  igfb?: InstagramClient
   /** OpenRouter client for the AI assistant. Without it, the AI never answers (tests). */
   ai?: AiClient
   encKey: string
@@ -46,13 +48,15 @@ type Account = {
   username: string
   access_token_enc: Uint8Array
   status: string
-  platform?: "instagram" | "facebook"
+  platform?: "instagram" | "facebook" | "instagram_fb"
   user_id?: string
 }
 
 /** The same engine for both networks: only the client that talks to Meta changes. */
 function forAccount(deps: EngineDeps, account: Account): EngineDeps {
-  return account.platform === "facebook" && deps.fb ? { ...deps, ig: deps.fb } : deps
+  if (account.platform === "facebook" && deps.fb) return { ...deps, ig: deps.fb }
+  if (account.platform === "instagram_fb" && deps.igfb) return { ...deps, ig: deps.igfb }
+  return deps
 }
 type Contact = { id: string; igsid: string; last_inbound_at: Date | null }
 type Run = {

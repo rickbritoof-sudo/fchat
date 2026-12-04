@@ -87,10 +87,12 @@ export function CopyChip({ value }: { value: string }) {
   )
 }
 
-export function IgAppForm({ savedId }: { savedId?: string }) {
+export function IgAppForm({ savedId, savedConfigId }: { savedId?: string; savedConfigId?: string }) {
   const [state, action, pending] = useActionState<IgAppState, FormData>(saveIgAppAction, {})
   const [show, setShow] = useState(false)
-  const t = useT().t.conectar
+  const all = useT().t
+  const t = all.conectar
+  const f = all.facebook
   const err = (f: IgAppState["field"]) => (state.field === f ? state.error : undefined)
   return (
     <form onSubmit={keepValues(action)} className="grid gap-4" noValidate>
@@ -134,6 +136,16 @@ export function IgAppForm({ savedId }: { savedId?: string }) {
           {err("appSecret") && (
             <span role="alert" className="text-xs font-normal text-destructive">
               {err("appSecret")}
+            </span>
+          )}
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium md:col-span-2">
+          {f.configId}
+          <Input name="configId" inputMode="numeric" autoComplete="off" defaultValue={savedConfigId} aria-invalid={!!err("configId") || undefined} />
+          <span className="text-xs font-normal text-muted-foreground">{t.igConfigIdHint}</span>
+          {err("configId") && (
+            <span role="alert" className="text-xs font-normal text-destructive">
+              {err("configId")}
             </span>
           )}
         </label>

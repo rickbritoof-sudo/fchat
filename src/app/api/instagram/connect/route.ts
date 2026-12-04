@@ -14,11 +14,15 @@ export async function GET(req: NextRequest) {
   const appId = app.appId
   const secret = await secrets.session()
   const state = sign({ exp: Date.now() + 10 * 60_000, n: crypto.randomUUID() }, secret)
-  const url = new URL("https://www.instagram.com/oauth/authorize")
+  // Apps created recently only have the unified login (Facebook Login for Business),
+  // which takes its permissions from a configuration; older apps use the Instagram login.
+  const unified = !!app.configId
+  const url = new URL(unified ? `https://www.facebook.com/${env.apiVersion()}/dialog/oauth` : "https://www.instagram.com/oauth/authorize")
   url.searchParams.set("client_id", appId)
   url.searchParams.set("redirect_uri", `${env.publicUrl()}/api/instagram/callback`)
   url.searchParams.set("response_type", "code")
-  url.searchParams.set("scope", SCOPES.join(","))
+  if (unified) url.searchParams.set("config_id", app.configId!)
+  else url.searchParams.set("scope", SCOPES.join(","))
   url.searchParams.set("state", state)
   const res = NextResponse.redirect(url)
   res.cookies.set("ig_oauth_state", state, { httpOnly: true, sameSite: "lax", secure: env.isProd, maxAge: 600, path: "/" })
