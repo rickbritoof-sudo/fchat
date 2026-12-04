@@ -53,8 +53,9 @@ export function httpInstagramFb(apiVersion: string, fetchImpl: typeof fetch = fe
   }
 
   return {
-    // The Page token sends as the Page: "me" is the Page linked to the Instagram account.
-    sendMessage: (token, _igUserId, recipient, message) => call(token, "POST", "me/messages", undefined, { recipient, message }),
+    // Sends as the Instagram account itself: it works for a Page token and for the token
+    // of a business portfolio (accounts without a Page).
+    sendMessage: (token, igUserId, recipient, message) => call(token, "POST", `${igUserId}/messages`, undefined, { recipient, message }),
     replyToComment: (token, commentId, text) => call(token, "POST", `${commentId}/replies`, { message: text }),
     getProfile: (token, igsid) => call(token, "GET", igsid, { fields: "username,name,is_user_follow_business" }),
     getMedia: (token, mediaId) => call(token, "GET", mediaId, { fields: "id,timestamp" }),
@@ -74,8 +75,8 @@ export function httpInstagramFb(apiVersion: string, fetchImpl: typeof fetch = fe
       if (!a) throw new IgError("The Page has no Instagram account linked", 400)
       return { user_id: a.id, username: a.username ?? a.id, profile_picture_url: a.profile_picture_url }
     },
-    subscribe: async (token, _igUserId, fields) => {
-      await call(token, "POST", "me/subscribed_apps", { subscribed_fields: fields.join(",") })
+    subscribe: async (token, igUserId, fields) => {
+      await call(token, "POST", `${igUserId}/subscribed_apps`, { subscribed_fields: fields.join(",") })
     },
     refreshToken: async (token) => ({ access_token: token, expires_in: IGFB_TOKEN_SECONDS }),
 
@@ -87,7 +88,7 @@ export function httpInstagramFb(apiVersion: string, fetchImpl: typeof fetch = fe
           instagram_business_account?: { id: string; username?: string; profile_picture_url?: string }
         }[]
       }>(userToken, "GET", "me/accounts", { fields: "id,access_token,instagram_business_account{id,username,profile_picture_url}", limit: "100" })
-      return (r.data ?? [])
+      const viaPages = (r.data ?? [])
         .filter((p) => p.instagram_business_account && p.access_token)
         .map((p) => ({
           pageId: p.id,
@@ -96,6 +97,23 @@ export function httpInstagramFb(apiVersion: string, fetchImpl: typeof fetch = fe
           username: p.instagram_business_account!.username ?? p.instagram_business_account!.id,
           pictureUrl: p.instagram_business_account!.profile_picture_url,
         }))
+      if (viaPages.length) return viaPages
+
+      // No Page: the unified login can share an Instagram account through a business
+      // portfolio. Those accounts are reached with the user token itself.
+      const assigned = await call<{ data?: { id: string; username?: string; profile_picture_url?: string }[] }>(
+        userToken,
+        "GET",
+        "me/assigned_instagram_accounts",
+        { fields: "id,username,profile_picture_url", limit: "100" },
+      ).catch(() => ({ data: [] as { id: string; username?: string; profile_picture_url?: string }[] }))
+      return (assigned.data ?? []).map((a) => ({
+        pageId: "",
+        pageToken: userToken,
+        igUserId: a.id,
+        username: a.username ?? a.id,
+        pictureUrl: a.profile_picture_url,
+      }))
     },
   }
 }

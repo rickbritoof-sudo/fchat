@@ -12,7 +12,7 @@ const APP = { appId: "3184465285098132", appSecret: "s".repeat(32) }
 type Call = { url: URL; method: string; body?: unknown }
 
 /** A Meta that answers the unified-login calls and remembers what it was asked. */
-function fakeMeta(opts: { codeOk?: boolean; pages?: unknown[]; subscribeFails?: boolean } = {}) {
+function fakeMeta(opts: { codeOk?: boolean; pages?: unknown[]; assigned?: unknown[]; subscribeFails?: boolean } = {}) {
   const calls: Call[] = []
   const impl = (async (input: URL | string, init?: RequestInit) => {
     const url = new URL(String(input))
@@ -29,7 +29,9 @@ function fakeMeta(opts: { codeOk?: boolean; pages?: unknown[]; subscribeFails?: 
           { id: "P2", access_token: "OTHER", name: "Page without Instagram" },
         ],
       })
-    if (url.pathname.endsWith("/me/subscribed_apps"))
+    if (url.pathname.endsWith("/me/assigned_instagram_accounts"))
+      return json({ data: opts.assigned ?? [] })
+    if (url.pathname.endsWith("/subscribed_apps"))
       return opts.subscribeFails ? json({ error: { message: "no", code: 200 } }, 400) : json({ success: true })
     return json({})
   }) as unknown as typeof fetch
@@ -78,7 +80,7 @@ describe("Instagram unified login", () => {
     expect(decrypt(acc.access_token_enc, KEY)).toBe("PAGE-TOKEN")
 
     // the Page is subscribed to Instagram messages
-    const sub = meta.calls.find((c) => c.url.pathname.endsWith("/me/subscribed_apps"))!
+    const sub = meta.calls.find((c) => c.url.pathname.endsWith("/subscribed_apps"))!
     expect(sub.method).toBe("POST")
     expect(sub.url.searchParams.get("subscribed_fields")).toBe("messages,messaging_postbacks")
     expect(sub.url.searchParams.get("access_token")).toBe("PAGE-TOKEN")
@@ -103,6 +105,18 @@ describe("Instagram unified login", () => {
     expect(r).toEqual({ ok: false, error: "noaccount" })
   })
 
+  it("connects an Instagram account shared through a business portfolio (no Page)", async () => {
+    const meta = fakeMeta({ pages: [], assigned: [{ id: "17841499999999999", username: "rick.10x" }] })
+    const r = await run(meta, await user(db))
+    expect(r).toEqual({ ok: true, accounts: ["rick.10x"], subscribed: 1 })
+    const [acc] = await db.query<{ ig_user_id: string; access_token_enc: Uint8Array }>(`select ig_user_id, access_token_enc from ig_accounts`)
+    expect(acc.ig_user_id).toBe("17841499999999999")
+    // the account is reached with the user token and subscribed by its own id
+    expect(decrypt(acc.access_token_enc, KEY)).toBe("LONG-USER")
+    const sub = meta.calls.find((c) => c.url.pathname.endsWith("/subscribed_apps"))!
+    expect(sub.url.pathname).toBe("/v23.0/17841499999999999/subscribed_apps")
+  })
+
   it("keeps the account but does not mark webhooks when the subscription fails", async () => {
     const r = await run(fakeMeta({ subscribeFails: true }), await user(db))
     expect(r).toMatchObject({ ok: true, subscribed: 0 })
@@ -115,7 +129,7 @@ describe("Instagram unified login", () => {
     const c = httpInstagramFb("v23.0", meta.impl)
     await c.sendMessage("PAGE-TOKEN", "17841400000000001", { comment_id: "C1" }, { text: "Oi" })
     const send = meta.calls[0]
-    expect(send.url.pathname).toBe("/v23.0/me/messages")
+    expect(send.url.pathname).toBe("/v23.0/17841400000000001/messages")
     expect(send.url.searchParams.get("access_token")).toBe("PAGE-TOKEN")
     expect(send.body).toEqual({ recipient: { comment_id: "C1" }, message: { text: "Oi" } })
     await c.replyToComment("PAGE-TOKEN", "C1", "Te mandei no direct")
