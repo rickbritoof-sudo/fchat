@@ -15,6 +15,7 @@ import { decrypt } from "./crypto"
 import { fail, object, type Actor, type Res } from "./coordinator-agents"
 import { AdsError, type AdsClient, type MetaAdSet, type MetaCampaign } from "./meta-ads"
 import { decide, getPolicy, logAction } from "./meta-ads-policy"
+import { adGate } from "./switches"
 
 type Deps = { db: Db; encKey: string; ads: AdsClient }
 export type TargetType = "campaign" | "adset" | "ad"
@@ -121,6 +122,8 @@ export async function requestChangeApi(deps: Deps, actor: Actor, targetType: Tar
   if ("status" in ctx) return ctx
   const plan: Planned = { targetType, targetId, change }
   const kind = op === "status" ? (change.op === "status" && change.status === "ACTIVE" ? "activate" : "pause") : "budget"
+  const off = await adGate(deps.db, actor.userId, adAccountId, false)
+  if (off) return fail(403, off.code, off.message)
   const policy = await getPolicy(deps.db, actor.userId, adAccountId)
   const base = { userId: actor.userId, adAccountId, kind, targetType, targetId, requestedBy: "coordinator" as const, keyName: actor.keyName, reason, payload: plan }
 
@@ -132,6 +135,13 @@ export async function requestChangeApi(deps: Deps, actor: Actor, targetType: Tar
   }
   if (!m) return fail(404, "not_found", `${targetType} not found in this ad account`)
   const willSpend = spends(plan, m.before)
+  if (willSpend) {
+    const g = await adGate(deps.db, actor.userId, adAccountId, true)
+    if (g) {
+      await logAction(deps.db, { ...base, status: "blocked", before: m.before, error: g.code })
+      return fail(422, g.code, g.message)
+    }
+  }
   const d = decide(policy, { spends: willSpend, dailyBudgetAfter: willSpend ? m.totalAfter : undefined })
   const numbers = { dailyTotalBefore: m.totalBefore, dailyTotalAfter: m.totalAfter, dailyCap: policy.dailyCap, monthlyCap: policy.monthlyCap }
   if (d.verdict === "blocked") {
@@ -183,6 +193,12 @@ export async function decideAction(deps: Deps, userId: string, actionId: string,
     }
     const policy = await getPolicy(deps.db, userId, a.ad_account_id)
     const willSpend = spends(plan, m.before)
+    // the owner said yes, but a switch turned off since then still stops it
+    const g = await adGate(deps.db, userId, a.ad_account_id, willSpend)
+    if (g) {
+      await finish("blocked", { error: g.code })
+      return { ok: false, status: "blocked", error: g.code }
+    }
     // the owner said yes: only the caps can still stop it
     const d = decide({ ...policy, autonomy: "auto" }, { spends: willSpend, dailyBudgetAfter: willSpend ? m.totalAfter : undefined })
     if (d.verdict === "blocked") {

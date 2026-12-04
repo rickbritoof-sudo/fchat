@@ -33,6 +33,8 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `GET /crm/pipeline`, `GET /contacts/{id}/timeline`, `GET /activity` | **feito** (fase E, leitura) |
 | `POST /contacts/{id}/card`, `POST /contacts/{id}/tags` | **feito** (fase E, escrita aprovada pelo dono em 04/12) |
 | `GET /accounts/{id}/posts`, `GET /accounts/{id}/posts/{postId}` | **feito** (painel de posts, fase 1, só leitura) |
+| `POST /accounts/{id}/posts`, `POST .../posts/{postId}/approve`, `DELETE .../posts/{postId}`, `GET` e `PATCH /accounts/{id}/switches` | **feito** (painel de posts, fase 2) |
+| `POST .../posts/{postId}/publish`, `/schedule`, `/cancel-schedule` | fases 3 e 4 (ainda não existem) |
 | `POST /crm/sync` | não aprovado agora (só quando houver CRM externo) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
@@ -377,6 +379,26 @@ Escrita (criar rascunho, aprovar, publicar, agendar) e interruptores vêm nas fa
 
 ### `GET /accounts/{accountId}/posts/{postId}`
 `{ ok, post: { ...campos acima, preview: { type, accountId, caption, mediaUrls }, attemptsLog: [{ ok, error, at }] } }`. A prévia usa só o rascunho: legenda e depois hashtags, nada inventado.
+
+### Fase 2: rascunho, aprovação e interruptores
+Tudo com chave de escrita (chave `read` → `403 read_only_key`). Cada ação entra em `GET /activity` / `coordinator_audit` (`post.create`, `post.approve`, `post.delete`, `switch.set`).
+
+**`POST /accounts/{accountId}/posts`** `{ type: image|video|reel|carousel, mediaUrls: [https…], caption?, hashtags?: "#a #b" | ["a","b"], firstComment?, scheduledAt? }`
+Nasce sempre `draft`. Mídia só por link público https (jpg/jpeg para imagem; mp4/mov para vídeo e Reel; carrossel de 2 a 10 itens, imagem ou vídeo; nunca upload). Legenda + hashtags até 2200 caracteres, até 30 hashtags, hashtag só letras/números/_. Inválido → `422 validation` com o motivo e nada é salvo. `scheduledAt` (futuro, ISO) só é guardado; vale quando o post for aprovado e agendado (fase 4). Tamanho e duração do arquivo a Meta confere na publicação (fase 3). Resposta: `{ ok, post }`.
+
+**`POST /accounts/{accountId}/posts/{postId}/approve`** `{ confirmedByOwner: true }` (sem ele → `422 owner_confirmation_required`). Só `draft` → `approved` (outro estado → `409 invalid_state`). Aprovar **não publica**. Registra quem aprovou e quando.
+
+**`DELETE /accounts/{accountId}/posts/{postId}`** apaga rascunho, aprovado, agendado ou falho. Publicado → `422 invalid_state` (continua na rede).
+
+**`GET /accounts/{accountId}/switches`** → `{ accountId, switches: { automation, posts, ads, publishing }, explicit: {…}, defaults: {…} }`. `explicit` diz se alguém já ligou/desligou ou se é o padrão.
+**`PATCH /accounts/{accountId}/switches`** `{ module, enabled, confirmedByOwner: true }` → mesma resposta do GET. Sem confirmação → 422.
+
+Interruptores por conta (`account_switches`; 1 conta nunca afeta outra):
+- `automation`: desligado, as automações de comentário/DM continuam salvas mas não disparam (comentário vira "ignorado", toque em botão não avança fluxo, passos agendados esperam). A IA de atendimento é outro módulo e segue.
+- `posts`: desligado, post aprovado não publica nem agenda.
+- `ads`: desligado, o Coordenador não cria nem altera anúncio da conta de anúncios vinculada a essa conta (`403 ads_disabled`). Conta de anúncios sem vínculo não tem interruptor para ler.
+- `publishing` (mestre): desligado, nada é publicado por nenhum módulo, mesmo aprovado. Em anúncios vale para ligar e para subir orçamento (`422 publishing_disabled`; aprovação pendente fica `blocked`).
+- Padrão sem registro: `automation` e `ads` ligados (comportamento de hoje); `posts` e `publishing` **desligados**. O mestre foi ligado pela migration só nas contas cujo anúncio vinculado já ligou algo ou mudou orçamento. Publicar exige mestre ligado **e** aprovação do item; `posts` também precisa estar ligado para posts. Com o mestre desligado, rascunhos continuam permitidos.
 
 ## Meta Ads — leitura e criação pausada
 
