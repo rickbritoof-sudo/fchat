@@ -21,8 +21,8 @@ export type Res = { status: number; body: unknown }
 export type Actor = { userId: string; keyId: string | null; keyName: string }
 
 const UUID = /^[0-9a-f-]{36}$/i
-const fail = (status: number, code: string, message: string): Res => ({ status, body: { ok: false, error: { code, message } } })
-const object = (raw: unknown) => (raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null)
+export const fail = (status: number, code: string, message: string): Res => ({ status, body: { ok: false, error: { code, message } } })
+export const object = (raw: unknown) => (raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null)
 
 type Col = { col: string; kind: "text" | "int" | "bool" | "mode"; max?: number }
 
@@ -85,7 +85,7 @@ function readPatch(b: Record<string, unknown>, creating: boolean): Patch | Res {
   return { set, sensitive }
 }
 
-const isRes = (x: unknown): x is Res => typeof x === "object" && x !== null && "status" in x && "body" in x
+export const isRes = (x: unknown): x is Res => typeof x === "object" && x !== null && "status" in x && "body" in x
 
 const SNAPSHOT_COLS = Object.entries(FIELDS)
   .map(([k, f]) => `${f.col} "${k}"`)
@@ -124,7 +124,7 @@ async function agentView(db: Db, userId: string, id: string) {
   return { id, name: row?.name ?? "", ...s, accounts }
 }
 
-async function agentOr(db: Db, userId: string, raw: string): Promise<{ id: string } | Res> {
+export async function agentOr(db: Db, userId: string, raw: string): Promise<{ id: string } | Res> {
   const id = UUID.test(raw) ? await ownAgent(db, userId, raw) : null
   if (id === raw) return { id }
   if (UUID.test(raw)) {
@@ -134,7 +134,7 @@ async function agentOr(db: Db, userId: string, raw: string): Promise<{ id: strin
   return fail(404, "not_found", "agent not found")
 }
 
-const needsOwner = (fields: string[]) =>
+export const needsOwner = (fields: string[]) =>
   fail(422, "owner_confirmation_required", `${fields.join(" and ")} need the owner's yes: send { confirmedByOwner: true } only after the owner said yes`)
 
 export async function createAgentApi(db: Db, a: Actor, raw: unknown): Promise<Res> {

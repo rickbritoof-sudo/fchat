@@ -27,7 +27,8 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `GET /contacts`, `GET /contacts/{id}` | **feito** (fase A) |
 | `POST /agents`, `PATCH /agents/{id}`, `DELETE /agents/{id}` | **feito** (fase B) |
 | `POST /agents/{id}/link` e `/unlink` | **feito** (fase B) |
-| Fases C–E (gatilhos e automações, envio, CRM) | planejado, uma fase por vez, cada uma com aprovação do dono |
+| `POST /agents/{id}/triggers`, `PATCH` e `DELETE /agents/{id}/triggers/{triggerId}` | **feito** (fase C2) |
+| Fase C3 (automações), D (envio), E (CRM) | planejado, uma fase por vez, cada uma com aprovação do dono |
 | `POST /crm/sync` | planejado, só quando o CRM existir (a migration 0014 já deixa o banco pronto) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
@@ -201,6 +202,37 @@ Cada agente tem `learningMode` (aparece em `GET /agents/{id}`): `manual` (padrã
 - Correções da equipe continuam entrando ativas na hora; lições do Coordenador seguem o modo do agente (ver `POST /lessons`).
 - Lições têm agora `source: "auto"`, `risk`, `autoActivated`, `reason` (`draft:`, `blocked:`, `consolidated:`, `undone:`) e `undoneAt`. Aprovar um rascunho `auto` usa o mesmo `POST /lessons/{id}/approve`.
 - Consolidação: duplicatas aprendidas pela IA são desligadas e, acima de 60 lições ativas, as mais antigas aprendidas pela IA saem primeiro. Lições da equipe nunca são desligadas sozinhas.
+
+## Fase C2 — gatilhos da IA (escrita)
+
+Exige chave de leitura e escrita. Os gatilhos são de um agente; o de outro agente dá 404.
+**Um gatilho nasce desligado.** Ligar (`enabled: true`, na criação ou no PATCH) exige
+`{ "confirmedByOwner": true }`; desligar não. Cada mudança fica em `coordinator_audit`
+(`trigger.create`, `trigger.update`, `trigger.delete`, com antes e depois).
+
+Campos: `kind` (`keyword` padrão | `story_reply` | `story_mention`), `keywords` (lista; só em
+`keyword`; normalizadas sem acento e minúsculas; 1 a 20), `instruction` (obrigatória, até 1000),
+`linkUrl` (`https://` completo, opcional), `linkTitle` (obrigatório com `linkUrl`, até 20),
+`enabled`. Nada é cortado calado: acima do limite dá `422 limit`; campo desconhecido dá
+`422 validation`.
+
+Travas de conteúdo na `instruction` (as mesmas das lições aprendidas), `422 forbidden_content`:
+não promete resultado, não diagnostica, não traz preço que não está na base de conhecimento do
+agente, não traz link/telefone/e-mail/@ no texto (o link vai em `linkUrl`) e não manda a IA
+ignorar as regras. Assim o coordenador não inventa oferta.
+
+Conflitos: a mesma palavra em dois gatilhos do mesmo agente dá `422 keyword_conflict` (o mais
+antigo sempre ganharia). No máximo 30 gatilhos de palavra por agente (`422 limit`). Story tem
+um gatilho por tipo e agente: criar outro dá `409 trigger_exists` (mude com PATCH).
+
+### `POST /agents/{id}/triggers`
+Resposta 201 `{ trigger }` no formato de `GET /agents/{id}/triggers`.
+
+### `PATCH /agents/{id}/triggers/{triggerId}`
+Muda só os campos enviados; o `kind` não muda. `linkUrl: ""` tira o botão. Resposta `{ trigger }`.
+
+### `DELETE /agents/{id}/triggers/{triggerId}`
+Resposta `{ id, deleted: true }`.
 
 ## Migration 0014 (feita) e CRM pelo telefone
 
