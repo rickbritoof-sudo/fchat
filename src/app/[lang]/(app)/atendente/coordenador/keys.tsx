@@ -41,7 +41,6 @@ export function Keys({ keys, apiUrl }: { keys: KeyView[]; apiUrl: string }) {
   const [scope, setScope] = useState<"read" | "write">("read")
   const [fresh, setFresh] = useState<string | null>(null)
   const [pending, start] = useTransition()
-  const example = `curl ${apiUrl}/health \\\n  -H "Authorization: Bearer ${fresh ?? "<" + a.coordKeyPlaceholder + ">"}"`
 
   return (
     <div className="grid gap-4">
@@ -129,11 +128,7 @@ export function Keys({ keys, apiUrl }: { keys: KeyView[]; apiUrl: string }) {
           <code className="break-all rounded bg-muted px-2 py-1 text-xs">{apiUrl}</code>
           <CopyButton value={apiUrl} label={a.coordKeyCopyAddress} />
         </div>
-        <p className="text-muted-foreground">{a.coordKeyExample}</p>
-        <pre className="overflow-x-auto rounded bg-muted p-2 text-xs">{example}</pre>
-        <div>
-          <CopyButton value={example} label={a.coordKeyCopyExample} />
-        </div>
+        <p className="text-muted-foreground">{a.coordKeyHelp}</p>
       </div>
     </div>
   )
