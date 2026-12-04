@@ -31,7 +31,8 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `POST /automations`, `PATCH /automations/{id}`, `POST /automations/{id}/activate`, `/pause`, `/test` | **feito** (fase C3) |
 | `POST /contacts/{id}/send`, `POST /comments/{id}/reply` | **feito** (fase D) |
 | `GET /crm/pipeline`, `GET /contacts/{id}/timeline`, `GET /activity` | **feito** (fase E, leitura) |
-| Escrita no CRM (mover card, etiquetas, `POST /crm/sync`) | aguarda aprovação do dono |
+| `POST /contacts/{id}/card`, `POST /contacts/{id}/tags` | **feito** (fase E, escrita aprovada pelo dono em 04/12) |
+| `POST /crm/sync` | não aprovado agora (só quando houver CRM externo) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
 
@@ -316,6 +317,23 @@ O que aconteceu na conta desde `since` (ISO; padrão: últimas 24 h): `{ account
 comments: { total, byAutomation, byAi, sentToDm, unanswered }, events: [...] }`. Eventos, do
 mais novo ao mais antigo: `contact.created` (com `origin: { channel, keyword, postId }`) e
 `card.moved|won|lost|reopened|note` (com `contactId`, `username`, `by`, `fromStage`, `toStage`).
+
+## Fase E — escrita no CRM (aprovada pelo dono em 04/12)
+
+Exige chave de leitura e escrita e `{ "confirmedByOwner": true }`. Sempre na conta do contato;
+cada mudança fica em `coordinator_audit` com antes e depois.
+
+### `POST /contacts/{id}/card`
+Corpo `{ stageId, lostReason?, expectedUpdatedAt?, confirmedByOwner }`. Move o card da pessoa
+para uma etapa do funil **da conta dela** (etapa de outra conta: 404). Etapa de perda exige
+`lostReason` (até 200, `422 reason_required`). Com `expectedUpdatedAt` (o `updatedAt` lido),
+se o card mudou nesse meio tempo responde `409 stale`. Conta como movimento de pessoa
+(`by: human`). Resposta `{ contactId, accountId, card: { id, stageId, stage, status, updatedAt } }`.
+
+### `POST /contacts/{id}/tags`
+Corpo `{ add?: [], remove?: [], confirmedByOwner }` (até 10 em cada). Nomes normalizados em
+minúsculas. A etiqueta é da conta do contato. Etiqueta tirada não volta sozinha pela IA.
+Resposta `{ contactId, accountId, tags }`.
 
 ## Migration 0014 (feita) e CRM pelo telefone
 
