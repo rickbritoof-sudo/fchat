@@ -364,3 +364,25 @@ Resposta `{ contactId, accountId, tags }`.
 - O modelo entra num único lugar (`openrouter.ts`); o campo Modelo do painel é um id de modelo de API, nunca o assistente pessoal.
 - Aprendizado segue o modo do agente: em `manual` nada vai ao prompt sem aprovação de uma pessoa; em `semi` e `auto` entra sozinho, com travas de conteúdo, origem e data, e o dono desliga ou exclui em 1 clique.
 - Janela da Meta de 24h; follow-up 1 por janela, nunca depois de 23h, e só para contatos com origem (`source_channel`) e motivo (`source_intent`, o campo «interesse») registrados.
+
+## Meta Ads — só leitura
+
+O dono conecta em **Anúncios** (login do Facebook pedindo só `ads_read`) e vincula cada conta de
+anúncio a uma conta conectada, para os números nunca se misturarem. Não existe endpoint que crie,
+mude, pause ou ative nada nos anúncios: escrita (campanha, orçamento) é outra etapa e só com
+aprovação explícita do dono antes de qualquer gasto.
+
+### `GET /ads/accounts?accountId=`
+`{ connected, expiresAt, adAccounts: [{ id: "act_…", name, currency, accountId, status }] }`. Com
+`accountId`, só as contas de anúncio vinculadas a essa conta conectada.
+
+### `GET /ads/campaigns?adAccountId=act_…&period=today|last_7d|last_30d`
+Lido na hora da Meta: `{ adAccountId, name, currency, accountId, period, totals { spend,
+impressions, clicks }, campaigns: [{ id, name, status, objective, dailyBudget, lifetimeBudget,
+spend, impressions, reach, clicks, result { type, count, costPer } }] }`. Valores na moeda da conta
+(orçamento já dividido dos centavos; `null` quando o orçamento fica nos conjuntos). `result` é a
+primeira ação que existir nesta ordem: conversa iniciada no direct, lead, lead do formulário, lead
+do pixel, clique no link. O alcance não é somado entre campanhas (a mesma pessoa vê várias).
+Erros: `422 validation`, `404` (conta de anúncio de outro dono ou não listada), `409 not_connected`,
+`409 meta_login_expired` (o login de 60 dias venceu: o dono conecta de novo), `409 meta_permission`,
+`502 meta_error`. O token nunca aparece nas respostas.

@@ -12,6 +12,7 @@ import {
   KanbanIcon,
   LinkIcon,
   LogOutIcon,
+  MegaphoneIcon,
   MenuIcon,
   RefreshCwIcon,
   SettingsIcon,
@@ -40,6 +41,7 @@ export const NAV = [
   { href: "/contacts", label: "navContacts", icon: UsersIcon },
   { href: "/funil", label: "navFunnel", icon: KanbanIcon },
   { href: "/painel", label: "navPanel", icon: ChartColumnIcon },
+  { href: "/anuncios", label: "navAds", icon: MegaphoneIcon },
   { href: "/settings", label: "navSettings", icon: SettingsIcon },
 ] as const
 

@@ -1,0 +1,198 @@
+import Link from "next/link"
+import { Suspense } from "react"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { Banner } from "@/components/mc/feedback"
+import { Page, PageHeader } from "@/components/mc/page-header"
+import { cn } from "@/lib/utils"
+import { fmt, intlLocale } from "@/lib/i18n/locale"
+import { getDb } from "@/server/db"
+import { env } from "@/server/env"
+import { secrets } from "@/server/config"
+import { getT, pageTitle } from "@/server/i18n"
+import { requireUser } from "@/server/session"
+import { ADS_PERIODS, AdsError, adsReport, adsState, httpAds, type AdsPeriod, type CampaignRow } from "@/server/meta-ads"
+import { disconnectAction, linkAction } from "./actions"
+
+export const generateMetadata = pageTitle((t) => t.ads.title)
+
+type Params = { ad?: string; p?: string; error?: string }
+
+function Pills({ items }: { items: { href: string; label: string; on: boolean }[] }) {
+  return (
+    <nav className="flex flex-wrap gap-1">
+      {items.map((i) => (
+        <Link
+          key={i.href}
+          href={i.href}
+          aria-current={i.on ? "page" : undefined}
+          className={cn("rounded-full border px-3 py-1 text-sm hover:bg-muted", i.on && "border-primary bg-primary text-primary-foreground hover:bg-primary-hover")}
+        >
+          {i.label}
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
+async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
+  const q = await searchParams
+  const user = await requireUser()
+  const db = await getDb()
+  const { locale, t: all } = await getT()
+  const t = all.ads
+  const errorText = (k: string) => (t as Record<string, string>)[`err_${k}`]
+  const state = await adsState(db, user.id)
+  const banner = q.error && errorText(q.error) ? <Banner tone="warning" title={errorText(q.error)} /> : null
+
+  if (!state.connected) {
+    return (
+      <div className="grid gap-4">
+        {banner}
+        <section className="grid max-w-xl gap-3 rounded-md bg-card p-5 shadow-card">
+          <h2 className="font-semibold">{t.connectTitle}</h2>
+          <p className="text-sm text-muted-foreground">{t.connectText}</p>
+          <a href="/api/meta-ads/connect" className={cn(buttonVariants(), "w-fit")}>
+            {t.connect}
+          </a>
+          <p className="text-xs text-muted-foreground">{t.readOnly}</p>
+        </section>
+      </div>
+    )
+  }
+
+  const igAccounts = await db.query<{ id: string; username: string }>(`select id, username from ig_accounts where user_id = $1 order by created_at`, [user.id])
+  const current = state.accounts.find((a) => a.id === q.ad) ?? state.accounts[0]
+  const period: AdsPeriod = (ADS_PERIODS as readonly string[]).includes(q.p ?? "") ? (q.p as AdsPeriod) : "last_7d"
+  const href = (ad: string, p: AdsPeriod) => `/anuncios?ad=${ad}&p=${p}`
+  const dateFmt = new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium" })
+  const money = (n: number, currency: string | null) =>
+    currency ? new Intl.NumberFormat(intlLocale(locale), { style: "currency", currency }).format(n) : n.toFixed(2)
+  const int = (n: number) => n.toLocaleString(intlLocale(locale))
+
+  let report: Awaited<ReturnType<typeof adsReport>> | null = null
+  let failure: string | null = null
+  if (current) {
+    try {
+      report = await adsReport({ db, ads: httpAds(env.apiVersion()), encKey: await secrets.tokenEncKey() }, user.id, current.id, period)
+    } catch (e) {
+      failure = e instanceof AdsError ? (e.kind === "other" ? fmt(t.err_other, { message: e.message.slice(0, 200) }) : errorText(e.kind)) : fmt(t.err_other, { message: "" })
+    }
+  }
+  const resultLabel = (r: CampaignRow["result"]) =>
+    !r ? "—" : `${int(r.count)} ${r.type.includes("messaging") ? t.result_messaging : r.type === "link_click" ? t.result_link_click : t.result_lead}`
+  const budget = (c: CampaignRow, cur: string | null) =>
+    c.dailyBudget != null ? fmt(t.budgetDaily, { n: money(c.dailyBudget, cur) }) : c.lifetimeBudget != null ? fmt(t.budgetLifetime, { n: money(c.lifetimeBudget, cur) }) : t.budgetAdSets
+
+  return (
+    <div className="grid gap-4">
+      {banner}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+        <span>{fmt(t.connectedAs, { name: state.name ?? "Meta", date: state.expiresAt ? dateFmt.format(state.expiresAt) : "—" })}</span>
+        <div className="flex gap-2">
+          <a href="/api/meta-ads/connect" className={buttonVariants({ size: "sm", variant: "outline" })}>
+            {t.reconnect}
+          </a>
+          <form action={disconnectAction}>
+            <Button size="sm" variant="ghost" type="submit">
+              {t.disconnect}
+            </Button>
+          </form>
+        </div>
+      </div>
+
+      {state.accounts.length > 1 && (
+        <Pills items={state.accounts.map((a) => ({ href: href(a.id, period), label: a.name || a.id, on: a.id === current?.id }))} />
+      )}
+
+      {current && (
+        <form action={linkAction} className="flex flex-wrap items-end gap-2 rounded-md bg-card p-4 shadow-card">
+          <input type="hidden" name="adAccountId" value={current.id} />
+          <label className="grid gap-1 text-sm font-medium">
+            {t.linkTo} · {current.name || current.id}
+            <select name="igAccountId" defaultValue={current.igAccountId ?? ""} className="h-9 rounded-lg border border-input bg-card px-3 text-sm font-normal">
+              <option value="">{t.notLinked}</option>
+              {igAccounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  @{a.username}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button size="sm" type="submit">
+            {t.link}
+          </Button>
+          <p className="basis-full text-xs text-muted-foreground">{t.linkHint}</p>
+        </form>
+      )}
+
+      {current && (
+        <Pills
+          items={ADS_PERIODS.map((p) => ({ href: href(current.id, p), label: p === "today" ? t.periodToday : p === "last_7d" ? t.period7 : t.period30, on: p === period }))}
+        />
+      )}
+
+      {failure && <Banner tone="warning" title={failure} />}
+      {report && "campaigns" in report && (
+        <>
+          <div className="grid grid-cols-3 gap-3">
+            {[
+              [t.spend, money(report.totals.spend, report.currency)],
+              [t.impressions, int(report.totals.impressions)],
+              [t.clicks, int(report.totals.clicks)],
+            ].map(([label, value]) => (
+              <div key={label} className="grid gap-1 rounded-md bg-card p-4 shadow-card">
+                <span className="text-xs text-muted-foreground">{label}</span>
+                <span className="text-xl tabular-nums">{value}</span>
+              </div>
+            ))}
+          </div>
+          {report.campaigns.length ? (
+            <div className="overflow-x-auto rounded-md bg-card shadow-card">
+              <table className="w-full text-sm">
+                <thead className="text-left text-xs text-muted-foreground">
+                  <tr>
+                    {[t.campaign, t.status, t.budget, t.spend, t.reach, t.clicks, t.result, t.costPer].map((h) => (
+                      <th key={h} className="px-3 py-2 font-medium">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.campaigns.map((c) => (
+                    <tr key={c.id} className="border-t border-border">
+                      <td className="px-3 py-2">{c.name}</td>
+                      <td className="px-3 py-2 text-xs">{c.status ?? "—"}</td>
+                      <td className="px-3 py-2">{budget(c, report.currency)}</td>
+                      <td className="px-3 py-2 tabular-nums">{money(c.spend, report.currency)}</td>
+                      <td className="px-3 py-2 tabular-nums">{int(c.reach)}</td>
+                      <td className="px-3 py-2 tabular-nums">{int(c.clicks)}</td>
+                      <td className="px-3 py-2">{resultLabel(c.result)}</td>
+                      <td className="px-3 py-2 tabular-nums">{c.result?.costPer != null ? money(c.result.costPer, report.currency) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">{t.noCampaigns}</p>
+          )}
+        </>
+      )}
+      <p className="text-xs text-muted-foreground">{t.readOnly}</p>
+    </div>
+  )
+}
+
+export default async function AdsPage({ searchParams }: PageProps<"/[lang]/anuncios">) {
+  const { t } = await getT()
+  return (
+    <Page>
+      <PageHeader title={t.ads.title} description={t.ads.description} />
+      <Suspense fallback={<Skeleton className="h-64 bg-muted" />}>
+        <Ads searchParams={searchParams as Promise<Params>} />
+      </Suspense>
+    </Page>
+  )
+}
