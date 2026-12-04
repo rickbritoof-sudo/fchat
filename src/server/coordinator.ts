@@ -26,6 +26,7 @@ import { findKey, hasActiveKeys, type KeyScope } from "./coordinator-keys"
 import { createAgentApi, deleteAgentApi, linkAccountApi, unlinkAccountApi, updateAgentApi, type Actor } from "./coordinator-agents"
 import { createTriggerApi, deleteTriggerApi, updateTriggerApi } from "./coordinator-triggers"
 import { replyCommentApi, sendDmApi } from "./coordinator-send"
+import { accountPostRead, accountPostsRead } from "./coordinator-posts"
 import { activityRead, contactTimelineRead, pipelineRead } from "./coordinator-crm"
 import { changeTagsApi, moveCardApi } from "./coordinator-crm-write"
 import { activateAutomationApi, createAutomationApi, pauseAutomationApi, testAutomationApi, updateAutomationApi } from "./coordinator-automations"
@@ -174,6 +175,9 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (get && a === "agents" && b && c === "triggers" && req.path.length === 3) return agentTriggersRead(db, userId, b)
   // phase A (read only, per account): see coordinator-read.ts
   if (get && a === "accounts" && !b) return listAccountsRead(db, userId)
+  // posts panel, phase 1 (per account): see coordinator-posts.ts
+  if (get && a === "accounts" && b && c === "posts" && req.path.length === 3) return accountPostsRead(db, userId, b, req.query)
+  if (get && a === "accounts" && b && c === "posts" && req.path.length === 4) return accountPostRead(db, userId, b, req.path[3])
   if (get && a === "accounts" && b && !c) return accountDetailRead(db, userId, b)
   if (get && a === "automations" && !b) return listAutomationsRead(db, userId, req.query)
   if (get && a === "automations" && b && !c) return automationDetailRead(db, userId, b)

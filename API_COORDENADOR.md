@@ -32,6 +32,7 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `POST /contacts/{id}/send`, `POST /comments/{id}/reply` | **feito** (fase D) |
 | `GET /crm/pipeline`, `GET /contacts/{id}/timeline`, `GET /activity` | **feito** (fase E, leitura) |
 | `POST /contacts/{id}/card`, `POST /contacts/{id}/tags` | **feito** (fase E, escrita aprovada pelo dono em 04/12) |
+| `GET /accounts/{id}/posts`, `GET /accounts/{id}/posts/{postId}` | **feito** (painel de posts, fase 1, só leitura) |
 | `POST /crm/sync` | não aprovado agora (só quando houver CRM externo) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
@@ -364,6 +365,18 @@ Resposta `{ contactId, accountId, tags }`.
 - O modelo entra num único lugar (`openrouter.ts`); o campo Modelo do painel é um id de modelo de API, nunca o assistente pessoal.
 - Aprendizado segue o modo do agente: em `manual` nada vai ao prompt sem aprovação de uma pessoa; em `semi` e `auto` entra sozinho, com travas de conteúdo, origem e data, e o dono desliga ou exclui em 1 clique.
 - Janela da Meta de 24h; follow-up 1 por janela, nunca depois de 23h, e só para contatos com origem (`source_channel`) e motivo (`source_intent`, o campo «interesse») registrados.
+
+## Painel de posts (fase 1: leitura)
+
+Posts ficam na tabela `social_posts`, sempre de uma conta conectada. Tudo filtrado por conta e dono; post de outra conta → 404.
+Escrita (criar rascunho, aprovar, publicar, agendar) e interruptores vêm nas fases 2–4. Nada publica sem aprovação do dono.
+
+### `GET /accounts/{accountId}/posts?status=draft,approved&limit=50&cursor=`
+`status` aceita uma lista de `draft | approved | scheduled | published | failed` (outro valor → 422). `limit` padrão 50, máx. 100. Cursor opaco: use o `next` da resposta (inválido → 422).
+`{ ok, accountId, posts: [{ id, accountId, type: image|video|reel|carousel, mediaUrls, caption, hashtags, firstComment, status, scheduledAt, approvedBy, approvedAt, attempts, error, mediaId, permalink, publishedAt, createdBy: panel|coordinator, createdAt }], next }`
+
+### `GET /accounts/{accountId}/posts/{postId}`
+`{ ok, post: { ...campos acima, preview: { type, accountId, caption, mediaUrls }, attemptsLog: [{ ok, error, at }] } }`. A prévia usa só o rascunho: legenda e depois hashtags, nada inventado.
 
 ## Meta Ads — leitura e criação pausada
 
