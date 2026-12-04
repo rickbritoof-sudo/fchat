@@ -1,7 +1,7 @@
-// Coordinator API, Meta Ads: READ ONLY. The ad accounts the owner connected and, for one of
+// Coordinator API, Meta Ads: reading. The ad accounts the owner connected and, for one of
 // them, campaigns, ad sets or ads with spend, leads, conversations and cost per each, for a
-// period, read live from Meta. There is no endpoint that creates, changes, pauses or turns on
-// anything in Ads.
+// period, read live from Meta. Creating (always paused) is in meta-ads-write.ts; nothing here
+// turns on, publishes or changes a budget.
 
 import type { Db } from "./db"
 import { env } from "./env"

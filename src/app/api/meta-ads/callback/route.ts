@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
       return back(`error=${r.error}`)
     }
     await saveConnectDetail(null)
-    await saveConnection(await getDb(), await secrets.tokenEncKey(), user.id, token, ADS_TOKEN_SECONDS, r.name, r.accounts)
+    await saveConnection(await getDb(), await secrets.tokenEncKey(), user.id, token, ADS_TOKEN_SECONDS, r.name, r.accounts, r.scopes)
     const res = back("connected=1")
     res.cookies.delete("ads_oauth_state")
     return res

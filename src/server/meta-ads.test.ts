@@ -32,6 +32,9 @@ function fakeAds(): AdsClient & { calls: string[]; fail?: AdsError } {
         { id: "c2", name: "Parada", effective_status: "PAUSED" },
       ]
     },
+    async create() {
+      throw new Error("no writes in read tests")
+    },
     async adsets() {
       return [
         { id: "s1", name: "Público A", campaign_id: "c1", effective_status: "ACTIVE", daily_budget: "2000", optimization_goal: "CONVERSATIONS" },
@@ -220,15 +223,24 @@ describe("Meta Ads, read only", () => {
       expect(body(r).error.code).toBe("meta_login_expired")
     })
 
-    it("there is no way to write in Ads", async () => {
+    it("with only ads_read nothing can be created, and nothing turns on or changes a budget here", async () => {
       const r = await handleCoordinator(deps, {
         method: "POST",
         path: ["ads", "campaigns"],
         query: new URLSearchParams(),
-        body: { confirmedByOwner: true },
+        body: { adAccountId: "act_111", name: "X", objective: "OUTCOME_LEADS" },
         authorization: `Bearer ${SECRET}`,
       })
-      expect(r.status).toBe(404)
+      expect(r.status).toBe(409)
+      expect(body(r).error.code).toBe("meta_write_permission")
+      const patch = await handleCoordinator(deps, {
+        method: "PATCH",
+        path: ["ads", "campaigns", "c1"],
+        query: new URLSearchParams(),
+        body: { status: "ACTIVE", confirmedByOwner: true },
+        authorization: `Bearer ${SECRET}`,
+      })
+      expect(patch.status).not.toBe(200)
     })
   })
 })
@@ -257,7 +269,7 @@ describe("Meta Ads, what the login gave", () => {
       throw new AdsError("(#200) missing permission access_token=abc", 200)
     }
     const r = await discoverAdAccounts(ads, app, "tok")
-    expect(r).toEqual({ ok: true, name: null, accounts: [{ id: "act_222", name: "X" }] })
+    expect(r).toEqual({ ok: true, name: null, accounts: [{ id: "act_222", name: "X" }], scopes: ["ads_read"] })
   })
 
   it("keeps Meta's message without the token when nothing can be read", async () => {

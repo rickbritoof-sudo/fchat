@@ -4,8 +4,10 @@
 // The handler is a pure function of the request so it is tested without HTTP.
 
 import { ownerReport } from "./owner-report"
+import { createAdApi, createAdSetApi, createCampaignApi } from "./meta-ads-write"
+import { httpAds, type AdsClient } from "./meta-ads"
+import { env } from "./env"
 import { adAccountsRead, adActionsRead, adCampaignsRead, adPolicyRead, adReportRead } from "./coordinator-ads"
-import type { AdsClient } from "./meta-ads"
 import { webhookDiagnostics } from "./webhook-diagnostics"
 import type { InstagramClient } from "./instagram"
 import {
@@ -190,6 +192,12 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (get && a === "ads" && b === "report" && !c) return adReportRead({ db, encKey: deps.encKey, ads: deps.ads }, userId, req.query) as Promise<CoordinatorResponse>
   if (get && a === "ads" && b === "policy" && !c) return adPolicyRead(db, userId, req.query) as Promise<CoordinatorResponse>
   if (get && a === "ads" && b === "actions" && !c) return adActionsRead(db, userId, req.query) as Promise<CoordinatorResponse>
+  // Meta Ads, creation: always PAUSED, under the owner's rules (see meta-ads-write.ts)
+  if (post && a === "ads" && ["campaigns", "adsets", "ads"].includes(b ?? "") && !c) {
+    const adsDeps = { db, encKey: deps.encKey, ads: deps.ads ?? httpAds(env.apiVersion()) }
+    const create = b === "campaigns" ? createCampaignApi : b === "adsets" ? createAdSetApi : createAdApi
+    return create(adsDeps, actor, req.body) as Promise<CoordinatorResponse>
+  }
   if (get && a === "diagnostics" && b === "webhook" && !c) {
     const data = await webhookDiagnostics(db, userId, { live: req.query.get("live") === "1", encKey: deps.encKey })
     return ok(data)

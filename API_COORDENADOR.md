@@ -365,12 +365,11 @@ Resposta `{ contactId, accountId, tags }`.
 - Aprendizado segue o modo do agente: em `manual` nada vai ao prompt sem aprovação de uma pessoa; em `semi` e `auto` entra sozinho, com travas de conteúdo, origem e data, e o dono desliga ou exclui em 1 clique.
 - Janela da Meta de 24h; follow-up 1 por janela, nunca depois de 23h, e só para contatos com origem (`source_channel`) e motivo (`source_intent`, o campo «interesse») registrados.
 
-## Meta Ads — só leitura
+## Meta Ads — leitura e criação pausada
 
-O dono conecta em **Anúncios** (login do Facebook pedindo só `ads_read`) e vincula cada conta de
-anúncio a uma conta conectada, para os números nunca se misturarem. Não existe endpoint que crie,
-mude, pause ou ative nada nos anúncios: escrita (campanha, orçamento) é outra etapa e só com
-aprovação explícita do dono antes de qualquer gasto.
+O dono conecta em **Anúncios** (`ads_read` para ler; `ads_management` para o Coordenador criar
+pausado) e vincula cada conta de anúncio a uma conta conectada, para os números nunca se
+misturarem. Nada gasta sem a aprovação do dono: o Coordenador só cria pausado.
 
 ### `GET /ads/accounts?accountId=`
 `{ connected, expiresAt, adAccounts: [{ id: "act_…", name, currency, accountId, status }] }`. Com
@@ -411,3 +410,24 @@ dono muda, na página Anúncios: não há endpoint de escrita para isso.
 Registro do que foi pedido ou feito nessa conta, mais novo primeiro: `{ actions: [{ id, kind,
 targetType, targetId, status (pending|approved|rejected|done|failed|blocked), requestedBy
 (owner|coordinator), keyName, reason, before, after, error, createdAt, decidedAt }] }`.
+
+### Criar (sempre PAUSADO): `POST /ads/campaigns`, `POST /ads/adsets`, `POST /ads/ads`
+Chave de leitura e escrita. Exige que o login da Meta tenha `ads_management` (senão `409
+meta_write_permission`: o dono conecta de novo com uma configuração que a inclua). Antes de chamar
+a Meta, o servidor aplica as regras do dono: `suggest` → `403 autonomy_suggest`; orçamento diário
+acima do teto → `422 cap_exceeded`. Tudo nasce `PAUSED`: nada gasta. Cada tentativa (feita,
+bloqueada ou com erro da Meta) vai para `/ads/actions`. Resposta `201 { id, status: "PAUSED",
+actionId }`. `reason` (opcional) explica o porquê e fica no registro.
+
+- `/ads/campaigns`: `{ adAccountId, name, objective (OUTCOME_LEADS, OUTCOME_ENGAGEMENT,
+  OUTCOME_TRAFFIC, OUTCOME_AWARENESS, OUTCOME_SALES, OUTCOME_APP_PROMOTION), dailyBudget?,
+  specialAdCategories?, reason? }`. Sem `dailyBudget`, o orçamento fica nos conjuntos.
+- `/ads/adsets`: `{ adAccountId, campaignId, name, optimizationGoal, targeting, dailyBudget?,
+  billingEvent? (IMPRESSIONS), bidStrategy? (LOWEST_COST_WITHOUT_CAP), destinationType?,
+  promotedObject?, startTime?, reason? }`. `targeting` e `promotedObject` vão como a Meta define.
+- `/ads/ads`: `{ adAccountId, adsetId, name, creativeId? | creative { pageId, instagramUserId?,
+  message, link (https), imageUrl? | imageHash?, headline?, description?, callToAction? },
+  reason? }`. Com `creative`, o criativo é criado antes do anúncio.
+
+Ativar, publicar e mudar orçamento ainda não existem pela API (próxima etapa, com aprovação do
+dono).
