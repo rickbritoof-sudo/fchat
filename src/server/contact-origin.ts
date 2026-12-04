@@ -5,6 +5,7 @@
 
 import type { Db } from "./db"
 import { matchesKeyword } from "@/lib/keywords"
+import { ensureDeal } from "./crm"
 
 export const SOURCE_CHANNELS = [
   "instagram_comment",
@@ -48,6 +49,9 @@ export async function recordOrigin(
      where id = $1 and (source_channel is null or first_message_at is null)`,
     [contactId, o.channel, o.postId ?? null, o.keyword ?? null],
   )
+  // the first touch also opens the contact's card in the account's funnel (CRM step 2);
+  // the funnel never gets in the way of the automations
+  await ensureDeal(db, contactId).catch(() => null)
 }
 
 /**

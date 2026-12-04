@@ -11,12 +11,13 @@ import { auth } from "./messages/auth"
 import { legal } from "./messages/legal"
 import { ui } from "./messages/ui"
 import { ai } from "./messages/ai"
+import { crm } from "./messages/crm"
 
 /**
  * Every dashboard text, by namespace. Each namespace has the same keys in "es" and "en",
  * which defineMessages checks. New texts always go in both languages.
  */
-const namespaces = { common, settings, home, automations, wizard, conectar, facebook, contacts, inbox, auth, legal, ui, ai }
+const namespaces = { common, settings, home, automations, wizard, conectar, facebook, contacts, inbox, auth, legal, ui, ai, crm }
 
 export type Messages = { [K in keyof typeof namespaces]: (typeof namespaces)[K]["es"] }
 
