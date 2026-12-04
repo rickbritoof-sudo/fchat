@@ -141,7 +141,7 @@ export async function adsApp(
     ig: igApp,
     saved: async () => (await getSetting("meta_ads_config_id"))?.value,
   },
-): Promise<{ appId: string; appSecret: string; configId?: string; needsConfig: boolean } | null> {
+): Promise<{ appId: string; appSecret: string; configId?: string; needsConfig: boolean; sameAsLogin: boolean } | null> {
   const fb = await load.fb().catch(() => null)
   const ig = fb ? null : await load.ig().catch(() => null)
   const app = fb ?? (ig?.configId ? ig : null)
@@ -149,7 +149,9 @@ export async function adsApp(
   const configId = process.env.META_ADS_CONFIG_ID?.trim() || (await load.saved()) || undefined
   // an app on Login for Business takes permissions only from a configuration
   const business = !!app.configId
-  return { appId: app.appId, appSecret: app.appSecret, configId, needsConfig: business && !configId }
+  // the Instagram/Facebook login configuration grants no ads permission: easy to paste by mistake
+  const sameAsLogin = !!configId && configId === app.configId
+  return { appId: app.appId, appSecret: app.appSecret, configId, needsConfig: business && !configId, sameAsLogin }
 }
 
 export const validConfigId = (v: string) => /^\d{5,25}$/.test(v)
