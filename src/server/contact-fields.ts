@@ -172,7 +172,7 @@ export async function listContactsWithData(db: Db, userId: string, opts: { q?: s
   const q = (opts.q ?? "").trim().slice(0, 60)
   const tag = (opts.tag ?? "").trim()
   return db.query<ContactWithData>(
-    `select c.id, c.username, c.igsid, c.name, c.follows_business, c.last_inbound_at, c.created_at, acc.username account, acc.platform,
+    `select c.id, c.username, c.igsid, c.name, c.follows_business, c.last_inbound_at, c.created_at, acc.username account, case when acc.platform = 'instagram_fb' then 'instagram' else acc.platform end platform,
        c.ai_summary, c.whatsapp_sent_at,
        coalesce((select jsonb_object_agg(f.key, v.value) from contact_field_values v join custom_fields f on f.id = v.field_id
                  where v.contact_id = c.id), '{}'::jsonb) fields,

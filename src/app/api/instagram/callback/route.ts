@@ -6,6 +6,7 @@ import { igApp, secrets } from "@/server/config"
 import { httpInstagram } from "@/server/instagram"
 import { SESSION_COOKIE, sessionUser } from "@/server/session"
 import { seedDefaultAutomation } from "@/server/bootstrap"
+import { connectInstagramUnified } from "@/server/connect-instagram-fb"
 
 // Instagram comes back here with a code: code → short-lived token → 60-day token
 // → /me → stored encrypted → the account is subscribed to webhooks.
@@ -24,6 +25,24 @@ export async function GET(req: NextRequest) {
   const app = await igApp()
   if (!app) return back("error=config")
   try {
+    // unified login: the code comes from Facebook and the account is reached through its Page
+    if (app.configId) {
+      const r = await connectInstagramUnified({
+        db: await getDb(),
+        userId: session.uid,
+        app,
+        code: q.get("code") ?? "",
+        redirectUri: `${env.publicUrl()}/api/instagram/callback`,
+        apiVersion: env.apiVersion(),
+        encKey: await secrets.tokenEncKey(),
+        log: (m, d) => console.log(m, d ?? ""),
+      })
+      if (!r.ok) return back(r.error === "noaccount" ? "error=noigpage" : r.error === "subscribe" ? "error=fbsubscribe" : "error=exchange")
+      await seedDefaultAutomation(await getDb())
+      const res = back(r.subscribed ? "connected=1" : "error=fbsubscribe")
+      res.cookies.delete("ig_oauth_state")
+      return res
+    }
     const form = new URLSearchParams({
       client_id: app.appId,
       client_secret: app.appSecret,

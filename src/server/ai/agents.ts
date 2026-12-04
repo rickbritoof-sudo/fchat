@@ -32,7 +32,7 @@ export async function ownAgent(db: Db, userId: string, agentId: string | null | 
 
 export async function listAccounts(db: Db, userId: string): Promise<AgentAccount[]> {
   const rows = await db.query<{ id: string; username: string; platform: AgentAccount["platform"]; ai_agent_id: string | null }>(
-    `select id, username, platform, ai_agent_id from ig_accounts where user_id = $1 and status <> 'disconnected' order by created_at, id`,
+    `select id, username, case when platform = 'instagram_fb' then 'instagram' else platform end platform, ai_agent_id from ig_accounts where user_id = $1 and status <> 'disconnected' order by created_at, id`,
     [userId],
   )
   return rows.map((r) => ({ id: r.id, username: r.username, platform: r.platform, agentId: r.ai_agent_id }))

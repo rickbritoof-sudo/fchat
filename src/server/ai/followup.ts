@@ -34,6 +34,7 @@ export type FollowupDeps = {
   db: Db
   ig: InstagramClient
   fb?: InstagramClient
+  igfb?: InstagramClient
   ai: AiClient
   encKey: string
   now?: () => Date
@@ -46,7 +47,7 @@ type Candidate = {
   account_id: string
   ig_user_id: string
   user_id: string
-  platform: "instagram" | "facebook"
+  platform: "instagram" | "facebook" | "instagram_fb"
   access_token_enc: Uint8Array
   agent_id: string
   followup_hours: number
@@ -133,7 +134,7 @@ async function followUp(deps: FollowupDeps, c: Candidate, now: Date): Promise<bo
     const s = await getAiSettings(db, c.user_id, c.agent_id)
     const account = { id: c.account_id, ig_user_id: c.ig_user_id, user_id: c.user_id }
     const buttons = r.whatsapp && validWhatsappNumber(s.whatsappNumber) ? [await whatsappButton(db, s, c.id, account, r.data ?? null, null)] : []
-    const ig = c.platform === "facebook" && deps.fb ? deps.fb : deps.ig
+    const ig = c.platform === "facebook" && deps.fb ? deps.fb : c.platform === "instagram_fb" && deps.igfb ? deps.igfb : deps.ig
     const token = decrypt(c.access_token_enc, deps.encKey)
     await sendAi({ db, ig, ai: deps.ai, encKey: deps.encKey }, account, token, { id: c.id, igsid: c.igsid, ai_mode: "auto", ai_handoff_at: null, blocked: false }, r.text, buttons, c.agent_id)
     deps.log?.("ai follow-up", { contact: c.id })

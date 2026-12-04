@@ -5,7 +5,7 @@ import { fbApp, igApp, saveFbApp, saveIgApp } from "@/server/config"
 import { getActionT } from "@/server/i18n"
 import { requireUser } from "@/server/session"
 
-export type IgAppState = { ok?: boolean; error?: string; field?: "appId" | "appSecret" }
+export type IgAppState = { ok?: boolean; error?: string; field?: "appId" | "appSecret" | "configId" }
 
 /** Saves the Instagram app ID and app secret that each person creates in Meta. */
 export async function saveIgAppAction(_prev: IgAppState, form: FormData): Promise<IgAppState> {
@@ -13,6 +13,7 @@ export async function saveIgAppAction(_prev: IgAppState, form: FormData): Promis
   const t = (await getActionT()).t.conectar
   const appId = String(form.get("appId") ?? "").replace(/\s/g, "").slice(0, 40)
   const appSecret = String(form.get("appSecret") ?? "").replace(/\s/g, "").slice(0, 80)
+  const configId = String(form.get("configId") ?? "").replace(/\s/g, "").slice(0, 40)
   const current = await igApp().catch(() => null)
   if (current?.source === "env") {
     return { error: t.errEnv }
@@ -23,7 +24,10 @@ export async function saveIgAppAction(_prev: IgAppState, form: FormData): Promis
   if (!/^[A-Za-z0-9]{20,64}$/.test(appSecret)) {
     return { error: t.errAppSecret, field: "appSecret" }
   }
-  await saveIgApp(appId, appSecret)
+  if (configId && !/^\d{5,25}$/.test(configId)) {
+    return { error: (await getActionT()).t.facebook.errConfigId, field: "configId" }
+  }
+  await saveIgApp(appId, appSecret, configId)
   refresh()
   return { ok: true }
 }
