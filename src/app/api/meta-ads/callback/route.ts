@@ -2,9 +2,9 @@ import { NextResponse, type NextRequest } from "next/server"
 import { getDb } from "@/server/db"
 import { verify } from "@/server/crypto"
 import { env } from "@/server/env"
-import { fbApp, secrets } from "@/server/config"
+import { secrets } from "@/server/config"
 import { httpFacebook } from "@/server/facebook"
-import { AdsError, httpAds, saveConnection } from "@/server/meta-ads"
+import { AdsError, adsApp, httpAds, saveConnection } from "@/server/meta-ads"
 import { SESSION_COOKIE, sessionUser } from "@/server/session"
 
 /** A long-lived user token lasts about 60 days; after that the owner connects again. */
@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   if (!user) return NextResponse.redirect(new URL("/login", req.url))
   const state = q.get("state")
   if (!state || state !== req.cookies.get("ads_oauth_state")?.value || !verify(state, await secrets.session())) return back("error=state")
-  const app = await fbApp()
+  const app = await adsApp()
   if (!app) return back("error=config")
   try {
     const tokenUrl = new URL(`https://graph.facebook.com/${env.apiVersion()}/oauth/access_token`)

@@ -11,8 +11,9 @@ import { env } from "@/server/env"
 import { secrets } from "@/server/config"
 import { getT, pageTitle } from "@/server/i18n"
 import { requireUser } from "@/server/session"
-import { ADS_PERIODS, AdsError, adsReport, adsState, httpAds, type AdsPeriod, type CampaignRow } from "@/server/meta-ads"
-import { disconnectAction, linkAction } from "./actions"
+import { ADS_PERIODS, AdsError, adsApp, adsReport, adsState, httpAds, type AdsPeriod, type CampaignRow } from "@/server/meta-ads"
+import { disconnectAction, linkAction, saveConfigAction } from "./actions"
+import { CopyField } from "../conectar/conectar-client"
 
 export const generateMetadata = pageTitle((t) => t.ads.title)
 
@@ -46,9 +47,37 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
   const banner = q.error && errorText(q.error) ? <Banner tone="warning" title={errorText(q.error)} /> : null
 
   if (!state.connected) {
+    const app = await adsApp()
+    const configId = app?.configId ?? ""
     return (
       <div className="grid gap-4">
         {banner}
+        {!app && !q.error && <Banner tone="warning" title={t.err_config} />}
+        {app?.needsConfig && q.error !== "adsconfig" && <Banner tone="warning" title={t.err_adsconfig} />}
+        <section className="grid max-w-xl gap-3 rounded-md bg-card p-5 shadow-card">
+          <h2 className="font-semibold">{t.setupTitle}</h2>
+          <ol className="grid list-decimal gap-3 pl-5 text-sm">
+            <li className="grid gap-2">
+              {t.setupStep1}
+              <CopyField label={t.setupCallback} value={`${env.publicUrl()}/api/meta-ads/callback`} />
+            </li>
+            <li>{t.setupStep2}</li>
+            <li>{t.setupStep3}</li>
+            <li>{t.setupStep4}</li>
+          </ol>
+        </section>
+        {app && (
+          <form action={saveConfigAction} className="grid max-w-xl gap-2 rounded-md bg-card p-5 shadow-card">
+            <label className="grid gap-1.5 text-sm font-medium">
+              {t.configLabel}
+              <input name="configId" defaultValue={configId} inputMode="numeric" className="h-9 rounded-lg border border-input bg-card px-3 text-sm font-normal" />
+            </label>
+            <p className="text-xs text-muted-foreground">{t.configHint}</p>
+            <Button size="sm" type="submit" className="w-fit">
+              {t.configSave}
+            </Button>
+          </form>
+        )}
         <section className="grid max-w-xl gap-3 rounded-md bg-card p-5 shadow-card">
           <h2 className="font-semibold">{t.connectTitle}</h2>
           <p className="text-sm text-muted-foreground">{t.connectText}</p>

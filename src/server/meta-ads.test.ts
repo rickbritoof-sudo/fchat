@@ -4,7 +4,7 @@ import { openDb, type Db } from "./db"
 import { encrypt } from "./crypto"
 import { handleCoordinator, RateLimiter, type CoordinatorDeps } from "./coordinator"
 import type { AiClient } from "./ai/openrouter"
-import { AdsError, adsReport, adsState, disconnectAds, httpAds, linkAdAccount, resultOf, saveConnection, type AdsClient } from "./meta-ads"
+import { AdsError, adsApp, adsReport, adsState, disconnectAds, httpAds, linkAdAccount, resultOf, saveConnection, type AdsClient } from "./meta-ads"
 
 const KEY = randomBytes(32).toString("base64")
 const SECRET = "coord-secret-ads"
@@ -103,6 +103,16 @@ describe("Meta Ads, read only", () => {
     expect(await adsReport({ db, ads, encKey: KEY }, other, "act_111", "today")).toEqual({ error: "not_found" })
     await disconnectAds(db, userId)
     expect((await adsState(db, userId)).connected).toBe(false)
+  })
+
+  it("picks the Meta app: Facebook app first, else the unified Instagram one; Login for Business needs an ads config", async () => {
+    const app = (id: string, configId?: string) => async () => ({ appId: id, appSecret: "s", configId })
+    const none = async () => null
+    const saved = (v?: string) => async () => v
+    expect(await adsApp({ fb: none, ig: app("ig-classic"), saved: saved() })).toBeNull()
+    expect(await adsApp({ fb: none, ig: app("meta", "111"), saved: saved() })).toMatchObject({ appId: "meta", needsConfig: true })
+    expect(await adsApp({ fb: none, ig: app("meta", "111"), saved: saved("98765") })).toMatchObject({ appId: "meta", configId: "98765", needsConfig: false })
+    expect(await adsApp({ fb: app("fb"), ig: app("meta", "111"), saved: saved() })).toMatchObject({ appId: "fb", needsConfig: false })
   })
 
   it("result falls back to link clicks when there are no conversations or leads", () => {
