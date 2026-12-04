@@ -6,6 +6,8 @@ import { getDb } from "@/server/db"
 import { decrypt } from "@/server/crypto"
 import { secrets } from "@/server/config"
 import { clientFor, webhookFieldsFor } from "@/server/channels"
+import { readSubscriptions } from "@/server/webhook-diagnostics"
+import { env } from "@/server/env"
 import { getActionT } from "@/server/i18n"
 import { destroySession, requireUser, revokeSessions } from "@/server/session"
 
@@ -40,7 +42,17 @@ export async function resubscribeWebhooks(accountId: string) {
   )
   if (!acc) throw new Error((await getActionT()).t.common.accountNotFound)
   const ig = clientFor(acc.platform)
-  await ig.subscribe(decrypt(acc.access_token_enc, await secrets.tokenEncKey()), acc.ig_user_id, webhookFieldsFor(acc.platform))
+  const token = decrypt(acc.access_token_enc, await secrets.tokenEncKey())
+  await ig.subscribe(token, acc.ig_user_id, webhookFieldsFor(acc.platform))
+  if (acc.platform === "instagram_fb") {
+    // read it back: Meta can answer success without keeping the subscription
+    const seen = await readSubscriptions(token, acc.ig_user_id, env.apiVersion()).catch(() => null)
+    if (seen && !seen.appIds.length && !seen.fields.length) {
+      await db.query(`update ig_accounts set webhooks_subscribed = false where id = $1`, [accountId])
+      refresh()
+      throw new Error("Meta shows no webhook subscription for this account. Check the Instagram webhook fields in the Meta dashboard.")
+    }
+  }
   await db.query(`update ig_accounts set webhooks_subscribed = true where id = $1`, [accountId])
   refresh()
 }
