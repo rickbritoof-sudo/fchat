@@ -4,6 +4,8 @@
 // The handler is a pure function of the request so it is tested without HTTP.
 
 import { ownerReport } from "./owner-report"
+import { adAccountsRead, adCampaignsRead } from "./coordinator-ads"
+import type { AdsClient } from "./meta-ads"
 import { webhookDiagnostics } from "./webhook-diagnostics"
 import type { InstagramClient } from "./instagram"
 import {
@@ -61,6 +63,8 @@ export type CoordinatorDeps = {
   now?: () => Date
   /** Meta client per platform, for GET /posts (tests pass a fake). */
   igFor?: (platform: string) => InstagramClient
+  /** Meta Ads client, read only (tests pass a fake). */
+  ads?: AdsClient
 }
 
 /** Best-effort per server instance: serverless instances do not share memory. */
@@ -180,6 +184,9 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (get && a === "inbox" && !b) return inbox(db, userId, req.query)
   if (get && a === "inbox" && b && !c) return contactDetail(db, userId, b)
   if (get && a === "report" && b === "daily" && !c) return dailyReport(db, userId, req.query)
+  // Meta Ads, read only: see coordinator-ads.ts
+  if (get && a === "ads" && b === "accounts" && !c) return adAccountsRead(db, userId, req.query) as Promise<CoordinatorResponse>
+  if (get && a === "ads" && b === "campaigns" && !c) return adCampaignsRead({ db, encKey: deps.encKey, ads: deps.ads }, userId, req.query) as Promise<CoordinatorResponse>
   if (get && a === "diagnostics" && b === "webhook" && !c) {
     const data = await webhookDiagnostics(db, userId, { live: req.query.get("live") === "1", encKey: deps.encKey })
     return ok(data)
