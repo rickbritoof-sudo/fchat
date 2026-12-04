@@ -29,6 +29,7 @@ import {
   type ContactState,
 } from "./contact-data"
 import type { IgMessage } from "../instagram"
+import { matchedKeyword, recordDmKeyword } from "../contact-origin"
 import { allowedNow, listTriggers, MENTION_TEXT, pickTrigger, recordHit, situation, validLink, type InboundKind } from "./triggers"
 
 export const HUMAN_PAUSE_MS = 24 * 3600_000
@@ -152,6 +153,7 @@ export async function answerDm(
     }
     await sendAi(deps, account, token, c, r.text, buttons, agentId)
     if (trigger) await recordHit(db, trigger.id, c.id)
+    if (trigger?.kind === "keyword") await recordDmKeyword(db, c.id, matchedKeyword(trigger.keywords, text))
     if (r.kind === "handoff") {
       await db.query(`update contacts set ai_mode = 'human', ai_handoff_reason = $2, ai_handoff_at = now() where id = $1`, [c.id, r.reason])
       deps.log?.("ai handoff", { contact: c.id, reason: r.reason })

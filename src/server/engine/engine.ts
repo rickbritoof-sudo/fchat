@@ -9,6 +9,7 @@
 // the database unique constraints and the run's optimistic advance.
 
 import type { Db } from "../db"
+import { channelFor, matchedKeyword, recordOrigin } from "../contact-origin"
 import { decrypt } from "../crypto"
 import { IgError, type IgRecipient, type InstagramClient } from "../instagram"
 import { matchesKeyword } from "@/lib/keywords"
@@ -182,6 +183,11 @@ async function onComment(deps: EngineDeps, account: Account, token: string, c: C
   }
 
   const contact = await upsertContact(db, account.id, igsid, c.from?.username)
+  await recordOrigin(db, contact.id, {
+    channel: channelFor(account.platform ?? "instagram", "comment"),
+    postId: mediaId,
+    keyword: trigger.match === "any" ? null : matchedKeyword(trigger.keywords_include, c.text ?? ""),
+  })
   try {
     await db.query(`update comment_events set status = 'matched', trigger_id = $2, contact_id = $3 where id = $1`, [
       ce.id,
@@ -318,6 +324,7 @@ async function onTap(
   const p = parsePayload(payload)
   if (p && account.platform === "facebook") await linkMessengerId(db, account, p.runId, sender)
   const contact = await upsertContact(db, account.id, sender, undefined, { inbound: true })
+  await recordOrigin(db, contact.id, { channel: channelFor(account.platform ?? "instagram", "dm") })
   await db.query(`insert into messages (contact_id, direction, kind, body) values ($1, 'in', 'postback', $2)`, [
     contact.id,
     JSON.stringify({ payload, title }),
@@ -371,6 +378,11 @@ async function linkMessengerId(db: Db, account: Account, runId: string, psid: st
 async function onInboundText(deps: EngineDeps, account: Account, m: MessagingEvent) {
   const contact = await upsertContact(deps.db, account.id, m.sender.id, undefined, { inbound: true })
   const { kind, body } = classifyInbound(m.message)
+  const story = kind === "story_reply" || kind === "story_mention"
+  await recordOrigin(deps.db, contact.id, {
+    channel: channelFor(account.platform ?? "instagram", story ? "story" : "dm"),
+    postId: kind === "story_reply" ? ((body.story as { id?: string | null } | undefined)?.id ?? null) : null,
+  })
   await deps.db.query(`insert into messages (contact_id, direction, mid, kind, body) values ($1, 'in', $2, $3, $4) on conflict do nothing`, [
     contact.id,
     m.message?.mid ?? null,

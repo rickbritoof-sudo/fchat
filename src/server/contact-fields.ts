@@ -164,16 +164,27 @@ export type ContactWithData = {
   platform: string | null
   ai_summary: string | null
   whatsapp_sent_at: Date | null
+  source_channel: string | null
+  source_post_id: string | null
+  source_keyword: string | null
+  source_intent: string | null
+  first_message_at: Date | null
   fields: Record<string, string>
   tags: string[]
 }
 
-export async function listContactsWithData(db: Db, userId: string, opts: { q?: string; tag?: string; limit?: number } = {}) {
+export async function listContactsWithData(
+  db: Db,
+  userId: string,
+  opts: { q?: string; tag?: string; source?: string; limit?: number } = {},
+) {
   const q = (opts.q ?? "").trim().slice(0, 60)
   const tag = (opts.tag ?? "").trim()
+  const source = (opts.source ?? "").trim()
   return db.query<ContactWithData>(
     `select c.id, c.username, c.igsid, c.name, c.follows_business, c.last_inbound_at, c.created_at, acc.username account, case when acc.platform = 'instagram_fb' then 'instagram' else acc.platform end platform,
        c.ai_summary, c.whatsapp_sent_at,
+       c.source_channel, c.source_post_id, c.source_keyword, c.source_intent, c.first_message_at,
        coalesce((select jsonb_object_agg(f.key, v.value) from contact_field_values v join custom_fields f on f.id = v.field_id
                  where v.contact_id = c.id), '{}'::jsonb) fields,
        coalesce((select array_agg(t.name order by ct.created_at) from contact_tags ct join tags t on t.id = ct.tag_id
@@ -183,8 +194,20 @@ export async function listContactsWithData(db: Db, userId: string, opts: { q?: s
        and ($2 = '' or c.username ilike '%' || $2 || '%' or c.name ilike '%' || $2 || '%'
             or exists (select 1 from contact_field_values v where v.contact_id = c.id and v.value ilike '%' || $2 || '%'))
        and ($3 = '' or exists (select 1 from contact_tags ct join tags t on t.id = ct.tag_id where ct.contact_id = c.id and t.name = $3))
+       and ($5 = '' or c.source_channel = $5)
      order by coalesce(c.last_message_at, c.created_at) desc
      limit $4`,
-    [userId, q, tag, opts.limit ?? 200],
+    [userId, q, tag, opts.limit ?? 200, source],
+  )
+}
+
+/** How many contacts came from each channel, for the origin filter. */
+export async function listOriginCounts(db: Db, userId: string): Promise<{ channel: string; contacts: number }[]> {
+  return db.query<{ channel: string; contacts: number }>(
+    `select c.source_channel channel, count(*)::int contacts
+     from contacts c join ig_accounts a on a.id = c.ig_account_id
+     where a.user_id = $1 and c.source_channel is not null
+     group by c.source_channel order by count(*) desc`,
+    [userId],
   )
 }
