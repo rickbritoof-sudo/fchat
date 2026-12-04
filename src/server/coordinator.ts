@@ -16,7 +16,8 @@ import {
   listPostsRead,
 } from "./coordinator-read"
 import { safeEqual } from "./crypto"
-import { checkKey, hasActiveKeys, type KeyScope } from "./coordinator-keys"
+import { findKey, hasActiveKeys, type KeyScope } from "./coordinator-keys"
+import { createAgentApi, deleteAgentApi, linkAccountApi, unlinkAccountApi, updateAgentApi, type Actor } from "./coordinator-agents"
 import type { Db } from "./db"
 import { conversationTimeline, getConversationContact, inboxCounts, listConversations, messageText, type InboxFilters } from "./inbox"
 import { listAgents, ownAgent } from "./ai/agents"
@@ -121,8 +122,15 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   // Two ways in: a key created in the dashboard (read or write) or the old
   // PLUGCHAT_COORDINATOR_SECRET variable (always full access).
   let scope: KeyScope | null = null
+  let key: { id: string | null; name: string } = { id: null, name: "env" }
   if (deps.secret && req.authorization && safeEqual(req.authorization, `Bearer ${deps.secret}`)) scope = "write"
-  else if (req.authorization?.startsWith("Bearer ")) scope = await checkKey(db, req.authorization.slice(7).trim())
+  else if (req.authorization?.startsWith("Bearer ")) {
+    const k = await findKey(db, req.authorization.slice(7).trim())
+    if (k) {
+      scope = k.scope
+      key = { id: k.id, name: k.name }
+    }
+  }
   if (!scope) {
     if (!deps.secret && !(await hasActiveKeys(db))) return fail(503, "coordinator_not_configured", "no API key was created and PLUGCHAT_COORDINATOR_SECRET is not set")
     return fail(401, "unauthorized", "missing, wrong or revoked key")
@@ -140,6 +148,7 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   const [a, b, c] = req.path
   const get = req.method === "GET"
   const post = req.method === "POST"
+  const actor: Actor = { userId, keyId: key.id, keyName: key.name }
 
   if (get && a === "health" && !b) return health(deps, userId)
   if (get && a === "agents" && !b) return ok({ agents: await listAgents(db, userId) })
@@ -160,6 +169,13 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (get && a === "diagnostics" && b === "webhook" && !c) {
     const data = await webhookDiagnostics(db, userId, { live: req.query.get("live") === "1", encKey: deps.encKey })
     return ok(data)
+  }
+  // phase B (agents and account links, with the owner's approval where it matters): see coordinator-agents.ts
+  if (post && a === "agents" && !b) return createAgentApi(db, actor, req.body)
+  if (req.method === "PATCH" && a === "agents" && b && !c) return updateAgentApi(db, actor, b, req.body)
+  if (req.method === "DELETE" && a === "agents" && b && !c) return deleteAgentApi(db, actor, b, req.body)
+  if (post && a === "agents" && b && (c === "link" || c === "unlink") && req.path.length === 3) {
+    return c === "link" ? linkAccountApi(db, actor, b, req.body) : unlinkAccountApi(db, actor, b, req.body)
   }
   if (post && a === "simulate" && !b) return simulate(deps, userId, req.body)
   if (post && a === "lessons" && !b) return proposeLesson(db, userId, req.body)

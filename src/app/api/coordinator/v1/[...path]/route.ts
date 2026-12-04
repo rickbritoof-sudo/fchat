@@ -12,7 +12,7 @@ async function run(req: NextRequest, ctx: { params: Promise<{ path: string[] }> 
   await connection() // always at request time
   const { path } = await ctx.params
   let body: unknown = undefined
-  if (req.method === "POST") body = await req.json().catch(() => null)
+  if (req.method === "POST" || req.method === "PATCH" || req.method === "DELETE") body = await req.json().catch(() => null)
   const r = await handleCoordinator(
     {
       db: await getDb(),

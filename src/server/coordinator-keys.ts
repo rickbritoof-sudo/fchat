@@ -54,9 +54,17 @@ export async function hasActiveKeys(db: Db): Promise<boolean> {
 
 /** The scope of an active key, or null if the value is not one. Marks it as used (at most once a minute). */
 export async function checkKey(db: Db, raw: string): Promise<KeyScope | null> {
+  return (await findKey(db, raw))?.scope ?? null
+}
+
+/** The active key behind a value (id, name and scope), for the audit log; null if none. */
+export async function findKey(db: Db, raw: string): Promise<{ id: string; name: string; scope: KeyScope } | null> {
   if (!raw.startsWith(KEY_PREFIX) || raw.length > 200) return null
-  const [row] = await db.query<{ id: string; scope: KeyScope }>(`select id, scope from coordinator_keys where key_hash = $1 and revoked_at is null`, [hashKey(raw)])
+  const [row] = await db.query<{ id: string; name: string; scope: KeyScope }>(
+    `select id, name, scope from coordinator_keys where key_hash = $1 and revoked_at is null`,
+    [hashKey(raw)],
+  )
   if (!row) return null
   await db.query(`update coordinator_keys set last_used_at = now() where id = $1 and (last_used_at is null or last_used_at < now() - interval '1 minute')`, [row.id])
-  return row.scope
+  return row
 }
