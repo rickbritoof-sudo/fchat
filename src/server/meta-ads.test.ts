@@ -4,7 +4,7 @@ import { openDb, type Db } from "./db"
 import { encrypt } from "./crypto"
 import { handleCoordinator, RateLimiter, type CoordinatorDeps } from "./coordinator"
 import type { AiClient } from "./ai/openrouter"
-import { AdsError, adsApp, adsReport, adsState, disconnectAds, httpAds, linkAdAccount, resultOf, saveConnection, type AdsClient } from "./meta-ads"
+import { AdsError, adsApp, discoverAdAccounts, adsReport, adsState, disconnectAds, httpAds, linkAdAccount, resultOf, saveConnection, type AdsClient } from "./meta-ads"
 
 const KEY = randomBytes(32).toString("base64")
 const SECRET = "coord-secret-ads"
@@ -14,6 +14,12 @@ function fakeAds(): AdsClient & { calls: string[]; fail?: AdsError } {
     calls: [],
     async me() {
       return { id: "1", name: "Dona" }
+    },
+    async tokenInfo() {
+      return { type: "USER", scopes: ["ads_read"], adAccountIds: ["act_111"] }
+    },
+    async adAccount(_t, id) {
+      return { id, name: "X" }
     },
     async adAccounts() {
       return [{ id: "act_111", name: "Sares", currency: "BRL" }]
@@ -178,5 +184,50 @@ describe("Meta Ads, read only", () => {
       })
       expect(r.status).toBe(404)
     })
+  })
+})
+
+describe("Meta Ads, what the login gave", () => {
+  const app = { appId: "1", appSecret: "s" }
+
+  it("says permission when the login did not grant ads_read, with what was granted", async () => {
+    const ads = fakeAds()
+    ads.tokenInfo = async () => ({ type: "USER", scopes: ["public_profile", "business_management"], adAccountIds: [] })
+    const r = await discoverAdAccounts(ads, app, "tok")
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.error).toBe("permission")
+    expect(r.detail.step).toBe("granted")
+    expect(r.detail.granted).toEqual(["public_profile", "business_management"])
+  })
+
+  it("reads the ad accounts picked in the pop-up when /me/adaccounts fails", async () => {
+    const ads = fakeAds()
+    ads.tokenInfo = async () => ({ type: "SYSTEM_USER", scopes: ["ads_read"], adAccountIds: ["act_222"] })
+    ads.me = async () => {
+      throw new AdsError("no", 100)
+    }
+    ads.adAccounts = async () => {
+      throw new AdsError("(#200) missing permission access_token=abc", 200)
+    }
+    const r = await discoverAdAccounts(ads, app, "tok")
+    expect(r).toEqual({ ok: true, name: null, accounts: [{ id: "act_222", name: "X" }] })
+  })
+
+  it("keeps Meta's message without the token when nothing can be read", async () => {
+    const ads = fakeAds()
+    ads.tokenInfo = async () => ({ type: "USER", scopes: ["ads_read"], adAccountIds: [] })
+    ads.adAccounts = async () => {
+      throw new AdsError("(#200) missing permission access_token=abc", 200)
+    }
+    const r = await discoverAdAccounts(ads, app, "tok")
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.error).toBe("permission")
+    expect(r.detail.code).toBe(200)
+    expect(r.detail.message).not.toContain("abc")
+    ads.adAccounts = async () => []
+    const n = await discoverAdAccounts(ads, app, "tok")
+    expect(n.ok ? null : n.error).toBe("noaccounts")
   })
 })

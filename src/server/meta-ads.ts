@@ -37,8 +37,14 @@ export type MetaInsight = {
   cost_per_action_type?: ActionStat[]
 }
 
+/** What Meta says the login granted (debug_token). Never includes the token itself. */
+export type TokenInfo = { type?: string; scopes: string[]; adAccountIds: string[] }
+
 export interface AdsClient {
   me(token: string): Promise<{ id: string; name?: string }>
+  /** debug_token with the app's own token: which permissions and which ad accounts were granted */
+  tokenInfo(appId: string, appSecret: string, token: string): Promise<TokenInfo>
+  adAccount(token: string, id: string): Promise<MetaAdAccount>
   adAccounts(token: string): Promise<MetaAdAccount[]>
   campaigns(token: string, adAccountId: string): Promise<MetaCampaign[]>
   insights(token: string, adAccountId: string, period: AdsPeriod): Promise<MetaInsight[]>
@@ -85,6 +91,30 @@ export function httpAds(apiVersion: string, fetchImpl: typeof fetch = fetch): Ad
       if (!res.ok || !json.id) throw new AdsError(json.error?.message ?? `HTTP ${res.status}`, json.error?.code)
       return { id: json.id, name: json.name }
     },
+    async tokenInfo(appId, appSecret, token) {
+      const url = new URL(`${base}/debug_token`)
+      url.searchParams.set("input_token", token)
+      url.searchParams.set("access_token", `${appId}|${appSecret}`)
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(20_000) })
+      const json = (await res.json().catch(() => ({}))) as {
+        data?: { type?: string; scopes?: string[]; granular_scopes?: { scope: string; target_ids?: string[] }[] }
+        error?: { message?: string; code?: number }
+      }
+      if (!res.ok || !json.data) throw new AdsError(json.error?.message ?? `HTTP ${res.status}`, json.error?.code)
+      const ids = (json.data.granular_scopes ?? [])
+        .filter((g) => g.scope === "ads_read" || g.scope === "ads_management")
+        .flatMap((g) => g.target_ids ?? [])
+        .map((id) => (id.startsWith("act_") ? id : `act_${id}`))
+      return { type: json.data.type, scopes: json.data.scopes ?? [], adAccountIds: [...new Set(ids)] }
+    },
+    async adAccount(token, id) {
+      const res = await fetchImpl(`${base}/${id}?fields=id,name,currency,timezone_name,account_status&access_token=${encodeURIComponent(token)}`, {
+        signal: AbortSignal.timeout(20_000),
+      })
+      const json = (await res.json().catch(() => ({}))) as MetaAdAccount & { error?: { message?: string; code?: number } }
+      if (!res.ok || json.error || !json.id) throw new AdsError(json.error?.message ?? `HTTP ${res.status}`, json.error?.code)
+      return { id: json.id, name: json.name, currency: json.currency, timezone_name: json.timezone_name, account_status: json.account_status }
+    },
     adAccounts: (token) => get<MetaAdAccount>(token, "me/adaccounts", { fields: "id,name,currency,timezone_name,account_status" }),
     campaigns: (token, id) => get<MetaCampaign>(token, `${id}/campaigns`, { fields: "id,name,status,effective_status,objective,daily_budget,lifetime_budget" }),
     insights: (token, id, period) =>
@@ -129,6 +159,82 @@ export async function saveAdsConfigId(value: string): Promise<boolean> {
   if (v && !validConfigId(v)) return false
   await setSetting("meta_ads_config_id", v)
   return true
+}
+
+// ─── connecting ──────────────────────────────────────────────────────────
+
+export type ConnectOutcome =
+  | { ok: true; name: string | null; accounts: MetaAdAccount[] }
+  | { ok: false; error: "permission" | "noaccounts" | "login" | "other"; detail: ConnectDetail }
+
+/** Kept for the page, so the owner sees what Meta answered. No token in it. */
+export type ConnectDetail = { at: string; step: string; code: number | null; message: string; tokenType: string | null; granted: string[] }
+
+/**
+ * After the login: what was granted, then the ad accounts. With Facebook Login for Business
+ * the person picks the ad accounts in the pop-up; Meta lists them in the grant itself
+ * (granular scopes), so they are read one by one when /me/adaccounts gives nothing.
+ */
+export async function discoverAdAccounts(ads: AdsClient, app: { appId: string; appSecret: string }, token: string): Promise<ConnectOutcome> {
+  const detail = (step: string, e: unknown, info?: TokenInfo): ConnectDetail => ({
+    at: new Date().toISOString(),
+    step,
+    code: e instanceof AdsError ? (e.code ?? null) : null,
+    message: (e instanceof Error ? e.message : String(e ?? "")).replace(/access_token=[^&\s]+/gi, "access_token=***").slice(0, 300),
+    tokenType: info?.type ?? null,
+    granted: info?.scopes ?? [],
+  })
+  let info: TokenInfo | undefined
+  try {
+    info = await ads.tokenInfo(app.appId, app.appSecret, token)
+  } catch (e) {
+    return { ok: false, error: "other", detail: detail("debug_token", e) }
+  }
+  if (!info.scopes.includes("ads_read") && !info.scopes.includes("ads_management")) {
+    return { ok: false, error: "permission", detail: detail("granted", "ads_read was not granted by this login", info) }
+  }
+  let name: string | null = null
+  try {
+    name = (await ads.me(token)).name ?? null
+  } catch {
+    // a system-user token may not have a name: not a reason to stop
+  }
+  let accounts: MetaAdAccount[] = []
+  let listError: unknown = null
+  try {
+    accounts = await ads.adAccounts(token)
+  } catch (e) {
+    listError = e
+  }
+  const known = new Set(accounts.map((a) => a.id))
+  for (const id of info.adAccountIds) {
+    if (known.has(id)) continue
+    try {
+      accounts.push(await ads.adAccount(token, id))
+    } catch (e) {
+      listError ??= e
+    }
+  }
+  if (accounts.length) return { ok: true, name, accounts }
+  if (listError) {
+    const kind = listError instanceof AdsError ? listError.kind : "other"
+    return { ok: false, error: kind === "login" ? "login" : kind === "permission" ? "permission" : "other", detail: detail("ad_accounts", listError, info) }
+  }
+  return { ok: false, error: "noaccounts", detail: detail("ad_accounts", "no ad account in this login", info) }
+}
+
+export async function saveConnectDetail(d: ConnectDetail | null) {
+  await setSetting("meta_ads_last_error", d ? JSON.stringify(d) : "")
+}
+
+export async function lastConnectDetail(): Promise<ConnectDetail | null> {
+  const v = (await getSetting("meta_ads_last_error"))?.value
+  if (!v) return null
+  try {
+    return JSON.parse(v) as ConnectDetail
+  } catch {
+    return null
+  }
 }
 
 // ─── storage ─────────────────────────────────────────────────────────────
