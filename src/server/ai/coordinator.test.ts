@@ -182,6 +182,12 @@ describe("coordinator API", () => {
       const past = (await call("GET", "/report/daily", { query: "date=2020-01-01" })).body as { conversationsToday: number; spendTodayUsd: number }
       expect(past).toMatchObject({ conversationsToday: 0, spendTodayUsd: 0 })
       expect((await call("GET", "/report/daily", { query: "date=ontem" })).status).toBe(422)
+      const per = (await call("GET", "/report/daily")).body as { accounts: { accountId: string; conversations: number; handoffs: { total: number } }[] }
+      expect(per.accounts).toHaveLength(1)
+      expect(per.accounts[0]).toMatchObject({ accountId: acc.id, handoffs: { total: 1 } })
+      expect((await call("GET", "/report/daily", { query: `accountId=${acc.id}` })).status).toBe(200)
+      expect((await call("GET", "/report/daily", { query: "accountId=00000000-0000-0000-0000-000000000000" })).status).toBe(404)
+      expect((await call("GET", "/report/daily", { query: "accountId=x" })).status).toBe(422)
     })
   })
 

@@ -97,6 +97,8 @@ Query: `folder=all|reminders|starred|handoff`, `status=open|closed`, `unread=tru
 ### `GET /report/daily`
 Query: `date=YYYY-MM-DD` (padrão: hoje em America/Sao_Paulo). `{ date, counts, conversationsToday, handoffs, spendTodayUsd, spendTodayBySource, spendMonthUsd, monthlyBudgetUsd, model, recentLessons }`. `recentLessons` são as 5 lições ativas mais novas do primeiro agente (não existe ranking de "top"). Também traz `learning`: o que a IA aprendeu sozinha nas últimas 24 h `{ since, activated[], undone, drafts, discarded{motivo:n}, consolidated, overflow[] }` (ver "Modos de aprendizado").
 
+Também traz `accounts`: o mesmo dia **conta por conta** (nunca somadas), com `accountId=` opcional para uma conta só (de outro dono: `404`). Cada item: `{ accountId, username, platform, conversations` (pessoas que escreveram no direct)`, comments` (comentários recebidos)`, newContacts { total, bySource }` (primeiro contato no dia, por origem)`, leads { total, bySource }` (quem passou os dados pedidos no fluxo, 1 por pessoa)`, automations { triggered, dm_sent, lead_captured, link_sent, link_clicked }, funnel { stages[{ id, name, kind, open }], won, lost, moved }, handoffs { total, byReason }, aiSpendUsd }`. `spendWithoutAccountUsd` é o gasto de IA sem contato (simulador, aprendizado), que não é de nenhuma conta. Tudo sai direto dos dados, nada estimado; o mesmo cálculo alimenta a página **Painel** do Plugchat (hoje, 7 ou 30 dias).
+
 ### `POST /simulate`
 Corpo: `{ agentId?, history?: [{ role: "user"|"assistant", text }], message, as?: "text"|"story_reply"|"story_mention" }`. Resposta: `{ kind: "reply"|"handoff", text, model, costUsd, reason?, data?, whatsapp? }`.
 
