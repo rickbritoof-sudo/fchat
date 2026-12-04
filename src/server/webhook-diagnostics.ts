@@ -99,9 +99,10 @@ async function liveCheck(
     // fields listed here are this app's subscription.
     if (app) {
       if (s.appIds.length) out.subscription_has_current_app = s.appIds.includes(app.appId)
-      else if (s.fields.length && out.token_app_matches) {
-        out.subscription_has_current_app = true
-        out.notes = ["Meta did not return an app id for the subscription; it is read with this app's token, so it belongs to this app"]
+      else {
+        out.subscription_has_current_app = s.fields.length > 0 && out.token_app_matches === true
+        if (out.subscription_has_current_app)
+          out.notes = ["Meta did not return an app id for the subscription; it is read with this app's token, so it belongs to this app"]
       }
     }
   } catch (e) {
