@@ -18,6 +18,7 @@ import { answerDm, onEcho } from "../ai/dm"
 import {
   type Graph,
   type SendMessageNode,
+  END_NODE,
   findNode,
   nextAfterTap,
   parsePayload,
@@ -407,6 +408,7 @@ async function advance(ctx: Ctx, startId: string, expectedNode: string | null) {
   let id: string | undefined = startId
   let expected = expectedNode
   for (let guard = 0; id && guard < 25; guard++) {
+    if (id === END_NODE) break // the flow ends here on purpose (no final DM)
     const node = findNode(ctx.graph, id)
     if (!node) return fail(ctx, `nodo inexistente: ${id}`)
 
@@ -435,6 +437,12 @@ async function advance(ctx: Ctx, startId: string, expectedNode: string | null) {
     }
     const sent = await send(ctx, node)
     if (!sent) return
+    if (node.handoff) {
+      // the person asked for the team: the AI stops answering this conversation
+      await db.query(`update contacts set ai_mode = 'human', ai_handoff_reason = 'button', ai_handoff_at = now(), inbox_status = 'open' where id = $1`, [
+        ctx.contact.id,
+      ])
+    }
     // counted after sending: a send that failed and is retried does not use up an ask
     if (node.max_loops) {
       const vars = { ...ctx.run.vars, loops: { ...ctx.run.vars.loops, [node.id]: loops + 1 } }

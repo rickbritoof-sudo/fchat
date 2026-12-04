@@ -23,6 +23,8 @@ export type SendMessageNode = {
   max_loops?: number
   on_max?: string
   step?: FunnelStep
+  /** After sending, the conversation goes to a person (an "call the team" button). */
+  handoff?: boolean
 }
 
 export type CheckFollowNode = { id: string; type: "check_follow"; yes: string; no: string }
@@ -30,6 +32,9 @@ export type CheckFollowNode = { id: string; type: "check_follow"; yes: string; n
 export type GraphNode = SendMessageNode | CheckFollowNode
 
 export type Graph = { start: string; nodes: GraphNode[] }
+
+/** A `next`/`yes` pointing here ends the run as done. */
+export const END_NODE = "end"
 
 export function findNode(g: Graph, id: string | null | undefined): GraphNode | undefined {
   return id ? g.nodes.find((n) => n.id === id) : undefined

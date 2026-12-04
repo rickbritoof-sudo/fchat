@@ -21,11 +21,27 @@ export type Wizard = {
   include: string[]
   exclude: string[]
   publicReplies: { on: boolean; texts: string[] }
-  opening: { text: string; button: string }
+  /**
+   * button: the main one, it continues the flow (follow check / final DM). extra: up to two more
+   * buttons, each one opens a link or calls the team (the person gets `reply` and the
+   * conversation goes to a person). Old automations have no `extra`.
+   */
+  opening: { text: string; button: string; extra?: ExtraButton[] }
   /** maxAsks 0: ask until they follow, never sending the link to non-followers. */
   askFollow: { on: boolean; text: string; button: string; maxAsks: number }
-  link: { text: string; links: { title: string; url: string }[] }
+  /** The final DM. on false = there is none. 0 links = text only. Old automations have no `on` (= true). */
+  link: { on?: boolean; text: string; links: { title: string; url: string }[] }
 }
+
+export type ExtraButton = { title: string; kind: "url" | "team"; url: string; reply: string }
+
+export const MAX_EXTRA_BUTTONS = 2
+
+/** The final DM is on unless it was turned off. */
+export const linkOn = (w: Pick<Wizard, "link">) => w.link.on !== false
+
+/** The main button exists only when something comes after it. */
+export const hasNextStep = (w: Pick<Wizard, "link" | "askFollow">) => w.askFollow.on || linkOn(w)
 
 export const MAX_POSTS = 30
 export const MAX_PUBLIC_REPLIES = 10
@@ -42,9 +58,9 @@ export function defaultWizard(accountId: string, locale: Locale = "es"): Wizard 
     include: [],
     exclude: [],
     publicReplies: { on: true, texts: [t.reply1, t.reply2, t.reply3] },
-    opening: { text: t.openingText, button: t.openingButton },
+    opening: { text: t.openingText, button: t.openingButton, extra: [] },
     askFollow: { on: true, text: t.askText, button: t.askButton, maxAsks: 0 },
-    link: { text: t.linkText, links: [{ title: t.linkButton, url: "https://" }] },
+    link: { on: true, text: t.linkText, links: [{ title: t.linkButton, url: "https://" }] },
   }
 }
 
@@ -75,12 +91,21 @@ export function validateWizard(w: Wizard, locale: Locale = "es"): WizardIssue[] 
     if (value.length > LIMITS.buttonTitle) add(field, fmt(t.errButtonLong, { label, n: LIMITS.buttonTitle }))
   }
   text("opening", w.opening.text, t.labelOpening)
-  button("opening", w.opening.button, t.labelOpening)
+  if (hasNextStep(w)) button("opening", w.opening.button, t.labelOpening)
+  const extra = w.opening.extra ?? []
+  if (extra.length > MAX_EXTRA_BUTTONS) add("opening", fmt(t.errExtraMax, { n: MAX_EXTRA_BUTTONS }))
+  extra.forEach((b, i) => {
+    const label = fmt(t.labelExtraN, { n: i + 1 })
+    button("opening", b.title, label)
+    if (b.kind === "url" && (!isValidUrl(b.url) || b.url === "https://")) add("opening", fmt(t.errUrl, { label }))
+    if (b.kind === "team") text("opening", b.reply, label)
+  })
   if (w.askFollow.on) {
     text("askFollow", w.askFollow.text, t.labelAsk)
     button("askFollow", w.askFollow.button, t.labelAsk)
     if (!Number.isInteger(w.askFollow.maxAsks) || w.askFollow.maxAsks < 0 || w.askFollow.maxAsks > 5) add("askFollow", t.errMaxAsks)
   }
+  if (!linkOn(w)) return out
   text("link", w.link.text, t.labelLink)
   if (w.link.links.length > LIMITS.buttons) add("link", fmt(t.errLinksMax, { n: LIMITS.buttons }))
   w.link.links.forEach((l, i) => {
@@ -93,8 +118,16 @@ export function validateWizard(w: Wizard, locale: Locale = "es"): WizardIssue[] 
 
 /** The messages as the person would see them, for the preview. */
 export function previewMessages(w: Wizard, locale: Locale = "es"): Message[] {
+  const extra = (w.opening.extra ?? []).map((b, i) =>
+    b.kind === "url" ? { id: `x${i}`, type: "url" as const, title: b.title, url: b.url, track: false } : { id: `x${i}`, type: "postback" as const, title: b.title },
+  )
   const msgs: Message[] = [
-    { text: w.opening.text, privateReply: true, buttons: [{ id: "yes", type: "postback", title: w.opening.button }], quickReplies: [] },
+    {
+      text: w.opening.text,
+      privateReply: true,
+      buttons: [...(hasNextStep(w) ? [{ id: "yes", type: "postback" as const, title: w.opening.button }] : []), ...extra],
+      quickReplies: [],
+    },
   ]
   if (w.askFollow.on) {
     msgs.push({
@@ -107,6 +140,7 @@ export function previewMessages(w: Wizard, locale: Locale = "es"): Message[] {
       quickReplies: [],
     })
   }
+  if (!linkOn(w)) return msgs
   msgs.push({
     text: w.link.text,
     privateReply: false,
