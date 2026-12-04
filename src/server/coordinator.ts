@@ -21,6 +21,7 @@ import { createAgentApi, deleteAgentApi, linkAccountApi, unlinkAccountApi, updat
 import { createTriggerApi, deleteTriggerApi, updateTriggerApi } from "./coordinator-triggers"
 import { replyCommentApi, sendDmApi } from "./coordinator-send"
 import { activityRead, contactTimelineRead, pipelineRead } from "./coordinator-crm"
+import { changeTagsApi, moveCardApi } from "./coordinator-crm-write"
 import { activateAutomationApi, createAutomationApi, pauseAutomationApi, testAutomationApi, updateAutomationApi } from "./coordinator-automations"
 import type { Db } from "./db"
 import { conversationTimeline, getConversationContact, inboxCounts, listConversations, messageText, type InboxFilters } from "./inbox"
@@ -204,6 +205,9 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   const sendDeps = { db, encKey: deps.encKey, igFor: deps.igFor, now: deps.now }
   if (post && a === "contacts" && b && c === "send" && req.path.length === 3) return sendDmApi(sendDeps, actor, b, req.body)
   if (post && a === "comments" && b && c === "reply" && req.path.length === 3) return replyCommentApi(sendDeps, actor, b, req.body)
+  // phase E writing (approved by the owner): move a card, change tags, always with confirmedByOwner
+  if (post && a === "contacts" && b && c === "card" && req.path.length === 3) return moveCardApi(db, actor, b, req.body)
+  if (post && a === "contacts" && b && c === "tags" && req.path.length === 3) return changeTagsApi(db, actor, b, req.body)
   if (post && a === "simulate" && !b) return simulate(deps, userId, req.body)
   if (post && a === "lessons" && !b) return proposeLesson(db, userId, req.body)
   if (post && a === "lessons" && b && (c === "approve" || c === "reject") && req.path.length === 3) {
