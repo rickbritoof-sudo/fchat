@@ -95,17 +95,27 @@ export async function saveAutomation(db: Db, userId: string, id: string | null, 
  * and which one wins there, with the same rules as `matchTrigger` in the engine.
  */
 async function conflicts(db: Db, id: string, locale: Locale): Promise<string[]> {
+  const [t1] = await db.query<{ ig_account_id: string } & ConflictTrigger>(
+    `select ig_account_id, post_scope, match, keywords_include, media_ids from triggers where automation_id = $1 and type = 'comment' limit 1`,
+    [id],
+  )
+  return t1 ? findConflicts(db, t1.ig_account_id, id, t1, locale) : []
+}
+
+type ConflictTrigger = { post_scope: string; match: string; keywords_include: string[]; media_ids: string[] }
+
+/** The same check for a trigger that is not published yet (the coordinator refuses to activate over a conflict). */
+export async function findConflicts(db: Db, accountId: string, excludeId: string | null, t1: ConflictTrigger, locale: Locale = "es"): Promise<string[]> {
   const t = getMessages(locale).wizard
   type Row = { name: string; scope1: string; scope2: string; match1: string; match2: string; kw1: string[]; kw2: string[] }
   const rows = await db.query<Row>(
-    `select a2.name, t1.post_scope scope1, t2.post_scope scope2, t1.match match1, t2.match match2,
-       t1.keywords_include kw1, t2.keywords_include kw2
-     from triggers t1
-     join triggers t2 on t2.ig_account_id = t1.ig_account_id and t2.automation_id <> t1.automation_id and t2.is_active
+    `select a2.name, $3::text scope1, t2.post_scope scope2, $4::text match1, t2.match match2,
+       $5::text[] kw1, t2.keywords_include kw2
+     from triggers t2
      join automations a2 on a2.id = t2.automation_id and a2.status = 'live'
-     where t1.automation_id = $1 and t1.type = 'comment' and t2.type = 'comment'
-       and (t1.post_scope <> 'specific' or t2.post_scope <> 'specific' or t1.media_ids && t2.media_ids)`,
-    [id],
+     where t2.ig_account_id = $1 and t2.automation_id is distinct from $2 and t2.is_active and t2.type = 'comment'
+       and ($3 <> 'specific' or t2.post_scope <> 'specific' or $6::text[] && t2.media_ids)`,
+    [accountId, excludeId, t1.post_scope, t1.match, t1.keywords_include, t1.media_ids],
   )
   const isAny = (match: string, kw: string[]) => match === "any" || kw.length === 0
   // two keywords overlap when a comment can fire both: "link" and "the link" do
@@ -163,4 +173,25 @@ export async function loadWizard(db: Db, userId: string, id: string): Promise<{ 
   const wizard =
     saved ?? wizardFromGraph({ name: a.name, accountId: a.ig_account_id }, a.graph, a.post_scope ? a : null)
   return { wizard: { ...wizard, accountId: a.ig_account_id }, status: a.status }
+}
+
+/** Turns a published automation on or off (its trigger too). False if it is not this user's or was never published. */
+export async function setAutomationLive(db: Db, userId: string, id: string, status: "live" | "stopped"): Promise<boolean> {
+  return db.tx(async (q) => {
+    const [a] = await q.query<{ id: string }>(
+      `update automations a set status = $3
+       from ig_accounts acc
+       where a.id = $2 and acc.id = a.ig_account_id and acc.user_id = $1 and a.live_version_id is not null
+       returning a.id`,
+      [userId, id, status],
+    )
+    if (!a) return false
+    await q.query(
+      `update triggers set is_active = $2,
+         armed_at = case when $2 and post_scope = 'next' and media_id is null then now() else armed_at end
+       where automation_id = $1`,
+      [id, status === "live"],
+    )
+    return true
+  })
 }
