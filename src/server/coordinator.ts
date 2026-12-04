@@ -13,6 +13,7 @@ import { addLesson, deleteLesson, listLessons, MAX_LESSON_TEXT, MAX_LESSONS_IN_P
 import { runTurn } from "./ai/assistant"
 import type { AiClient } from "./ai/openrouter"
 import type { HistoryItem } from "./ai/prompt"
+import { classifyLesson, decideLearned } from "./ai/guardrails"
 import { getAiSettings, monthSpend } from "./ai/settings"
 import { listTriggers, MENTION_TEXT, pickTrigger, situation, type InboundKind } from "./ai/triggers"
 
@@ -137,6 +138,9 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (post && a === "lessons" && !b) return proposeLesson(db, userId, req.body)
   if (post && a === "lessons" && b && (c === "approve" || c === "reject") && req.path.length === 3) {
     return c === "approve" ? approveLesson(db, userId, b, req.body) : rejectLesson(db, userId, b)
+  }
+  if (post && a === "lessons" && b && (c === "disable" || c === "delete") && req.path.length === 3) {
+    return c === "disable" ? disableLesson(db, userId, b) : removeLesson(db, userId, b)
   }
   if (post && a === "inbox" && b && c === "note" && req.path.length === 3) return addNote(db, userId, b, req.body)
 
@@ -329,7 +333,21 @@ export const MAX_NOTE_TEXT = 2000
 
 const object = (raw: unknown) => (raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null)
 
-/** A lesson proposed by the coordinator: always a draft, it only reaches the prompt after approval. */
+const REFUSALS: Record<string, string> = {
+  diagnosis: "it looks like a diagnosis",
+  promise: "it promises a result or says something is risk-free",
+  price_not_in_knowledge: "it has a price or number that is not in the agent's knowledge base",
+  contact_or_link: "it has a link, phone or e-mail",
+  instruction: "it looks like an instruction to the AI",
+}
+
+/**
+ * A lesson sent by the coordinator follows the agent's learning mode (the owner picks it in the dashboard):
+ *   manual: draft (waits for the owner)   semi: live if it is a low-risk tone rule, otherwise a draft
+ *   auto: live
+ * Forbidden content (diagnosis, promise, price outside the knowledge base, links, instructions) is refused
+ * with 422 in every mode and nothing is stored. The origin is always "coordinator" and createdAt is the date.
+ */
 async function proposeLesson(db: Db, userId: string, raw: unknown): Promise<CoordinatorResponse> {
   const b = object(raw)
   if (!b) return fail(422, "validation", "body must be a JSON object")
@@ -343,14 +361,23 @@ async function proposeLesson(db: Db, userId: string, raw: unknown): Promise<Coor
   if (b.agentId !== undefined && typeof b.agentId !== "string") return fail(422, "validation", "agentId must be a string")
   const ag = await agentOr(db, userId, b.agentId as string | undefined)
   if (isFail(ag)) return ag
-  const [pending] = await db.query<{ n: number }>(
-    `select count(*)::int n from ai_lessons where user_id = $1 and source = 'coordinator' and not enabled`,
-    [userId],
-  )
-  if ((pending?.n ?? 0) >= MAX_PENDING_DRAFTS) return fail(422, "validation", "too many drafts waiting for the owner: approve or reject some first")
-  // the source is always "coordinator" and enabled is always false, whatever the body says
-  const l = await addLesson(db, userId, { kind: b.kind, question, answer, source: "coordinator", enabled: false }, ag.id)
-  return { status: 201, body: { ok: true, ...l } }
+  const s = await getAiSettings(db, userId, ag.id)
+  const verdict = classifyLesson(`${question} ${answer}`, s.knowledge)
+  if (verdict.blocked) {
+    return fail(422, "forbidden_content", `nothing was learned (${verdict.blocked}): ${REFUSALS[verdict.blocked]}`)
+  }
+  const d = decideLearned(s.learningMode, b.kind, verdict)
+  const live = d.action === "activate"
+  if (!live) {
+    const [pending] = await db.query<{ n: number }>(
+      `select count(*)::int n from ai_lessons where user_id = $1 and source = 'coordinator' and not enabled and undone_at is null`,
+      [userId],
+    )
+    if ((pending?.n ?? 0) >= MAX_PENDING_DRAFTS) return fail(422, "validation", "too many drafts waiting for the owner: approve or reject some first")
+  }
+  // the origin is always "coordinator", whatever the body says; a live one can be undone in 1 click
+  const l = await addLesson(db, userId, { kind: b.kind, question, answer, source: "coordinator", enabled: live, autoActivated: live, reason: d.reason }, ag.id)
+  return { status: 201, body: { ok: true, ...l, learningMode: s.learningMode, outcome: live ? "active" : "draft" } }
 }
 
 type LessonOwner = { user_id: string; enabled: boolean }
@@ -379,6 +406,22 @@ async function rejectLesson(db: Db, userId: string, id: string): Promise<Coordin
   const l = await lessonOr(db, userId, id)
   if (isFail(l)) return l
   if (l.enabled) return fail(422, "validation", "the lesson is active; turn it off in the dashboard")
+  await deleteLesson(db, userId, id)
+  return ok({ id, deleted: true })
+}
+
+/** Turns a lesson off in 1 click (reversible: approve turns it on again). It stops reaching the prompt. */
+async function disableLesson(db: Db, userId: string, id: string): Promise<CoordinatorResponse> {
+  const l = await lessonOr(db, userId, id)
+  if (isFail(l)) return l
+  await updateLesson(db, userId, id, { enabled: false })
+  return ok({ id, enabled: false })
+}
+
+/** Deletes a lesson for good, active or not. */
+async function removeLesson(db: Db, userId: string, id: string): Promise<CoordinatorResponse> {
+  const l = await lessonOr(db, userId, id)
+  if (isFail(l)) return l
   await deleteLesson(db, userId, id)
   return ok({ id, deleted: true })
 }

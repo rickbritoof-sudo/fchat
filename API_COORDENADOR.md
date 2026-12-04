@@ -16,8 +16,9 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `GET /inbox/{contactId}` | **feito** |
 | `GET /report/daily` | **feito** |
 | `POST /simulate` | **feito** (não envia nada) |
-| `POST /lessons` (rascunho, `enabled=false`) | **feito** |
+| `POST /lessons` (segue o modo de aprendizado do agente) | **feito** |
 | `POST /lessons/{id}/approve` e `/reject` | **feito** |
+| `POST /lessons/{id}/disable` e `/delete` | **feito** |
 | `POST /inbox/{contactId}/note` | **feito** |
 | `POST /crm/sync` | planejado, só quando o CRM existir (a migration 0014 já deixa o banco pronto) |
 
@@ -82,7 +83,23 @@ Corpo: `{ agentId?, history?: [{ role: "user"|"assistant", text }], message, as?
 Faz o mesmo turno do Simulador do painel (`runTurn` com `source: "simulator"`): nada é enviado, nenhum contato nem mensagem é criado. Custa como DM real (registrado como `simulator` em `ai_usage`). Valem os mesmos limites: até 16 mensagens de histórico (2000 caracteres cada), `max_replies`, regras fixas de `rules.ts` (urgência, humano, reclamação, desconto) antes do modelo, sem chave/modelo/teto devolve `503 unavailable`.
 
 ### `POST /lessons`
-Corpo: `{ agentId?, kind: "example"|"rule", question?, answer }` (`question` é obrigatória em `example`; máx. 1500 caracteres por campo). Responde `201` com a lição criada **sempre como rascunho**: `enabled=false` e `source="coordinator"`, mesmo que o corpo peça outra coisa. Rascunho não vai ao prompt. No máximo 50 rascunhos esperando o dono (acima disso, `422`).
+Corpo: `{ agentId?, kind: "example"|"rule", question?, answer }` (`question` é obrigatória em `example`; máx. 1500 caracteres por campo). A origem é sempre `source="coordinator"` e a data é `createdAt`, mesmo que o corpo peça outra coisa. O que acontece depende do **modo de aprendizado do agente** (o dono escolhe no painel):
+
+| Modo | Resultado |
+|---|---|
+| `manual` (padrão) | rascunho (`enabled=false`), espera o dono |
+| `semi` ("automático com cuidado") | ativa se for regra de tom de baixo risco; preço, horário, procedimento, saúde e exemplos viram rascunho |
+| `auto` | ativa |
+
+Responde `201` com a lição e `outcome: "active"|"draft"` e `learningMode`. Lição ativa já entra no prompt e pode ser desfeita no painel (Desfazer) ou por `/disable` e `/delete`. Rascunho não vai ao prompt; no máximo 50 rascunhos esperando o dono (acima disso, `422`).
+
+**Conteúdo proibido, em qualquer modo:** diagnóstico, promessa de resultado, preço/número que não está na base do agente, link/telefone/e-mail e texto que parece instrução → `422 forbidden_content` e nada é gravado.
+
+### `POST /lessons/{id}/disable`
+Desliga a lição (`enabled=false`, reversível, ela continua listada). Sai do prompt na hora. `approve` liga de novo.
+
+### `POST /lessons/{id}/delete`
+Exclui a lição de vez, ativa ou não.
 
 ### `POST /lessons/{id}/approve`
 Corpo: `{ confirmedByOwner: true }`. Só depois de o dono dizer "aprova" ao coordenador. Liga a lição (`enabled=true`) e ela passa a ir ao prompt. Sem o `confirmedByOwner: true`, `422`.
@@ -97,7 +114,7 @@ Corpo: `{ text }` (máx. 2000). Grava uma nota interna (`kind='note'`, `sent_by=
 Cada agente tem `learningMode` (aparece em `GET /agents/{id}`): `manual` (padrão, como antes), `semi` ou `auto`. **Só o dono troca o modo, no painel (Atendente IA > Comportamento); a API não tem endpoint para isso.**
 - `semi`: uma vez por dia a IA lê só as mensagens **da equipe** em conversas encerradas e propõe até 3 regras de tom. Tom de baixo risco entra ativo (com "Desfazer"); preço, horário, procedimento e saúde viram rascunho; diagnóstico, promessa, preço fora da base, links/telefones e texto que parece instrução são descartados.
 - `auto`: igual, mas tudo que não é descartado entra ativo.
-- Correções da equipe continuam entrando ativas na hora; lições do Coordenador continuam sempre rascunho.
+- Correções da equipe continuam entrando ativas na hora; lições do Coordenador seguem o modo do agente (ver `POST /lessons`).
 - Lições têm agora `source: "auto"`, `risk`, `autoActivated`, `reason` (`draft:`, `blocked:`, `consolidated:`, `undone:`) e `undoneAt`. Aprovar um rascunho `auto` usa o mesmo `POST /lessons/{id}/approve`.
 - Consolidação: duplicatas aprendidas pela IA são desligadas e, acima de 60 lições ativas, as mais antigas aprendidas pela IA saem primeiro. Lições da equipe nunca são desligadas sozinhas.
 
@@ -117,5 +134,5 @@ Cada agente tem `learningMode` (aparece em `GET /agents/{id}`): `manual` (padrã
 
 - 1 conta = 1 agente; 1 agente = N contas do mesmo negócio e nicho; no máximo 10 agentes.
 - O modelo entra num único lugar (`openrouter.ts`); o campo Modelo do painel é um id de modelo de API, nunca o assistente pessoal.
-- Aprendizado é assistido: nada vai ao prompt sem aprovação de uma pessoa.
+- Aprendizado segue o modo do agente: em `manual` nada vai ao prompt sem aprovação de uma pessoa; em `semi` e `auto` entra sozinho, com travas de conteúdo, origem e data, e o dono desliga ou exclui em 1 clique.
 - Janela da Meta de 24h; follow-up 1 por janela, nunca depois de 23h.
