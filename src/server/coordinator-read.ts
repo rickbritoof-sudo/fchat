@@ -230,6 +230,7 @@ export async function automationDetailRead(db: Db, userId: string, id: string): 
           publicReplies: w.wizard.publicReplies,
           firstDm: w.wizard.opening,
           askFollow: w.wizard.askFollow,
+          askData: w.wizard.askData ?? { on: false, text: "", fields: ["name", "phone"] },
           linkDm: w.wizard.link,
         }
       : null,

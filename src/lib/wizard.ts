@@ -31,7 +31,19 @@ export type Wizard = {
   askFollow: { on: boolean; text: string; button: string; maxAsks: number }
   /** The final DM. on false = there is none. 0 links = text only. Old automations have no `on` (= true). */
   link: { on?: boolean; text: string; links: { title: string; url: string }[] }
+  /**
+   * Lead capture: before the final DM, ask for these data and wait for the answer. The
+   * material only goes out once they are given. Old automations have no `askData` (= off).
+   */
+  askData?: { on: boolean; text: string; fields: LeadField[] }
 }
+
+/** The data the flow can ask for before delivering the material. */
+export type LeadField = "name" | "phone" | "email"
+export const LEAD_FIELDS: LeadField[] = ["name", "phone", "email"]
+/** Times the data is asked in all (the first ask and the reminders) before calling the team. */
+export const LEAD_MAX_ASKS = 3
+export const askDataOn = (w: Pick<Wizard, "askData">) => !!w.askData?.on
 
 export type ExtraButton = { title: string; kind: "url" | "team"; url: string; reply: string }
 
@@ -41,7 +53,7 @@ export const MAX_EXTRA_BUTTONS = 2
 export const linkOn = (w: Pick<Wizard, "link">) => w.link.on !== false
 
 /** The main button exists only when something comes after it. */
-export const hasNextStep = (w: Pick<Wizard, "link" | "askFollow">) => w.askFollow.on || linkOn(w)
+export const hasNextStep = (w: Pick<Wizard, "link" | "askFollow" | "askData">) => w.askFollow.on || askDataOn(w) || linkOn(w)
 
 export const MAX_POSTS = 30
 export const MAX_PUBLIC_REPLIES = 10
@@ -61,6 +73,7 @@ export function defaultWizard(accountId: string, locale: Locale = "es"): Wizard 
     opening: { text: t.openingText, button: t.openingButton, extra: [] },
     askFollow: { on: true, text: t.askText, button: t.askButton, maxAsks: 0 },
     link: { on: true, text: t.linkText, links: [{ title: t.linkButton, url: "https://" }] },
+    askData: { on: false, text: t.askDataText, fields: ["name", "phone"] },
   }
 }
 
@@ -105,6 +118,11 @@ export function validateWizard(w: Wizard, locale: Locale = "es"): WizardIssue[] 
     button("askFollow", w.askFollow.button, t.labelAsk)
     if (!Number.isInteger(w.askFollow.maxAsks) || w.askFollow.maxAsks < 0 || w.askFollow.maxAsks > 5) add("askFollow", t.errMaxAsks)
   }
+  if (askDataOn(w)) {
+    text("askData", w.askData!.text, t.labelAskData)
+    const fields = w.askData!.fields.filter((f) => LEAD_FIELDS.includes(f))
+    if (!fields.length) add("askData", t.errAskDataFields)
+  }
   if (!linkOn(w)) return out
   text("link", w.link.text, t.labelLink)
   if (w.link.links.length > LIMITS.buttons) add("link", fmt(t.errLinksMax, { n: LIMITS.buttons }))
@@ -140,6 +158,7 @@ export function previewMessages(w: Wizard, locale: Locale = "es"): Message[] {
       quickReplies: [],
     })
   }
+  if (askDataOn(w)) msgs.push({ text: w.askData!.text, privateReply: false, buttons: [], quickReplies: [] })
   if (!linkOn(w)) return msgs
   msgs.push({
     text: w.link.text,

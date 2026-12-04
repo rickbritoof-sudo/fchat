@@ -149,7 +149,7 @@ Nunca sai token da Meta nem chave.
 `{ accountId, automations: [{ id, accountId, name, status, template, trigger: { postScope, postIds, match, keywords, excludedKeywords, publicReplies }, runs: { total, last7d }, createdAt, updatedAt }] }`
 
 ### `GET /automations/{id}`
-`{ automation: {...como acima}, content: { scope, posts, match, keywords, excludedKeywords, publicReplies: {on, texts}, firstDm: {text, button}, askFollow, linkDm: {text, links} } }`
+`{ automation: {...como acima}, content: { scope, posts, match, keywords, excludedKeywords, publicReplies: {on, texts}, firstDm: {text, button}, askFollow, askData: {on, text, fields}, linkDm: {text, links} } }`
 (o mesmo conteúdo que o assistente do painel edita).
 
 ### `GET /posts?accountId=&after=`
@@ -243,7 +243,10 @@ O corpo usa os mesmos nomes que `GET /automations/{id}` devolve em `content`: `n
 (`specific` | `any` | `next`), `posts` (ids de `GET /posts`), `match` (`words` | `any`),
 `keywords`, `excludedKeywords`, `publicReplies { on, texts }`, `firstDm { text, button, extra:
 [{ title, kind: url|team, url, reply }] }` (até 2 extras; `team` manda `reply` e passa a
-conversa para a equipe), `askFollow { on, text, button, maxAsks }`, `linkDm { on, text, links:
+conversa para a equipe), `askFollow { on, text, button, maxAsks }`, `askData { on, text,
+fields: [name|phone|email] }` (pede os dados antes do material e espera a resposta; o que já
+está no contato não é pedido de novo; falta algo: pede de novo até 3 vezes e depois passa a
+conversa para a equipe sem mandar o material), `linkDm { on, text, links:
 [{ title, url }] }` (`on: false` = sem DM final; `links: []` = só texto). Campo desconhecido ou
 formato errado: `422 validation`. Texto que promete resultado, diagnostica ou dá ordem à IA:
 `422 forbidden_content`. Cada mudança fica em `coordinator_audit`.

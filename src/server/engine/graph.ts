@@ -3,6 +3,7 @@
 // produce this same format.
 
 import type { IgMessage } from "../instagram"
+import type { LeadField } from "@/lib/wizard"
 
 export type FunnelStep = "dm_sent" | "follow_asked" | "link_sent" | "reminder_sent"
 
@@ -29,7 +30,25 @@ export type SendMessageNode = {
 
 export type CheckFollowNode = { id: string; type: "check_follow"; yes: string; no: string }
 
-export type GraphNode = SendMessageNode | CheckFollowNode
+/**
+ * Asks for data and waits for the person's text answer. Whatever it finds (name, phone,
+ * e-mail) is saved on the contact; it asks again for what is missing, `max_asks` times in all,
+ * and only then goes on to `next`. With data still missing after that, the conversation goes
+ * to the team (`on_max` is never the material).
+ */
+export type CollectNode = {
+  id: string
+  type: "collect"
+  text: string
+  fields: LeadField[]
+  /** The reminder, with {missing} for what is still missing, named with `labels`. */
+  retry_text: string
+  labels: Record<LeadField, string>
+  max_asks: number
+  next: string
+}
+
+export type GraphNode = SendMessageNode | CheckFollowNode | CollectNode
 
 export type Graph = { start: string; nodes: GraphNode[] }
 

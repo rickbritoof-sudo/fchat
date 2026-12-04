@@ -2,7 +2,7 @@
 // automation that was not created with it, like the one seeded in milestone 1.
 
 import { normalizeKeyword } from "@/lib/keywords"
-import { defaultWizard, hasNextStep, linkOn, type ExtraButton, type Wizard } from "@/lib/wizard"
+import { askDataOn, defaultWizard, hasNextStep, LEAD_FIELDS, LEAD_MAX_ASKS, linkOn, type ExtraButton, type Wizard } from "@/lib/wizard"
 import { getMessages } from "@/lib/i18n"
 import type { Locale } from "@/lib/i18n/locale"
 import { END_NODE, type Graph, type GraphButton, type GraphNode, type SendMessageNode } from "./graph"
@@ -21,8 +21,11 @@ const clean = (words: string[]) => [...new Set(words.map(normalizeKeyword).filte
 /** `locale` is the language of the fixed texts the person receives, like the profile button. */
 export function compileWizard(w: Wizard, locale: Locale = "es"): { graph: Graph; trigger: CompiledTrigger } {
   const extra = w.opening.extra ?? []
+  // where the flow goes once the person follows (or right away): ask for data, the final DM or the end
+  const afterLink = linkOn(w) ? "link" : END_NODE
+  const afterFollow = askDataOn(w) ? "data" : afterLink
   const buttons: GraphButton[] = hasNextStep(w)
-    ? [{ id: "yes", type: "postback", title: w.opening.button.trim(), next: w.askFollow.on ? "check" : "link" }]
+    ? [{ id: "yes", type: "postback", title: w.opening.button.trim(), next: w.askFollow.on ? "check" : afterFollow }]
     : []
   extra.forEach((b, i) =>
     buttons.push(
@@ -47,7 +50,7 @@ export function compileWizard(w: Wizard, locale: Locale = "es"): { graph: Graph;
   })
   if (w.askFollow.on) {
     nodes.push(
-      { id: "check", type: "check_follow", yes: "link", no: "ask" },
+      { id: "check", type: "check_follow", yes: afterFollow, no: "ask" },
       {
         id: "ask",
         type: "send_message",
@@ -57,20 +60,27 @@ export function compileWizard(w: Wizard, locale: Locale = "es"): { graph: Graph;
           { id: "done", type: "postback", title: w.askFollow.button.trim(), next: "check" },
         ],
         // 0 = until they follow: no limit, the link never reaches someone who does not follow
-        ...(w.askFollow.maxAsks > 0 ? { max_loops: w.askFollow.maxAsks, on_max: "link" } : {}),
+        ...(w.askFollow.maxAsks > 0 ? { max_loops: w.askFollow.maxAsks, on_max: afterFollow } : {}),
         step: "follow_asked",
       },
     )
   }
+  if (askDataOn(w)) {
+    const fields = LEAD_FIELDS.filter((f) => w.askData!.fields.includes(f))
+    nodes.push({
+      id: "data",
+      type: "collect",
+      text: w.askData!.text.trim(),
+      fields,
+      retry_text: getMessages(locale).wizard.askDataRetry,
+      labels: { name: getMessages(locale).wizard.leadName, phone: getMessages(locale).wizard.leadPhone, email: getMessages(locale).wizard.leadEmail },
+      max_asks: LEAD_MAX_ASKS,
+      next: afterLink,
+    })
+  }
   if (linkOn(w)) {
     const links = w.link.links.slice(0, 3).map((l, i) => ({ id: `l${i}`, type: "url" as const, title: l.title.trim(), url: l.url.trim() }))
     nodes.push({ id: "link", type: "send_message", text: w.link.text.trim(), ...(links.length ? { buttons: links } : {}), step: "link_sent" })
-  } else if (w.askFollow.on) {
-    // no final DM: once they follow, the flow simply ends
-    const ask = nodes.find((n) => n.id === "ask") as SendMessageNode
-    const check = nodes.find((n) => n.id === "check")
-    if (check?.type === "check_follow") check.yes = END_NODE
-    if (ask.on_max) ask.on_max = END_NODE
   }
   return {
     graph: { start: "open", nodes },
@@ -109,6 +119,8 @@ export function wizardFromGraph(
   w.askFollow = ask
     ? { on: true, text: ask.text, button: ask.buttons?.find((b) => b.type === "postback")?.title ?? w.askFollow.button, maxAsks: ask.max_loops ?? 0 }
     : { ...w.askFollow, on: false }
+  const data = graph?.nodes.find((n) => n.id === "data")
+  w.askData = data?.type === "collect" ? { on: true, text: data.text, fields: data.fields } : { ...w.askData!, on: false }
   const link = node("link")
   if (!link && graph) w.link = { ...w.link, on: false }
   if (link) {

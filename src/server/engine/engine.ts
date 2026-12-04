@@ -16,6 +16,9 @@ import { matchesKeyword } from "@/lib/keywords"
 import type { AiClient } from "../ai/openrouter"
 import { answerDm, onEcho } from "../ai/dm"
 import { queueCommentReply } from "../ai/comments"
+import { seedDefaultFields } from "../ai/contact-data"
+import type { LeadField } from "@/lib/wizard"
+import { LEAD_FIELD_KEY, parseLead, type Lead } from "./lead"
 import {
   type Graph,
   type SendMessageNode,
@@ -71,7 +74,7 @@ type Run = {
   current_node: string | null
   status: string
   attempts?: number
-  vars: { loops?: Record<string, number> }
+  vars: { loops?: Record<string, number>; lead_asks?: number }
 }
 type Trigger = {
   id: string
@@ -395,6 +398,8 @@ async function onInboundText(deps: EngineDeps, account: Account, m: MessagingEve
   ])
   // the AI answers texts, keywords, story replies and story mentions (see ai/triggers.ts)
   const text = m.message?.text ?? ""
+  // a flow waiting for the person's data takes the answer first; the AI does not answer it
+  if (kind === "text" && text.trim() && (await continueCollect(deps, account, contact, text))) return
   // a voice message: the AI transcribes it (or asks the person to write), see ai/audio.ts
   const audioUrl = kind === "media" ? m.message?.attachments?.find((x) => x.type === "audio")?.payload?.url : undefined
   if (deps.ai && account.user_id && ((kind !== "media" && (text || kind === "story_mention")) || audioUrl)) {
@@ -432,6 +437,20 @@ async function advance(ctx: Ctx, startId: string, expectedNode: string | null) {
       continue
     }
 
+    if (node.type === "collect") {
+      // lead capture: what the contact already gave is not asked again
+      const missing = await missingLead(db, ctx.contact.id, node.fields)
+      if (!missing.length) {
+        id = node.next
+        continue
+      }
+      const sent = await send(ctx, { id: node.id, type: "send_message", text: node.text })
+      if (!sent) return
+      const vars = { ...ctx.run.vars, lead_asks: 1 }
+      await db.query(`update flow_runs set status = 'waiting', waiting_for = 'input', vars = $2 where id = $1`, [ctx.run.id, JSON.stringify(vars)])
+      return
+    }
+
     // send_message. Without max_loops the node repeats with no limit: "until they follow".
     const loops = ctx.run.vars.loops?.[node.id] ?? 0
     if (node.max_loops && loops >= node.max_loops) {
@@ -459,6 +478,81 @@ async function advance(ctx: Ctx, startId: string, expectedNode: string | null) {
     id = node.next
   }
   await finish(db, ctx.run.id, "done")
+}
+
+// ─── lead capture ────────────────────────────────────────────────────────
+
+/** The requested data the contact does not have yet. */
+async function missingLead(db: Db, contactId: string, fields: LeadField[]): Promise<LeadField[]> {
+  const rows = await db.query<{ key: string }>(
+    `select f.key from contact_field_values v join custom_fields f on f.id = v.field_id where v.contact_id = $1 and btrim(v.value) <> ''`,
+    [contactId],
+  )
+  const have = new Set(rows.map((r) => r.key))
+  return fields.filter((f) => !have.has(LEAD_FIELD_KEY[f].key))
+}
+
+async function saveLead(db: Db, accountId: string, contactId: string, lead: Lead) {
+  if (Object.keys(lead).length) await seedDefaultFields(db, accountId)
+  for (const [f, value] of Object.entries(lead) as [LeadField, string][]) {
+    const { key, label } = LEAD_FIELD_KEY[f]
+    await db.query(`insert into custom_fields (ig_account_id, key, label, type) values ($1, $2, $3, $4) on conflict do nothing`, [
+      accountId,
+      key,
+      label,
+      f === "email" ? "email" : "text",
+    ])
+    const [field] = await db.query<{ id: string }>(`select id from custom_fields where ig_account_id = $1 and key = $2`, [accountId, key])
+    if (!field) continue
+    // the person wrote it: it counts as given by them, never as guessed by the AI
+    await db.query(
+      `insert into contact_field_values (contact_id, field_id, value, by_ai) values ($1, $2, $3, false)
+       on conflict (contact_id, field_id) do update set value = excluded.value, by_ai = false, updated_at = now()`,
+      [contactId, field.id, value.slice(0, 200)],
+    )
+  }
+}
+
+/**
+ * The person's text while a flow waits for their data. Returns true when a flow took it.
+ * With everything given, the flow goes on (the material). Something missing: it asks again,
+ * up to the node's limit; after that the conversation goes to the team and the run ends.
+ */
+async function continueCollect(deps: EngineDeps, account: Account, contact: Contact, text: string): Promise<boolean> {
+  const { db } = deps
+  const [run] = await db.query<Run>(
+    `select * from flow_runs where contact_id = $1 and status = 'waiting' and waiting_for = 'input' order by started_at desc limit 1`,
+    [contact.id],
+  )
+  if (!run) return false
+  const [v] = await db.query<{ graph: Graph }>(`select graph from automation_versions where id = $1`, [run.version_id])
+  const node = v && findNode(v.graph, run.current_node)
+  if (!node || node.type !== "collect") return false
+  const [claimed] = await db.query<Run>(`update flow_runs set status = 'running', waiting_for = null where id = $1 and status = 'waiting' returning *`, [run.id])
+  if (!claimed) return true
+  await saveLead(db, account.id, contact.id, parseLead(text, node.fields))
+  const token = decrypt(account.access_token_enc, deps.encKey)
+  const ctx: Ctx = { ...deps, account, token, graph: v.graph, contact, run: claimed }
+  const missing = await missingLead(db, contact.id, node.fields)
+  if (!missing.length) {
+    await event(db, claimed, "lead_captured")
+    await advance(ctx, node.next, node.id)
+    return true
+  }
+  const asks = Number(claimed.vars.lead_asks ?? 1)
+  if (asks >= node.max_asks) {
+    // still missing after the last reminder: a person takes it from here, the material is not sent
+    await db.query(`update contacts set ai_mode = 'human', ai_handoff_reason = 'lead_incomplete', ai_handoff_at = now(), inbox_status = 'open' where id = $1`, [
+      contact.id,
+    ])
+    await finish(db, claimed.id, "done", "lead data incomplete")
+    return true
+  }
+  const retry = node.retry_text.replace("{missing}", missing.map((f) => node.labels[f]).join(", "))
+  if (!(await send(ctx, { id: node.id, type: "send_message", text: retry }))) return true
+  const vars = { ...claimed.vars, lead_asks: asks + 1 }
+  await db.query(`update flow_runs set status = 'waiting', waiting_for = 'input', vars = $2 where id = $1`, [claimed.id, JSON.stringify(vars)])
+  return true
 }
 
 async function send(ctx: Ctx, node: SendMessageNode): Promise<boolean> {
@@ -660,13 +754,13 @@ async function publicReplyAfterRetry(deps: EngineDeps, token: string, run: Run) 
   if (trigger) await publicReply(deps, token, run.comment_event_id, ce.comment_id, trigger, run)
 }
 
-/** Runs waiting for a button whose window has closed, every 10 minutes. */
+/** Runs waiting for a tap or for the data asked, whose window has closed, every 10 minutes. */
 export async function expireStaleRuns(db: Db): Promise<number> {
   const rows = await db.query(
     `update flow_runs r set status = 'expired', finished_at = now(), waiting_for = null,
        error = '{"message":"the window closed while waiting for a tap"}'
      from contacts c
-     where c.id = r.contact_id and r.status = 'waiting' and r.waiting_for = 'button'
+     where c.id = r.contact_id and r.status = 'waiting' and r.waiting_for in ('button', 'input')
        and r.started_at < now() - interval '7 days'
        and (c.last_inbound_at is null or c.last_inbound_at < now() - interval '24 hours')
      returning r.id`,
