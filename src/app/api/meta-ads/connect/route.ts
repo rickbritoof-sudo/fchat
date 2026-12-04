@@ -4,7 +4,8 @@ import { env } from "@/server/env"
 import { secrets } from "@/server/config"
 import { ADS_SCOPES, adsApp } from "@/server/meta-ads"
 
-// Starts the Facebook login that lets Plugchat READ the owner's ad accounts (ads_read only).
+// Starts the Facebook login for the owner's ad accounts (ads_read, and ads_management so the
+// Coordinator can create things paused; spending follows the owner's rules in meta-ads-policy.ts).
 // It uses the same Meta app as the Facebook (or unified Instagram) connection. Apps on Facebook
 // Login for Business take the permission from a configuration with ads_read (see adsApp).
 export async function GET(req: NextRequest) {

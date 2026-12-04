@@ -10,8 +10,12 @@ import type { Db } from "./db"
 import { decrypt, encrypt } from "./crypto"
 import { fbApp, getSetting, igApp, setSetting } from "./config"
 
-/** Only this permission is asked for: reading. */
-export const ADS_SCOPES = ["ads_read"]
+/**
+ * Asked for when the app has no Login for Business configuration. ads_management lets the
+ * Coordinator create things paused; turning on or spending still goes through the owner's
+ * rules (meta-ads-policy.ts).
+ */
+export const ADS_SCOPES = ["ads_read", "ads_management"]
 export const ADS_PERIODS = ["today", "last_7d", "last_30d"] as const
 export type AdsPeriod = (typeof ADS_PERIODS)[number]
 /** The report goes down Meta's tree: campaigns, their ad sets, their ads. */
@@ -66,6 +70,8 @@ export interface AdsClient {
   adsets(token: string, adAccountId: string): Promise<MetaAdSet[]>
   ads(token: string, adAccountId: string): Promise<MetaAd[]>
   insights(token: string, adAccountId: string, period: AdsPeriod, level?: AdsLevel): Promise<MetaInsight[]>
+  /** A write (POST) to the Marketing API; returns the id Meta gives. Only meta-ads-write.ts calls it. */
+  create(token: string, path: string, params: Record<string, string>): Promise<{ id: string }>
 }
 
 export class AdsError extends Error {
@@ -135,6 +141,14 @@ export function httpAds(apiVersion: string, fetchImpl: typeof fetch = fetch): Ad
     },
     adAccounts: (token) => get<MetaAdAccount>(token, "me/adaccounts", { fields: "id,name,currency,timezone_name,account_status" }),
     campaigns: (token, id) => get<MetaCampaign>(token, `${id}/campaigns`, { fields: "id,name,status,effective_status,objective,daily_budget,lifetime_budget" }),
+    async create(token, path, params) {
+      const body = new URLSearchParams(params)
+      body.set("access_token", token)
+      const res = await fetchImpl(`${base}/${path}`, { method: "POST", body, signal: AbortSignal.timeout(30_000) })
+      const json = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string; code?: number; error_user_msg?: string } }
+      if (!res.ok || json.error || !json.id) throw new AdsError(json.error?.error_user_msg ?? json.error?.message ?? `HTTP ${res.status}`, json.error?.code)
+      return { id: json.id }
+    },
     adsets: (token, id) =>
       get<MetaAdSet>(token, `${id}/adsets`, { fields: "id,name,campaign_id,status,effective_status,optimization_goal,daily_budget,lifetime_budget" }),
     ads: (token, id) => get<MetaAd>(token, `${id}/ads`, { fields: "id,name,campaign_id,adset_id,status,effective_status" }),
@@ -187,7 +201,7 @@ export async function saveAdsConfigId(value: string): Promise<boolean> {
 // ─── connecting ──────────────────────────────────────────────────────────
 
 export type ConnectOutcome =
-  | { ok: true; name: string | null; accounts: MetaAdAccount[] }
+  | { ok: true; name: string | null; accounts: MetaAdAccount[]; scopes: string[] }
   | { ok: false; error: "permission" | "noaccounts" | "login" | "other"; detail: ConnectDetail }
 
 /** Kept for the page, so the owner sees what Meta answered. No token in it. */
@@ -238,7 +252,7 @@ export async function discoverAdAccounts(ads: AdsClient, app: { appId: string; a
       listError ??= e
     }
   }
-  if (accounts.length) return { ok: true, name, accounts }
+  if (accounts.length) return { ok: true, name, accounts, scopes: info.scopes.filter((x) => x === "ads_read" || x === "ads_management") }
   if (listError) {
     const kind = listError instanceof AdsError ? listError.kind : "other"
     return { ok: false, error: kind === "login" ? "login" : kind === "permission" ? "permission" : "other", detail: detail("ad_accounts", listError, info) }
@@ -262,13 +276,23 @@ export async function lastConnectDetail(): Promise<ConnectDetail | null> {
 
 // ─── storage ─────────────────────────────────────────────────────────────
 
-export async function saveConnection(db: Db, encKey: string, userId: string, token: string, expiresInSec: number, name: string | null, accounts: MetaAdAccount[]) {
+export async function saveConnection(
+  db: Db,
+  encKey: string,
+  userId: string,
+  token: string,
+  expiresInSec: number,
+  name: string | null,
+  accounts: MetaAdAccount[],
+  /** what Meta granted (debug_token); decides whether the Coordinator may create */
+  scopes: string[] = ["ads_read"],
+) {
   await db.query(
     `insert into meta_ads_connections (user_id, access_token_enc, token_expires_at, scopes, meta_user_name)
      values ($1, $2, now() + make_interval(secs => $3), $4, $5)
      on conflict (user_id) do update set access_token_enc = excluded.access_token_enc, token_expires_at = excluded.token_expires_at,
        scopes = excluded.scopes, meta_user_name = excluded.meta_user_name, updated_at = now()`,
-    [userId, encrypt(token, encKey), expiresInSec, ADS_SCOPES, name],
+    [userId, encrypt(token, encKey), expiresInSec, scopes, name],
   )
   for (const a of accounts) {
     if (!/^act_\d+$/.test(a.id)) continue
@@ -287,19 +311,21 @@ export type AdsState = {
   connected: boolean
   name: string | null
   expiresAt: Date | null
+  /** the login granted ads_management: the Coordinator may create things paused */
+  canCreate: boolean
   accounts: { id: string; name: string; currency: string | null; igAccountId: string | null; status: number | null }[]
 }
 
 export async function adsState(db: Db, userId: string): Promise<AdsState> {
-  const [c] = await db.query<{ meta_user_name: string | null; token_expires_at: Date | null }>(
-    `select meta_user_name, token_expires_at from meta_ads_connections where user_id = $1`,
+  const [c] = await db.query<{ meta_user_name: string | null; token_expires_at: Date | null; scopes: string[] }>(
+    `select meta_user_name, token_expires_at, scopes from meta_ads_connections where user_id = $1`,
     [userId],
   )
   const accounts = await db.query<AdsState["accounts"][number]>(
     `select id, name, currency, ig_account_id "igAccountId", account_status status from meta_ad_accounts where user_id = $1 order by name, id`,
     [userId],
   )
-  return { connected: !!c, name: c?.meta_user_name ?? null, expiresAt: c?.token_expires_at ?? null, accounts }
+  return { connected: !!c, name: c?.meta_user_name ?? null, expiresAt: c?.token_expires_at ?? null, canCreate: !!c?.scopes?.includes("ads_management"), accounts }
 }
 
 /** Links an ad account to one of the owner's connected accounts (or unlinks it with null). */

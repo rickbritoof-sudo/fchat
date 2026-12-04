@@ -154,6 +154,7 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
         </div>
       </div>
 
+      {!state.canCreate && <Banner tone="info" title={t.noCreate} />}
       {state.accounts.length > 1 && (
         <Pills items={state.accounts.map((a) => ({ href: href(a.id, period), label: a.name || a.id, on: a.id === current?.id }))} />
       )}
