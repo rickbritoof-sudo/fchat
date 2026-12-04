@@ -25,7 +25,9 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `GET /automations`, `GET /automations/{id}` | **feito** (fase A) |
 | `GET /posts` | **feito** (fase A) |
 | `GET /contacts`, `GET /contacts/{id}` | **feito** (fase A) |
-| Fases B–E (escrita de agentes e vínculos, gatilhos e automações, envio, CRM) | planejado, uma fase por vez, cada uma com aprovação do dono |
+| `POST /agents`, `PATCH /agents/{id}`, `DELETE /agents/{id}` | **feito** (fase B) |
+| `POST /agents/{id}/link` e `/unlink` | **feito** (fase B) |
+| Fases C–E (gatilhos e automações, envio, CRM) | planejado, uma fase por vez, cada uma com aprovação do dono |
 | `POST /crm/sync` | planejado, só quando o CRM existir (a migration 0014 já deixa o banco pronto) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
@@ -56,6 +58,11 @@ Sucesso: `{ "ok": true, ... }`. Erro: `{ "ok": false, "error": { "code", "messag
 | 405 | `method_not_allowed` | método não suportado num endpoint conhecido |
 | 422 | `validation` | parâmetro ou corpo inválido |
 | 422 | `account_required` | a instalação tem mais de uma conta e faltou `accountId` |
+| 422 | `owner_confirmation_required` | ação sensível sem `{ confirmedByOwner: true }` |
+| 422 | `shared_setting` | tentou mudar modelo, modelo reserva, limite mensal ou privacidade (são de todos os agentes) |
+| 422 | `limit` / `last_agent` | 10 agentes no máximo / o último agente não pode ser apagado |
+| 409 | `account_linked_elsewhere` | a conta já é atendida por outro agente; mover exige `replace: true` |
+| 409 | `not_linked` | desvincular uma conta que esse agente não atende |
 | 409 | `account_not_ok` | `GET /posts` numa conta expirada ou sem permissão |
 | 502 | `meta_error` | a Meta não respondeu ao listar posts |
 | 429 | `rate_limited` | acima de 60 req/min |
@@ -150,6 +157,42 @@ Lido na Meta na hora: `{ accountId, posts: [{ id, url, caption, kind: post|reel|
 
 ### `GET /contacts/{id}`
 `{ contact: {...como acima, fields: { chave: valor }} }`. A linha do tempo completa vem na fase E.
+
+## Fase B — agentes e vínculos (escrita)
+
+Exige chave de leitura e escrita. **Ações sensíveis exigem `{ "confirmedByOwner": true }`**, que o
+coordenador só manda depois que o dono disse sim: ligar um agente, mudar o aprendizado para
+`semi` ou `auto`, apagar agente, vincular ou desvincular conta. Desligar e voltar para `manual`
+não precisam. Cada mudança fica em `coordinator_audit` (migration 0021): qual chave (pelo
+nome, ou `env` para `PLUGCHAT_COORDINATOR_SECRET`), ação, alvo, estado antes e depois e se veio
+com a confirmação do dono. O texto da base de conhecimento não vai para o log, só o tamanho.
+
+Campos de agente: `name`, `assistantName` (60), `businessName` (120), `knowledge` (40 000),
+`tone` (1000), `handoffMessage` (500), `whatsappNumber` (10–15 dígitos), `whatsappButton` (20),
+`whatsappMessage` (500), `maxReplies` (0–50), `fillContacts`, `answerAll`, `enabled`,
+`learningMode` (`manual` | `semi` | `auto`). Texto acima do limite dá 422 (nada é cortado
+calado). Campo desconhecido dá 422. `model`, `fallbackModel`, `monthlyBudgetUsd` e
+`privacyStrict` são de todos os agentes e dão `422 shared_setting`.
+
+### `POST /agents`
+Cria do zero (nunca copia a base de outro agente), **desligado**. `name` obrigatório.
+`enabled` não é aceito na criação. Resposta 201 `{ agent }` (o mesmo formato de `GET /agents/{id}`, mais `accounts`).
+
+### `PATCH /agents/{id}`
+Muda só os campos enviados. Resposta `{ agent }`.
+
+### `DELETE /agents/{id}`
+Corpo `{ confirmedByOwner: true }`. Nunca o último agente. As contas que ele atendia ficam
+conectadas e sem IA: `{ deleted: true, accountsLeftWithoutAi: [{ id, username }] }`.
+
+### `POST /agents/{id}/link`
+Corpo `{ accountId, confirmedByOwner: true }`. Uma conta tem um agente por vez: se outro
+agente já atende a conta, responde `409 account_linked_elsewhere`; para mover, mande também
+`replace: true`. Resposta `{ accountId, agentId, changed, previousAgentId }`.
+
+### `POST /agents/{id}/unlink`
+Corpo `{ accountId, confirmedByOwner: true }`. A conta fica sem IA. `409 not_linked` se esse
+agente não atende a conta.
 
 ## Modos de aprendizado (migration 0015)
 Cada agente tem `learningMode` (aparece em `GET /agents/{id}`): `manual` (padrão, como antes), `semi` ou `auto`. **Só o dono troca o modo, no painel (Atendente IA > Comportamento); a API não tem endpoint para isso.**
