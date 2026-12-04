@@ -15,7 +15,8 @@ import { PhonePreview } from "@/components/mc/phone-preview"
 import { PostPicker } from "@/components/mc/post-picker"
 import { StatusBadge } from "@/components/mc/status-badge"
 import { LIMITS } from "@/lib/message"
-import { MAX_POSTS, MAX_PUBLIC_REPLIES, previewMessages, validateWizard, type Wizard, type WizardIssue } from "@/lib/wizard"
+import { hasNextStep, linkOn, MAX_EXTRA_BUTTONS, MAX_POSTS, MAX_PUBLIC_REPLIES, previewMessages, validateWizard, type ExtraButton, type Wizard, type WizardIssue } from "@/lib/wizard"
+import { getMessages } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import { useT } from "@/components/i18n"
 import { fmt } from "@/lib/i18n/locale"
@@ -290,9 +291,18 @@ export function WizardForm({
 
           <Section id="opening" title={t.sOpening} hint={t.sOpeningHint} issues={shown}>
             <CountedTextarea label={t.text} value={w.opening.text} onChange={(text) => set("opening", { ...w.opening, text })} max={LIMITS.text} />
-            <Field label={t.button}>
-              <Input value={w.opening.button} onChange={(e) => set("opening", { ...w.opening, button: e.target.value })} />
-            </Field>
+            {hasNextStep(w) ? (
+              <Field label={t.button}>
+                <Input value={w.opening.button} onChange={(e) => set("opening", { ...w.opening, button: e.target.value })} />
+              </Field>
+            ) : (
+              <p className="text-xs text-muted-foreground">{t.noNextStep}</p>
+            )}
+            <ExtraButtons
+              items={w.opening.extra ?? []}
+              onChange={(extra) => set("opening", { ...w.opening, extra })}
+              teamDefault={getMessages(locale).wizard.teamReply}
+            />
           </Section>
 
           <Section
@@ -330,7 +340,15 @@ export function WizardForm({
             )}
           </Section>
 
-          <Section id="link" title={t.sLink} issues={shown}>
+          <Section
+            id="link"
+            title={t.sLink}
+            hint={t.linkHint}
+            issues={shown}
+            aside={<Switch aria-label={t.linkSwitch} checked={linkOn(w)} onCheckedChange={(on) => set("link", { ...w.link, on })} />}
+          >
+            {linkOn(w) && (
+            <>
             <CountedTextarea label={t.text} value={w.link.text} onChange={(text) => set("link", { ...w.link, text })} max={LIMITS.text} />
             <div className="grid gap-3">
               {w.link.links.map((l, i) => (
@@ -350,7 +368,6 @@ export function WizardForm({
                     variant="ghost"
                     size="icon"
                     aria-label={fmt(t.removeLink, { n: i + 1 })}
-                    disabled={w.link.links.length === 1}
                     onClick={() => set("link", { ...w.link, links: w.link.links.filter((_, j) => j !== i) })}
                   >
                     <Trash2Icon />
@@ -365,6 +382,8 @@ export function WizardForm({
                 </div>
               )}
             </div>
+            </>
+            )}
           </Section>
         </div>
 
@@ -372,6 +391,48 @@ export function WizardForm({
           <PhonePreview username={username} comment={firstComment} messages={preview} />
         </aside>
       </div>
+    </div>
+  )
+}
+
+function ExtraButtons({ items, onChange, teamDefault }: { items: ExtraButton[]; onChange: (v: ExtraButton[]) => void; teamDefault: string }) {
+  const { t: all } = useT()
+  const t = all.automations
+  const put = (i: number, v: Partial<ExtraButton>) => onChange(items.map((x, j) => (j === i ? { ...x, ...v } : x)))
+  return (
+    <div className="grid gap-2">
+      <p className="text-sm font-medium">{t.extraButtons}</p>
+      <p className="text-xs text-muted-foreground">{t.extraHint}</p>
+      {items.map((b, i) => (
+        <div key={i} className="grid gap-2 rounded-sm border border-border p-3">
+          <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+            <Field label={fmt(t.buttonN, { n: i + 2 })}>
+              <Input value={b.title} maxLength={LIMITS.buttonTitle} onChange={(e) => put(i, { title: e.target.value })} />
+            </Field>
+            <span className="text-xs text-muted-foreground">{b.kind === "url" ? t.extraKindUrl : t.extraKindTeam}</span>
+            <Button variant="ghost" size="icon" aria-label={fmt(t.removeExtra, { n: i + 1 })} onClick={() => onChange(items.filter((_, j) => j !== i))}>
+              <Trash2Icon />
+            </Button>
+          </div>
+          {b.kind === "url" ? (
+            <Field label={t.url}>
+              <Input type="url" inputMode="url" value={b.url} onChange={(e) => put(i, { url: e.target.value })} />
+            </Field>
+          ) : (
+            <CountedTextarea label={t.teamReplyLabel} value={b.reply} onChange={(reply) => put(i, { reply })} max={LIMITS.text} />
+          )}
+        </div>
+      ))}
+      {items.length < MAX_EXTRA_BUTTONS && (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => onChange([...items, { title: "", kind: "url", url: "https://", reply: "" }])}>
+            <PlusIcon /> {t.addExtraLink}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => onChange([...items, { title: "", kind: "team", url: "https://", reply: teamDefault }])}>
+            <PlusIcon /> {t.addExtraTeam}
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

@@ -262,3 +262,164 @@ describe("wizard → automation", () => {
     expect(validateWizard(w)).toEqual([])
   })
 })
+
+describe("first DM with several buttons and optional link step", () => {
+  let db: Db
+  let userId: string
+  let accountId: string
+  let f: ReturnType<typeof fakeIg>
+  let deps: EngineDeps
+
+  beforeEach(async () => {
+    db = await openDb({ pgliteDir: "memory://", url: "" })
+    const [u] = await db.query<{ id: string }>(`insert into users (email, password_hash) values ('a@b.c', 'x') returning id`)
+    userId = u.id
+    const [a] = await db.query<{ id: string }>(
+      `insert into ig_accounts (user_id, ig_user_id, username, access_token_enc, token_expires_at)
+       values ($1, $2, 'cuenta', $3, now() + interval '50 days') returning id`,
+      [userId, IG_ID, encrypt("t", KEY)],
+    )
+    accountId = a.id
+    f = fakeIg()
+    deps = { db, ig: f.ig, encKey: KEY }
+  })
+
+  const hook = async (body: unknown) => {
+    await ingest(db, toIngestItems(body))
+    await processPending(deps)
+  }
+  const buttonsOf = (m: IgMessage) => ("attachment" in m ? m.attachment.payload.buttons : [])
+  const payloadFor = (m: IgMessage, title: string) => {
+    const b = buttonsOf(m).find((x) => x.title === title)
+    if (!b || b.type !== "postback") throw new Error(`no postback ${title}`)
+    return b.payload
+  }
+  const noFollow = { ...defaultWizard("x").askFollow, on: false }
+
+  it("compiles the main button plus a link button and a team button", () => {
+    const { graph } = compileWizard(
+      wizard("x", {
+        askFollow: noFollow,
+        opening: {
+          text: "Hola",
+          button: "Quiero",
+          extra: [
+            { title: "Ver site", kind: "url", url: "https://example.com", reply: "" },
+            { title: "Falar com a equipe", kind: "team", url: "", reply: "Já chamo alguém" },
+          ],
+        },
+      }),
+    )
+    const open = graph.nodes.find((n) => n.id === "open")
+    expect(open?.type === "send_message" && open.buttons?.map((b) => [b.type, b.title])).toEqual([
+      ["postback", "Quiero"],
+      ["url", "Ver site"],
+      ["postback", "Falar com a equipe"],
+    ])
+    const team = graph.nodes.find((n) => n.id === "team1")
+    expect(team).toMatchObject({ type: "send_message", text: "Já chamo alguém", handoff: true })
+  })
+
+  it("tapping the team button sends the reply and hands the contact to a person", async () => {
+    const w = wizard(accountId, {
+      askFollow: noFollow,
+      opening: {
+        text: "Hola",
+        button: "Quiero",
+        extra: [{ title: "Equipe", kind: "team", url: "", reply: "Já chamo alguém" }],
+      },
+    })
+    const r = await saveAutomation(db, userId, null, w, true)
+    expect(r.ok).toBe(true)
+    await hook(comment("c1", "guia", "p1"))
+    expect(buttonsOf(f.sent[0]).map((b) => b.title)).toEqual(["Quiero", "Equipe"])
+    await hook(tap("u1", payloadFor(f.sent[0], "Equipe"), "t1"))
+    expect(textOf(f.sent[1])).toBe("Já chamo alguém")
+    const [c] = await db.query<{ ai_mode: string; ai_handoff_reason: string }>(`select ai_mode, ai_handoff_reason from contacts`)
+    expect(c).toMatchObject({ ai_mode: "human", ai_handoff_reason: "button" })
+  })
+
+  it("the main button still leads to the link", async () => {
+    const w = wizard(accountId, {
+      askFollow: noFollow,
+      opening: { text: "Hola", button: "Quiero", extra: [{ title: "Equipe", kind: "team", url: "", reply: "Já chamo" }] },
+    })
+    await saveAutomation(db, userId, null, w, true)
+    await hook(comment("c1", "guia", "p1"))
+    await hook(tap("u1", payloadFor(f.sent[0], "Quiero"), "t1"))
+    expect(textOf(f.sent[1])).toBe("Acá está")
+    const [c] = await db.query<{ ai_mode: string | null }>(`select ai_mode from contacts`)
+    expect(c.ai_mode).not.toBe("human")
+  })
+
+  it("link step off and no follow ask: only the opening DM, no main button required", async () => {
+    const w = wizard(accountId, {
+      askFollow: noFollow,
+      opening: { text: "Só isso", button: "", extra: [{ title: "Site", kind: "url", url: "https://example.com", reply: "" }] },
+      link: { on: false, text: "", links: [] },
+    })
+    expect(validateWizard(w)).toEqual([])
+    const { graph } = compileWizard(w)
+    expect(graph.nodes.map((n) => n.id)).toEqual(["open"])
+    await saveAutomation(db, userId, null, w, true)
+    await hook(comment("c1", "guia", "p1"))
+    expect(f.sent).toHaveLength(1)
+    expect(buttonsOf(f.sent[0]).map((b) => b.title)).toEqual(["Site"])
+  })
+
+  it("link step off with follow ask: the run ends after the follow check", async () => {
+    const w = wizard(accountId, { link: { on: false, text: "", links: [] } })
+    expect(validateWizard(w)).toEqual([])
+    await saveAutomation(db, userId, null, w, true)
+    await hook(comment("c1", "guia", "p1"))
+    await hook(tap("u1", payloadOf(f.sent[0]), "t1"))
+    const [run] = await db.query<{ status: string }>(`select status from flow_runs`)
+    expect(run.status).not.toBe("failed")
+    expect(f.sent.map(textOf)).not.toContain("Acá está")
+  })
+
+  it("link step with text only (no link buttons) is allowed", () => {
+    const w = wizard("x", { link: { text: "Obrigado!", links: [] } })
+    expect(validateWizard(w)).toEqual([])
+    const link = compileWizard(w).graph.nodes.find((n) => n.id === "link")
+    expect(link).toMatchObject({ type: "send_message", text: "Obrigado!" })
+    expect(link?.type === "send_message" && (link.buttons ?? []).length).toBe(0)
+  })
+
+  it("validation: at most 2 extra buttons, valid URL and team reply required", () => {
+    const fields = (extra: Wizard["opening"]["extra"]) =>
+      validateWizard(wizard("x", { opening: { text: "Hola", button: "Sí", extra } })).map((i) => i.field)
+    expect(fields([])).toEqual([])
+    expect(
+      fields([
+        { title: "a", kind: "url", url: "https://a.com", reply: "" },
+        { title: "b", kind: "url", url: "https://b.com", reply: "" },
+        { title: "c", kind: "url", url: "https://c.com", reply: "" },
+      ]).length,
+    ).toBeGreaterThan(0)
+    expect(fields([{ title: "a", kind: "url", url: "https://", reply: "" }]).length).toBeGreaterThan(0)
+    expect(fields([{ title: "a", kind: "team", url: "", reply: "" }]).length).toBeGreaterThan(0)
+  })
+
+  it("round trip: extras and link off survive reopening in the wizard", () => {
+    const w = wizard("a", {
+      askFollow: noFollow,
+      opening: {
+        text: "Hola",
+        button: "",
+        extra: [
+          { title: "Site", kind: "url", url: "https://example.com", reply: "" },
+          { title: "Equipe", kind: "team", url: "", reply: "Já chamo" },
+        ],
+      },
+      link: { on: false, text: "", links: [] },
+    })
+    const { graph } = compileWizard(w)
+    const back = wizardFromGraph({ name: "x", accountId: "a" }, graph, null)
+    expect(back.opening.extra).toEqual([
+      { title: "Site", kind: "url", url: "https://example.com", reply: "" },
+      expect.objectContaining({ title: "Equipe", kind: "team", reply: "Já chamo" }),
+    ])
+    expect(back.link.on).toBe(false)
+  })
+})
