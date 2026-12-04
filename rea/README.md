@@ -25,9 +25,12 @@ linguagem.
   ambiente de homologação, se a Akane quiser.
 - Twenty: só conferi a licença (arquivo `LICENSE`). Não li o código. A ficha usa o conceito
   público de objetos/campos/workflows definidos em código.
-- Kommo e GoHighLevel: proprietários. Nenhum código lido. As fichas são de comportamento
-  visível conhecido publicamente e **precisam de conferência numa conta de teste** antes de
-  qualquer decisão de produto.
+- Kommo e GoHighLevel: proprietários. Nenhum código lido. As fichas foram conferidas na
+  documentação pública de cada produto (links nas fichas), mas **não numa conta de teste**.
+- Revisão (thread Opus, 2026-12-04): conferi de novo no clone do DeskcommCRM a licença MIT,
+  a ausência de `ai_actions_log`, os stubs `SELECT 1;` das migrações (inclusive 0013),
+  a RLS de `ai_chunks`, o `retrieve_top_k_chunks` `SECURITY DEFINER` e o motor de regras
+  consumindo o `event_log`. Tudo bate com as fichas.
 
 ## Licenças por referência
 
@@ -38,8 +41,10 @@ linguagem.
 | Kommo | Proprietário | Usar o produto pela conta | Copiar código, tela ou texto | Só comportamento visível |
 | GoHighLevel | Proprietário | Usar o produto pela conta | Copiar código, tela ou texto | Só comportamento visível, só SaaS Mode |
 
-Dúvida registrada: o texto exato do `LICENSE` do Twenty tem uma permissão adicional após o
-trecho que li. Se algum dia formos além do conceito, ler o arquivo inteiro com um advogado.
+Conferido em 2026-12-04 (revisão): a permissão adicional do `LICENSE` do Twenty é a "Twenty
+Application Exception" (AGPL seção 7): um aplicativo que só conversa com o Twenty pelas APIs,
+webhooks e SDKs publicados, sem incorporar nem modificar o código dele, pode ter licença
+fechada. Isso não muda nada para nós: o Plugchat não usa o Twenty, só o conceito.
 
 ## Licença do próprio Plugchat
 

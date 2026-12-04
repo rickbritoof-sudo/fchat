@@ -17,8 +17,8 @@ Pontos em que o prompt/marketing não bate com o código:
 - Pagamentos: o que existe é **cobrança da assinatura do revendedor** (Asaas/Efí/Stripe,
   régua de cobrança) e comanda do negócio ganho. **Não há recuperação de cobrança de
   paciente.**
-- Armadilha do baseline confirmada em parte: as migrações 0001–0009 são arquivos de
-  400–750 bytes (resumos, "applied via Supabase MCP") e o schema real está em
+- Armadilha do baseline confirmada: as migrações 0001–0009 e 0013 são stubs de 400–750
+  bytes que só fazem `SELECT 1;` ("applied via Supabase MCP"); o schema real está em
   `supabase/baseline.sql`. Não tentei subir o sistema.
 - Isolamento do RAG: `organization_id` em tudo + política RLS em `ai_chunks`; a função de
   busca vetorial é `SECURITY DEFINER` e filtra por parâmetro, então depende de quem chama.
@@ -62,5 +62,6 @@ Resumo (detalhe na ficha 05):
   Decidir antes da etapa 2: manter uso só na Sares, ou reescrever do zero o que for vendido.
 - Quer que eu suba o DeskcommCRM em homologação (Supabase local, dados fictícios) para
   conferir as fichas visualmente? Não fiz.
-- Kommo e GoHighLevel: as fichas precisam de conta de teste para conferir.
+- Kommo e GoHighLevel: fichas conferidas na documentação pública; conta de teste só se
+  formos copiar detalhes de tela (não é o plano).
 - As "fases A–E" da API total do Coordenador seguem sem texto; só o CRM foi coberto.
