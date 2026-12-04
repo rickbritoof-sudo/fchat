@@ -34,6 +34,30 @@ describe("webhook diagnostics", () => {
     expect(text).not.toContain("123456")
   })
 
+  it("an empty app id in the subscription is not read as another app", async () => {
+    await db.query(
+      `insert into ig_accounts (user_id, ig_user_id, username, access_token_enc, token_expires_at, platform, webhooks_subscribed)
+       values ($1, '1784', 'rick.10x', $2, now() + interval '50 days', 'instagram_fb', true)`,
+      [userId, encrypt("T", KEY)],
+    )
+    process.env.IG_APP_ID = APP_ID
+    process.env.IG_APP_SECRET = "s".repeat(32)
+    try {
+      const fetchImpl = (async (input: URL | string) => {
+        const url = new URL(String(input))
+        if (url.pathname.endsWith("/debug_token")) return new Response(JSON.stringify({ data: { app_id: APP_ID, is_valid: true } }))
+        return new Response(JSON.stringify({ data: [{ subscribed_fields: ["comments", "messages", "messaging_postbacks"] }] }))
+      }) as unknown as typeof fetch
+      const live = (await webhookDiagnostics(db, userId, { live: true, encKey: KEY, fetchImpl })).accounts[0].live!
+      expect(live.token_app_matches).toBe(true)
+      expect(live.subscription_has_current_app).toBe(true)
+      expect(live.subscribed_fields).toContain("comments")
+    } finally {
+      delete process.env.IG_APP_ID
+      delete process.env.IG_APP_SECRET
+    }
+  })
+
   it("live check shows when the token belongs to another app and nothing is subscribed", async () => {
     await db.query(
       `insert into ig_accounts (user_id, ig_user_id, username, access_token_enc, token_expires_at, platform, webhooks_subscribed)

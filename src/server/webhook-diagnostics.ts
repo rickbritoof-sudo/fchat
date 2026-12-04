@@ -26,6 +26,7 @@ export type AccountCheck = {
     subscribed_fields?: string[]
     subscribed_app_ids?: string[]
     subscribed_apps?: { id: string; name?: string; fields: string[] }[]
+    notes?: string[]
     subscription_has_current_app?: boolean
     errors: string[]
   }
@@ -93,7 +94,17 @@ async function liveCheck(
     out.subscribed_fields = s.fields
     out.subscribed_app_ids = s.appIds
     out.subscribed_apps = s.apps
-    if (app) out.subscription_has_current_app = s.appIds.includes(app.appId)
+    // This endpoint answers for the app the token belongs to and does not always return the
+    // app id. An empty id is not a mismatch: with the token's app already checked above,
+    // fields listed here are this app's subscription.
+    if (app) {
+      if (s.appIds.length) out.subscription_has_current_app = s.appIds.includes(app.appId)
+      else {
+        out.subscription_has_current_app = s.fields.length > 0 && out.token_app_matches === true
+        if (out.subscription_has_current_app)
+          out.notes = ["Meta did not return an app id for the subscription; it is read with this app's token, so it belongs to this app"]
+      }
+    }
   } catch (e) {
     out.errors.push(`subscribed_apps: ${String(e)}`)
   }
