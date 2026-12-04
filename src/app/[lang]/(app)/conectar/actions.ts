@@ -12,7 +12,7 @@ export async function saveIgAppAction(_prev: IgAppState, form: FormData): Promis
   await requireUser()
   const t = (await getActionT()).t.conectar
   const appId = String(form.get("appId") ?? "").replace(/\s/g, "").slice(0, 40)
-  const appSecret = String(form.get("appSecret") ?? "").replace(/\s/g, "").slice(0, 80)
+  const typedSecret = String(form.get("appSecret") ?? "").replace(/\s/g, "").slice(0, 80)
   const configId = String(form.get("configId") ?? "").replace(/\s/g, "").slice(0, 40)
   const current = await igApp().catch(() => null)
   if (current?.source === "env") {
@@ -21,6 +21,8 @@ export async function saveIgAppAction(_prev: IgAppState, form: FormData): Promis
   if (!/^\d{8,25}$/.test(appId)) {
     return { error: t.errAppId, field: "appId" }
   }
+  // an empty secret keeps the saved one, so the configuration ID can be added alone
+  const appSecret = typedSecret || current?.appSecret || ""
   if (!/^[A-Za-z0-9]{20,64}$/.test(appSecret)) {
     return { error: t.errAppSecret, field: "appSecret" }
   }
