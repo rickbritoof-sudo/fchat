@@ -13,7 +13,7 @@
 // The body uses the same names that GET /automations/{id} returns under `content`.
 
 import type { Db } from "./db"
-import { defaultWizard, previewMessages, validateWizard, type Wizard } from "@/lib/wizard"
+import { defaultWizard, LEAD_FIELDS, previewMessages, validateWizard, type LeadField, type Wizard } from "@/lib/wizard"
 import { matchesKeyword } from "@/lib/keywords"
 import { classifyLesson } from "./ai/guardrails"
 import { findConflicts, loadWizard, saveAutomation, setAutomationLive } from "./automations"
@@ -23,7 +23,7 @@ import { automationDetailRead } from "./coordinator-read"
 import { audit, fail, isRes, needsOwner, object, type Actor, type Res } from "./coordinator-agents"
 
 const UUID = /^[0-9a-f-]{36}$/i
-const CONTENT = ["name", "scope", "posts", "match", "keywords", "excludedKeywords", "publicReplies", "firstDm", "askFollow", "linkDm"]
+const CONTENT = ["name", "scope", "posts", "match", "keywords", "excludedKeywords", "publicReplies", "firstDm", "askFollow", "askData", "linkDm"]
 const META = ["accountId", "confirmedByOwner", "acceptConflicts"]
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
@@ -90,6 +90,19 @@ function merge(w: Wizard, b: Record<string, unknown>): Wizard | Res {
       maxAsks: typeof p.maxAsks === "number" ? p.maxAsks : out.askFollow.maxAsks,
     }
   }
+  if ("askData" in b) {
+    const p = b.askData
+    if (!isObj(p)) return fail(422, "validation", "askData must be { on, text, fields: [name|phone|email] }")
+    const cur = out.askData ?? { on: false, text: "", fields: ["name", "phone"] as LeadField[] }
+    let fields = cur.fields
+    if ("fields" in p) {
+      if (!strList(p.fields) || !(p.fields as string[]).every((f) => (LEAD_FIELDS as string[]).includes(f))) {
+        return fail(422, "validation", "askData.fields must be a list with name, phone and/or email")
+      }
+      fields = LEAD_FIELDS.filter((f) => (p.fields as string[]).includes(f))
+    }
+    out.askData = { on: bool(p.on, cur.on), text: str(p.text, cur.text), fields }
+  }
   if ("linkDm" in b) {
     const p = b.linkDm
     if (!isObj(p)) return fail(422, "validation", "linkDm must be { on, text, links: [{ title, url }] }")
@@ -109,6 +122,7 @@ function forbidden(w: Wizard): Res | null {
     w.opening.text,
     ...(w.opening.extra ?? []).map((x) => x.reply),
     w.askFollow.on ? w.askFollow.text : "",
+    w.askData?.on ? w.askData.text : "",
     w.link.on !== false ? w.link.text : "",
     ...(w.publicReplies.on ? w.publicReplies.texts : []),
   ]

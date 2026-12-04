@@ -15,7 +15,7 @@ import { PhonePreview } from "@/components/mc/phone-preview"
 import { PostPicker } from "@/components/mc/post-picker"
 import { StatusBadge } from "@/components/mc/status-badge"
 import { LIMITS } from "@/lib/message"
-import { hasNextStep, linkOn, MAX_EXTRA_BUTTONS, MAX_POSTS, MAX_PUBLIC_REPLIES, previewMessages, validateWizard, type ExtraButton, type Wizard, type WizardIssue } from "@/lib/wizard"
+import { askDataOn, hasNextStep, LEAD_FIELDS, linkOn, MAX_EXTRA_BUTTONS, MAX_POSTS, MAX_PUBLIC_REPLIES, previewMessages, validateWizard, type ExtraButton, type LeadField, type Wizard, type WizardIssue } from "@/lib/wizard"
 import { getMessages } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import { useT } from "@/components/i18n"
@@ -49,6 +49,12 @@ function Section({ id, title, hint, issues, aside, children }: { id: string; tit
       )}
     </section>
   )
+}
+
+const DATA_LABEL: Record<LeadField, (t: { dataName: string; dataPhone: string; dataEmail: string }) => string> = {
+  name: (t) => t.dataName,
+  phone: (t) => t.dataPhone,
+  email: (t) => t.dataEmail,
 }
 
 function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
@@ -87,6 +93,8 @@ export function WizardForm({
   const shown = tried ? validateWizard(w, locale) : issues
   const username = accounts.find((a) => a.id === w.accountId)?.username ?? t.yourAccount
   const preview = useMemo(() => previewMessages(w, locale), [w, locale])
+  // automations made before this step have no askData: it starts off with the suggested text
+  const askData = w.askData ?? { on: false, text: getMessages(locale).wizard.askDataText, fields: ["name", "phone"] as LeadField[] }
 
   function save(publish: boolean) {
     if (publish) {
@@ -335,6 +343,41 @@ export function WizardForm({
                       ))}
                     </select>
                   </Field>
+                </div>
+              </>
+            )}
+          </Section>
+
+          <Section
+            id="askData"
+            title={t.sData}
+            hint={t.sDataHint}
+            issues={shown}
+            aside={<Switch aria-label={t.dataSwitch} checked={askDataOn(w)} onCheckedChange={(on) => set("askData", { ...askData, on })} />}
+          >
+            {askDataOn(w) && (
+              <>
+                <CountedTextarea label={t.text} value={askData.text} onChange={(text) => set("askData", { ...askData, text })} max={LIMITS.text} />
+                <div className="grid gap-1.5 text-sm font-medium">
+                  {t.dataAsk}
+                  <div className="flex flex-wrap gap-4 font-normal">
+                    {LEAD_FIELDS.map((f) => (
+                      <label key={f} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-primary"
+                          checked={askData.fields.includes(f)}
+                          onChange={(e) =>
+                            set("askData", {
+                              ...askData,
+                              fields: e.target.checked ? LEAD_FIELDS.filter((x) => x === f || askData.fields.includes(x)) : askData.fields.filter((x) => x !== f),
+                            })
+                          }
+                        />
+                        {DATA_LABEL[f](t)}
+                      </label>
+                    ))}
+                  </div>
                 </div>
               </>
             )}

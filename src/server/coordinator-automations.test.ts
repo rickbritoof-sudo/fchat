@@ -61,6 +61,16 @@ describe("coordinator API, phase C3 (automations)", () => {
     expect(b(full2).content).toMatchObject({ scope: "specific", keywords: ["guia"], posts: [{ id: "p1" }] })
   })
 
+  it("askData: asks for the data before the material, checked like the rest", async () => {
+    const id = await create({ ...full(), askData: { on: true, text: "Me passa seu nome e WhatsApp?", fields: ["phone", "name"] } })
+    const r = await call("GET", `/automations/${id}`)
+    expect(b(r).content.askData).toEqual({ on: true, text: "Me passa seu nome e WhatsApp?", fields: ["name", "phone"] })
+    expect(code(await call("POST", "/automations", { ...full(), askData: { on: true, fields: ["cpf"] } }))).toBe("validation")
+    expect(code(await call("POST", "/automations", { ...full(), askData: { on: true, text: "Garantimos resultado sem dor!", fields: ["name"] } }))).toBe("forbidden_content")
+    const empty = await call("POST", "/automations", { ...full(), askData: { on: true, text: "", fields: [] } })
+    expect(b(empty).missingToActivate.map((i: { field: string }) => i.field)).toContain("askData")
+  })
+
   it("create validates the account and the shape", async () => {
     expect(code(await call("POST", "/automations", { name: "X" }))).toBe("account_required")
     expect(code(await call("POST", "/automations", { accountId: accId }))).toBe("validation")
