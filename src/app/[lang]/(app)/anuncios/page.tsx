@@ -11,14 +11,14 @@ import { env } from "@/server/env"
 import { secrets } from "@/server/config"
 import { getT, pageTitle } from "@/server/i18n"
 import { requireUser } from "@/server/session"
-import { ADS_PERIODS, AdsError, adsApp, adsReport, adsState, httpAds, lastConnectDetail, type AdsPeriod, type CampaignRow } from "@/server/meta-ads"
+import { ADS_LEVELS, ADS_PERIODS, AdsError, adsApp, adsReport, adsState, httpAds, lastConnectDetail, type AdsLevel, type AdsPeriod, type CampaignRow } from "@/server/meta-ads"
 import { disconnectAction, linkAction, saveConfigAction } from "./actions"
 import { CopyField } from "../conectar/conectar-client"
 import { REPORT_TZ } from "@/server/owner-report"
 
 export const generateMetadata = pageTitle((t) => t.ads.title)
 
-type Params = { ad?: string; p?: string; error?: string }
+type Params = { ad?: string; p?: string; error?: string; lvl?: string; c?: string; s?: string }
 
 function Pills({ items }: { items: { href: string; label: string; on: boolean }[] }) {
   return (
@@ -106,7 +106,12 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
   const igAccounts = await db.query<{ id: string; username: string }>(`select id, username from ig_accounts where user_id = $1 order by created_at`, [user.id])
   const current = state.accounts.find((a) => a.id === q.ad) ?? state.accounts[0]
   const period: AdsPeriod = (ADS_PERIODS as readonly string[]).includes(q.p ?? "") ? (q.p as AdsPeriod) : "last_7d"
-  const href = (ad: string, p: AdsPeriod) => `/anuncios?ad=${ad}&p=${p}`
+  const level: AdsLevel = (ADS_LEVELS as readonly string[]).includes(q.lvl ?? "") ? (q.lvl as AdsLevel) : "campaign"
+  const numId = (v?: string) => (v && /^\d{1,30}$/.test(v) ? v : null)
+  const filterCampaign = level === "campaign" ? null : numId(q.c)
+  const filterAdset = level === "ad" ? numId(q.s) : null
+  const href = (ad: string, p: AdsPeriod, lvl: AdsLevel = level, c: string | null = filterCampaign, s: string | null = filterAdset) =>
+    `/anuncios?ad=${ad}&p=${p}${lvl === "campaign" ? "" : `&lvl=${lvl}`}${c && lvl !== "campaign" ? `&c=${c}` : ""}${s && lvl === "ad" ? `&s=${s}` : ""}`
   const dateFmt = new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium" })
   const money = (n: number, currency: string | null) =>
     currency ? new Intl.NumberFormat(intlLocale(locale), { style: "currency", currency }).format(n) : n.toFixed(2)
@@ -116,7 +121,11 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
   let failure: string | null = null
   if (current) {
     try {
-      report = await adsReport({ db, ads: httpAds(env.apiVersion()), encKey: await secrets.tokenEncKey() }, user.id, current.id, period)
+      report = await adsReport({ db, ads: httpAds(env.apiVersion()), encKey: await secrets.tokenEncKey() }, user.id, current.id, period, {
+        level,
+        campaignId: filterCampaign,
+        adsetId: filterAdset,
+      })
     } catch (e) {
       failure = e instanceof AdsError ? (e.kind === "other" ? fmt(t.err_other, { message: e.message.slice(0, 200) }) : errorText(e.kind)) : fmt(t.err_other, { message: "" })
     }
@@ -169,19 +178,35 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
       )}
 
       {current && (
-        <Pills
-          items={ADS_PERIODS.map((p) => ({ href: href(current.id, p), label: p === "today" ? t.periodToday : p === "last_7d" ? t.period7 : t.period30, on: p === period }))}
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          <Pills
+            items={ADS_PERIODS.map((p) => ({ href: href(current.id, p), label: p === "today" ? t.periodToday : p === "last_7d" ? t.period7 : t.period30, on: p === period }))}
+          />
+          <Pills
+            items={ADS_LEVELS.map((l) => ({
+              href: href(current.id, period, l),
+              label: l === "campaign" ? t.levelCampaign : l === "adset" ? t.levelAdset : t.levelAd,
+              on: l === level,
+            }))}
+          />
+          {(filterCampaign || filterAdset) && (
+            <Link href={href(current.id, period, level, null, null)} className="text-sm text-muted-foreground underline">
+              {fmt(t.filteredBy, { name: filterAdset ?? filterCampaign ?? "" })} · {t.clearFilter}
+            </Link>
+          )}
+        </div>
       )}
 
       {failure && <Banner tone="warning" title={failure} />}
-      {report && "campaigns" in report && (
+      {report && current && "rows" in report && (
         <>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {[
               [t.spend, money(report.totals.spend, report.currency)],
-              [t.impressions, int(report.totals.impressions)],
-              [t.clicks, int(report.totals.clicks)],
+              [t.leads, int(report.totals.leads)],
+              [t.costPerLead, report.totals.costPerLead != null ? money(report.totals.costPerLead, report.currency) : "—"],
+              [t.conversations, int(report.totals.conversations)],
+              [t.costPerConversation, report.totals.costPerConversation != null ? money(report.totals.costPerConversation, report.currency) : "—"],
             ].map(([label, value]) => (
               <div key={label} className="grid gap-1 rounded-md bg-card p-4 shadow-card">
                 <span className="text-xs text-muted-foreground">{label}</span>
@@ -189,12 +214,24 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
               </div>
             ))}
           </div>
-          {report.campaigns.length ? (
+          {report.rows.length ? (
             <div className="overflow-x-auto rounded-md bg-card shadow-card">
               <table className="w-full text-sm">
                 <thead className="text-left text-xs text-muted-foreground">
                   <tr>
-                    {[t.campaign, t.status, t.budget, t.spend, t.reach, t.clicks, t.result, t.costPer].map((h) => (
+                    {[
+                      level === "campaign" ? t.campaign : level === "adset" ? t.adset : t.ad,
+                      t.status,
+                      t.budget,
+                      t.spend,
+                      t.reach,
+                      t.clicks,
+                      t.leads,
+                      t.costPerLead,
+                      t.conversations,
+                      t.costPerConversation,
+                      t.result,
+                    ].map((h) => (
                       <th key={h} className="px-3 py-2 font-medium">
                         {h}
                       </th>
@@ -202,23 +239,38 @@ async function Ads({ searchParams }: { searchParams: Promise<Params> }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {report.campaigns.map((c) => (
+                  {report.rows.map((c) => (
                     <tr key={c.id} className="border-t border-border">
-                      <td className="px-3 py-2">{c.name}</td>
+                      <td className="px-3 py-2">
+                        {c.level === "ad" ? (
+                          c.name
+                        ) : (
+                          // a campaign opens its ad sets; an ad set opens its ads
+                          <Link
+                            className="underline-offset-2 hover:underline"
+                            href={c.level === "campaign" ? href(current.id, period, "adset", c.id, null) : href(current.id, period, "ad", c.campaignId, c.id)}
+                          >
+                            {c.name}
+                          </Link>
+                        )}
+                      </td>
                       <td className="px-3 py-2 text-xs">{c.status ?? "—"}</td>
-                      <td className="px-3 py-2">{budget(c, report.currency)}</td>
+                      <td className="px-3 py-2">{c.level === "ad" ? "—" : budget(c, report.currency)}</td>
                       <td className="px-3 py-2 tabular-nums">{money(c.spend, report.currency)}</td>
                       <td className="px-3 py-2 tabular-nums">{int(c.reach)}</td>
                       <td className="px-3 py-2 tabular-nums">{int(c.clicks)}</td>
+                      <td className="px-3 py-2 tabular-nums">{int(c.leads)}</td>
+                      <td className="px-3 py-2 tabular-nums">{c.costPerLead != null ? money(c.costPerLead, report.currency) : "—"}</td>
+                      <td className="px-3 py-2 tabular-nums">{int(c.conversations)}</td>
+                      <td className="px-3 py-2 tabular-nums">{c.costPerConversation != null ? money(c.costPerConversation, report.currency) : "—"}</td>
                       <td className="px-3 py-2">{resultLabel(c.result)}</td>
-                      <td className="px-3 py-2 tabular-nums">{c.result?.costPer != null ? money(c.result.costPer, report.currency) : "—"}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">{t.noCampaigns}</p>
+            <p className="text-sm text-muted-foreground">{level === "campaign" ? t.noCampaigns : t.noRows}</p>
           )}
         </>
       )}

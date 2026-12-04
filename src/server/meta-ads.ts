@@ -14,6 +14,9 @@ import { fbApp, getSetting, igApp, setSetting } from "./config"
 export const ADS_SCOPES = ["ads_read"]
 export const ADS_PERIODS = ["today", "last_7d", "last_30d"] as const
 export type AdsPeriod = (typeof ADS_PERIODS)[number]
+/** The report goes down Meta's tree: campaigns, their ad sets, their ads. */
+export const ADS_LEVELS = ["campaign", "adset", "ad"] as const
+export type AdsLevel = (typeof ADS_LEVELS)[number]
 
 export type MetaAdAccount = { id: string; name: string; currency?: string; timezone_name?: string; account_status?: number }
 export type MetaCampaign = {
@@ -25,10 +28,23 @@ export type MetaCampaign = {
   daily_budget?: string
   lifetime_budget?: string
 }
+export type MetaAdSet = {
+  id: string
+  name: string
+  campaign_id?: string
+  status?: string
+  effective_status?: string
+  optimization_goal?: string
+  daily_budget?: string
+  lifetime_budget?: string
+}
+export type MetaAd = { id: string; name: string; campaign_id?: string; adset_id?: string; status?: string; effective_status?: string }
 type ActionStat = { action_type: string; value: string }
 export type MetaInsight = {
   campaign_id?: string
   campaign_name?: string
+  adset_id?: string
+  ad_id?: string
   spend?: string
   impressions?: string
   reach?: string
@@ -47,7 +63,9 @@ export interface AdsClient {
   adAccount(token: string, id: string): Promise<MetaAdAccount>
   adAccounts(token: string): Promise<MetaAdAccount[]>
   campaigns(token: string, adAccountId: string): Promise<MetaCampaign[]>
-  insights(token: string, adAccountId: string, period: AdsPeriod): Promise<MetaInsight[]>
+  adsets(token: string, adAccountId: string): Promise<MetaAdSet[]>
+  ads(token: string, adAccountId: string): Promise<MetaAd[]>
+  insights(token: string, adAccountId: string, period: AdsPeriod, level?: AdsLevel): Promise<MetaInsight[]>
 }
 
 export class AdsError extends Error {
@@ -117,11 +135,14 @@ export function httpAds(apiVersion: string, fetchImpl: typeof fetch = fetch): Ad
     },
     adAccounts: (token) => get<MetaAdAccount>(token, "me/adaccounts", { fields: "id,name,currency,timezone_name,account_status" }),
     campaigns: (token, id) => get<MetaCampaign>(token, `${id}/campaigns`, { fields: "id,name,status,effective_status,objective,daily_budget,lifetime_budget" }),
-    insights: (token, id, period) =>
+    adsets: (token, id) =>
+      get<MetaAdSet>(token, `${id}/adsets`, { fields: "id,name,campaign_id,status,effective_status,optimization_goal,daily_budget,lifetime_budget" }),
+    ads: (token, id) => get<MetaAd>(token, `${id}/ads`, { fields: "id,name,campaign_id,adset_id,status,effective_status" }),
+    insights: (token, id, period, level = "campaign") =>
       get<MetaInsight>(token, `${id}/insights`, {
-        level: "campaign",
+        level,
         date_preset: period,
-        fields: "campaign_id,campaign_name,spend,impressions,reach,clicks,actions,cost_per_action_type",
+        fields: "campaign_id,adset_id,ad_id,spend,impressions,reach,clicks,actions,cost_per_action_type",
       }),
   }
 }
@@ -312,9 +333,14 @@ const RESULT_ACTIONS = [
 ]
 
 export type CampaignRow = {
+  level: AdsLevel
   id: string
   name: string
+  /** the campaign (and ad set) it belongs to; for a campaign, its own id */
+  campaignId: string | null
+  adsetId: string | null
   status: string | null
+  /** campaign objective, or the ad set's optimization goal */
   objective: string | null
   /** in the account's currency, already divided from cents; null when the budget is on the ad sets */
   dailyBudget: number | null
@@ -324,6 +350,11 @@ export type CampaignRow = {
   reach: number
   clicks: number
   result: { type: string; count: number; costPer: number | null } | null
+  /** leads (form or site) and conversations started in Direct/WhatsApp/Messenger, with spend ÷ count */
+  leads: number
+  conversations: number
+  costPerLead: number | null
+  costPerConversation: number | null
 }
 
 export type AdsReport = {
@@ -332,12 +363,37 @@ export type AdsReport = {
   currency: string | null
   igAccountId: string | null
   period: AdsPeriod
-  /** reach is per campaign only: the same person can see several, so it is not added up */
-  totals: { spend: number; impressions: number; clicks: number }
-  campaigns: CampaignRow[]
+  level: AdsLevel
+  /** the filter used, when the rows are the ad sets or ads of one campaign / ad set */
+  campaignId: string | null
+  adsetId: string | null
+  /** reach is per row only: the same person can see several, so it is not added up */
+  totals: {
+    spend: number
+    impressions: number
+    clicks: number
+    leads: number
+    conversations: number
+    costPerLead: number | null
+    costPerConversation: number | null
+  }
+  rows: CampaignRow[]
 }
 
 const num = (v: string | undefined) => (v === undefined || v === "" ? 0 : Number(v) || 0)
+
+const CONVERSATION_ACTION = "onsite_conversion.messaging_conversation_started_7d"
+/** Meta counts a lead under several names; the first one present is used, never added up. */
+const LEAD_ACTIONS = ["lead", "onsite_conversion.lead_grouped", "offsite_conversion.fb_pixel_lead"]
+
+function countOf(i: MetaInsight | undefined, types: string[]): number {
+  for (const type of types) {
+    const v = num(i?.actions?.find((x) => x.action_type === type)?.value)
+    if (v > 0) return v
+  }
+  return 0
+}
+const costPer = (spend: number, n: number) => (n > 0 ? Math.round((spend / n) * 100) / 100 : null)
 
 export function resultOf(i: MetaInsight | undefined): CampaignRow["result"] {
   for (const type of RESULT_ACTIONS) {
@@ -352,9 +408,19 @@ export function resultOf(i: MetaInsight | undefined): CampaignRow["result"] {
 
 export type AdsDeps = { db: Db; ads: AdsClient; encKey: string }
 
-/** Campaigns of one ad account with their numbers for the period, read live from Meta. */
-export async function adsReport(deps: AdsDeps, userId: string, adAccountId: string, period: AdsPeriod): Promise<AdsReport | { error: "not_connected" | "not_found" }> {
+/**
+ * One ad account's campaigns, ad sets or ads with their numbers for the period, read live
+ * from Meta. Ad sets and ads can be narrowed to one campaign or one ad set.
+ */
+export async function adsReport(
+  deps: AdsDeps,
+  userId: string,
+  adAccountId: string,
+  period: AdsPeriod,
+  opts: { level?: AdsLevel; campaignId?: string | null; adsetId?: string | null } = {},
+): Promise<AdsReport | { error: "not_connected" | "not_found" }> {
   const { db } = deps
+  const level = opts.level ?? "campaign"
   const [acc] = await db.query<{ id: string; name: string; currency: string | null; ig_account_id: string | null }>(
     `select id, name, currency, ig_account_id from meta_ad_accounts where id = $1 and user_id = $2`,
     [adAccountId, userId],
@@ -363,34 +429,74 @@ export async function adsReport(deps: AdsDeps, userId: string, adAccountId: stri
   const [c] = await db.query<{ access_token_enc: Uint8Array }>(`select access_token_enc from meta_ads_connections where user_id = $1`, [userId])
   if (!c) return { error: "not_connected" }
   const token = decrypt(c.access_token_enc, deps.encKey)
-  const [campaigns, insights] = await Promise.all([deps.ads.campaigns(token, acc.id), deps.ads.insights(token, acc.id, period)])
-  const byId = new Map(insights.map((i) => [i.campaign_id, i]))
-  const rows: CampaignRow[] = campaigns.map((cp) => {
-    const i = byId.get(cp.id)
-    return {
-      id: cp.id,
-      name: cp.name,
-      status: cp.effective_status ?? cp.status ?? null,
-      objective: cp.objective ?? null,
-      dailyBudget: cp.daily_budget ? num(cp.daily_budget) / 100 : null,
-      lifetimeBudget: cp.lifetime_budget ? num(cp.lifetime_budget) / 100 : null,
-      spend: num(i?.spend),
-      impressions: num(i?.impressions),
-      reach: num(i?.reach),
-      clicks: num(i?.clicks),
-      result: resultOf(i),
-    }
-  })
+  type Item = { id: string; name: string; campaignId: string | null; adsetId: string | null; status: string | null; objective: string | null; daily?: string; lifetime?: string }
+  const listed: Promise<Item[]> =
+    level === "campaign"
+      ? deps.ads.campaigns(token, acc.id).then((l) =>
+          l.map((x) => ({ id: x.id, name: x.name, campaignId: x.id, adsetId: null, status: x.effective_status ?? x.status ?? null, objective: x.objective ?? null, daily: x.daily_budget, lifetime: x.lifetime_budget })),
+        )
+      : level === "adset"
+        ? deps.ads.adsets(token, acc.id).then((l) =>
+            l.map((x) => ({ id: x.id, name: x.name, campaignId: x.campaign_id ?? null, adsetId: x.id, status: x.effective_status ?? x.status ?? null, objective: x.optimization_goal ?? null, daily: x.daily_budget, lifetime: x.lifetime_budget })),
+          )
+        : deps.ads.ads(token, acc.id).then((l) =>
+            l.map((x) => ({ id: x.id, name: x.name, campaignId: x.campaign_id ?? null, adsetId: x.adset_id ?? null, status: x.effective_status ?? x.status ?? null, objective: null })),
+          )
+  const [items, insights] = await Promise.all([listed, deps.ads.insights(token, acc.id, period, level)])
+  const keyOf = (i: MetaInsight) => (level === "campaign" ? i.campaign_id : level === "adset" ? i.adset_id : i.ad_id)
+  const byId = new Map(insights.map((i) => [keyOf(i), i]))
+  const campaignId = level === "campaign" ? null : (opts.campaignId ?? null)
+  const adsetId = level === "ad" ? (opts.adsetId ?? null) : null
+  const rows: CampaignRow[] = items
+    .filter((x) => (!campaignId || x.campaignId === campaignId) && (!adsetId || x.adsetId === adsetId))
+    .map((x) => {
+      const i = byId.get(x.id)
+      const spend = num(i?.spend)
+      const leads = countOf(i, LEAD_ACTIONS)
+      const conversations = countOf(i, [CONVERSATION_ACTION])
+      return {
+        level,
+        id: x.id,
+        name: x.name,
+        campaignId: x.campaignId,
+        adsetId: x.adsetId,
+        status: x.status,
+        objective: x.objective,
+        dailyBudget: x.daily ? num(x.daily) / 100 : null,
+        lifetimeBudget: x.lifetime ? num(x.lifetime) / 100 : null,
+        spend,
+        impressions: num(i?.impressions),
+        reach: num(i?.reach),
+        clicks: num(i?.clicks),
+        result: resultOf(i),
+        leads,
+        conversations,
+        costPerLead: costPer(spend, leads),
+        costPerConversation: costPer(spend, conversations),
+      }
+    })
   // spend first: what costs money is what the owner wants to see
   rows.sort((a, b) => b.spend - a.spend || a.name.localeCompare(b.name))
-  const sum = (k: "spend" | "impressions" | "clicks") => Math.round(rows.reduce((s, r) => s + r[k], 0) * 100) / 100
+  const sum = (k: "spend" | "impressions" | "clicks" | "leads" | "conversations") => Math.round(rows.reduce((s, r) => s + r[k], 0) * 100) / 100
+  const spend = sum("spend")
   return {
     adAccountId: acc.id,
     name: acc.name,
     currency: acc.currency,
     igAccountId: acc.ig_account_id,
     period,
-    totals: { spend: sum("spend"), impressions: sum("impressions"), clicks: sum("clicks") },
-    campaigns: rows,
+    level,
+    campaignId,
+    adsetId,
+    totals: {
+      spend,
+      impressions: sum("impressions"),
+      clicks: sum("clicks"),
+      leads: sum("leads"),
+      conversations: sum("conversations"),
+      costPerLead: costPer(spend, sum("leads")),
+      costPerConversation: costPer(spend, sum("conversations")),
+    },
+    rows,
   }
 }
