@@ -3,7 +3,7 @@ import { Suspense } from "react"
 import { SparklesIcon } from "lucide-react"
 import { Aurora } from "@/components/mc/aurora"
 import { Logo } from "@/components/mc/logo"
-import { TopNav } from "@/components/mc/top-nav"
+import { SideNav } from "@/components/mc/side-nav"
 import { fmt } from "@/lib/i18n/locale"
 import { getT } from "@/server/i18n"
 import { listAccounts, unreadTotal } from "@/server/queries"
@@ -16,7 +16,7 @@ async function Nav() {
   const [accounts, unread] = await Promise.all([listAccounts(user.id), unreadTotal(user.id)])
   const acc = accounts[0]
   return (
-    <TopNav
+    <SideNav
       username={acc ? `@${acc.username}` : (user.name ?? user.email.split("@")[0])}
       picture={acc?.profile_pic_url ?? null}
       email={user.email}
@@ -28,8 +28,8 @@ async function Nav() {
 
 function NavSkeleton() {
   return (
-    <div className="sticky top-0 z-40 border-b border-border/80 bg-card/80 backdrop-blur-md">
-      <div className="mx-auto flex h-[var(--tk-layout-header)] max-w-[var(--tk-layout-content-max)] items-center px-4 sm:px-6">
+    <div className="hidden h-svh w-[var(--tk-layout-sidebar)] shrink-0 border-r border-border/80 bg-card/80 md:block">
+      <div className="flex h-[var(--tk-layout-header)] items-center px-5">
         <Logo size="sm" />
       </div>
     </div>
@@ -66,15 +66,17 @@ async function UpdateNotice() {
 
 export default function AppLayout({ children }: LayoutProps<"/[lang]">) {
   return (
-    <div className="relative isolate flex min-h-svh flex-col">
+    <div className="relative isolate md:flex md:min-h-svh">
       <Aurora className="fixed" />
       <Suspense fallback={<NavSkeleton />}>
         <Nav />
       </Suspense>
-      <Suspense fallback={null}>
-        <UpdateNotice />
-      </Suspense>
-      {children}
+      <div className="flex min-h-svh min-w-0 flex-1 flex-col">
+        <Suspense fallback={null}>
+          <UpdateNotice />
+        </Suspense>
+        {children}
+      </div>
     </div>
   )
 }
