@@ -363,4 +363,4 @@ Resposta `{ contactId, accountId, tags }`.
 - 1 conta = 1 agente; 1 agente = N contas do mesmo negócio e nicho; no máximo 10 agentes.
 - O modelo entra num único lugar (`openrouter.ts`); o campo Modelo do painel é um id de modelo de API, nunca o assistente pessoal.
 - Aprendizado segue o modo do agente: em `manual` nada vai ao prompt sem aprovação de uma pessoa; em `semi` e `auto` entra sozinho, com travas de conteúdo, origem e data, e o dono desliga ou exclui em 1 clique.
-- Janela da Meta de 24h; follow-up 1 por janela, nunca depois de 23h.
+- Janela da Meta de 24h; follow-up 1 por janela, nunca depois de 23h, e só para contatos com origem (`source_channel`) e motivo (`source_intent`, o campo «interesse») registrados.

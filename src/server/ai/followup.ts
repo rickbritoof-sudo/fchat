@@ -2,6 +2,8 @@
 // 24 h window closes (after that, a business may no longer message them). At most one
 // per conversation window and `followup_max` per person, only while the agent is on,
 // inside its hours, and the conversation is not with the team or an automation.
+// Only for contacts whose origin (source_channel) and reason (source_intent, the
+// "interesse" field) are recorded: without knowing why the person came, nothing is sent.
 //
 // It runs in every worker cycle (each webhook, the cron, or every 2 s on a server),
 // at most once every few minutes.
@@ -24,8 +26,13 @@ const BATCH = 20
 /** What the AI receives in place of a message. */
 export const FOLLOWUP_TEXT = "(A pessoa não respondeu à sua última mensagem.)"
 
-export const followupSituation = (hours: number, instruction: string) => ({
-  what: `A pessoa parou de responder há mais de ${hours} h. Escreva UMA mensagem curta e gentil para retomar a conversa, sem repetir o que já disse e sem pressionar. Se fizer sentido, ofereça o próximo passo (agendar, tirar uma dúvida).`,
+export const followupSituation = (hours: number, instruction: string, reason = "") => ({
+  what: [
+    `A pessoa parou de responder há mais de ${hours} h. Escreva UMA mensagem curta e gentil para retomar a conversa, sem repetir o que já disse e sem pressionar. Se fizer sentido, ofereça o próximo passo (agendar, tirar uma dúvida).`,
+    reason ? `Ela veio por causa de: «${reason.slice(0, 200)}». Retome por esse assunto.` : "",
+  ]
+    .filter(Boolean)
+    .join("\n"),
   instruction: instruction.trim(),
   link: "",
 })
@@ -53,6 +60,7 @@ type Candidate = {
   followup_hours: number
   followup_instruction: string
   schedule: unknown
+  source_intent: string
 }
 
 /** Whether this cycle runs the follow-ups (once every 5 minutes for the whole installation). */
@@ -75,11 +83,13 @@ export async function runFollowups(deps: FollowupDeps, opts: { force?: boolean }
     if (!opts.force && !(await claimTurn(db))) return 0
     const due = await db.query<Candidate>(
       `select c.id, c.igsid, acc.id account_id, acc.ig_user_id, acc.user_id, acc.platform, acc.access_token_enc,
-              ag.id agent_id, ag.followup_hours, ag.followup_instruction, ag.schedule
+              ag.id agent_id, ag.followup_hours, ag.followup_instruction, ag.schedule, c.source_intent
        from contacts c
        join ig_accounts acc on acc.id = c.ig_account_id and acc.status = 'ok'
        join ai_agents ag on ag.id = acc.ai_agent_id and ag.enabled and ag.followup_enabled
        where c.ai_mode = 'auto' and not c.blocked
+         -- only with origin and reason recorded
+         and c.source_channel is not null and btrim(coalesce(c.source_intent, '')) <> ''
          and c.last_inbound_at > $1::timestamptz - make_interval(hours => $2)
          and (c.ai_followup_at is null or c.ai_followup_at < c.last_inbound_at)
          and c.ai_followups < ag.followup_max
@@ -126,7 +136,7 @@ async function followUp(deps: FollowupDeps, c: Candidate, now: Date): Promise<bo
         source: "followup",
         history,
         text: FOLLOWUP_TEXT,
-        situation: followupSituation(c.followup_hours, c.followup_instruction),
+        situation: followupSituation(c.followup_hours, c.followup_instruction, c.source_intent),
       },
     )
     // nothing goes out when the AI would call the team or cannot run
