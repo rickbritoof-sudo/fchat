@@ -38,6 +38,7 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `POST /accounts/{id}/posts/{postId}/publish` | **feito** (painel de posts, fase 3, Instagram) |
 | `POST .../posts/{postId}/schedule`, `POST .../posts/{postId}/cancel-schedule` | **feito** (painel de posts, fase 4) |
 | `POST /inbox/{contactId}/state` | **feito** (lido, encerrar/reabrir, estrela, lembrete, IA/equipe) |
+| `GET /catalog`, `POST /contacts/{id}/field`, `POST/PATCH/DELETE /catalog/tags`, `/catalog/fields`, `POST/DELETE /catalog/segments` | **feito** (catálogo de contatos) |
 | `POST /crm/sync` | não aprovado agora (só quando houver CRM externo) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
@@ -665,3 +666,15 @@ Fase 5: o painel (Atendente IA > Skills) usa a tabela `ai_skill_versions` (migra
 ## Estado da conversa (inbox)
 
 **`POST /inbox/{contactId}/state`** (chave de escrita) `{ read?: true, status?: "open"|"closed", starred?: boolean, remindInHours?: 1..720|null, aiMode?: "auto"|"human", confirmedByOwner? }`. Os mesmos botões da caixa de entrada. Só devolver a conversa à IA (`aiMode: "auto"`) exige `confirmedByOwner: true` (sem ele → `422 owner_confirmation_required`); deixar com a equipe (`human`), encerrar, estrela e lembrete não pedem. Resposta `{ ok, contactId, accountId, state: { unread, status, starred, remindAt, aiMode } }`. Auditado como `inbox.state`.
+
+## Catálogo de contatos (etiquetas, campos, segmentos)
+
+Os mesmos recursos da tela Contatos. Etiquetas e campos valem para todas as contas do dono ao mesmo tempo, como no painel. Tudo auditado. Chave só de leitura → `403 read_only_key` nas escritas.
+
+- **`GET /catalog`** → `{ tags: [{ name, contacts, byAi, color }], fields: [{ key, label, type, options, filled }], segments: [{ id, name, filter }], tagColors, fieldTypes }`.
+- **`POST /contacts/{id}/field`** `{ key, value, confirmedByOwner: true }`: grava o valor de um campo do contato (texto vazio apaga). Campo de escolha só aceita uma das opções. Sem o sim do dono → `422 owner_confirmation_required`.
+- **Etiquetas**: `POST /catalog/tags` `{ name }` cria (livre). `PATCH /catalog/tags` `{ name, rename?, color?: blue|green|orange|violet|yellow|red|gray|null, confirmedByOwner }` (renomear para um nome que já existe junta as duas). `DELETE /catalog/tags` `{ name, confirmedByOwner }`.
+- **Campos**: `POST /catalog/fields` `{ label, type?: text|number|date|boolean|email|url|phone|choice, options?: [2 a 12 textos] }` cria (livre; nome repetido → `409 exists`). `PATCH /catalog/fields` `{ key, label, confirmedByOwner }` renomeia. `DELETE /catalog/fields` `{ key, confirmedByOwner }` apaga o campo e os valores dele em todos os contatos.
+- **Segmentos**: `POST /catalog/segments` `{ name, filter: { q?, tag?, source?, email?, optIn? } }` cria (livre, até 20). `DELETE /catalog/segments` `{ id, confirmedByOwner }`.
+
+O identificador de etiqueta, campo e segmento vai no corpo (não na URL), inclusive no `DELETE`.

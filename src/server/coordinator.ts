@@ -36,6 +36,7 @@ import { activityRead, contactTimelineRead, pipelineRead } from "./coordinator-c
 import { flowActivateApi, flowReadApi, flowSaveApi } from "./coordinator-flow"
 import { changeTagsApi, moveCardApi } from "./coordinator-crm-write"
 import { inboxStateApi } from "./coordinator-inbox"
+import { catalogFieldApi, catalogRead, catalogSegmentApi, catalogTagApi, contactFieldApi } from "./coordinator-catalog"
 import { activateAutomationApi, createAutomationApi, pauseAutomationApi, testAutomationApi, updateAutomationApi } from "./coordinator-automations"
 import type { Db } from "./db"
 import { conversationTimeline, getConversationContact, inboxCounts, listConversations, messageText, type InboxFilters } from "./inbox"
@@ -306,9 +307,17 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
     return c === "disable" ? disableLesson(db, userId, b) : removeLesson(db, userId, b)
   }
   if (post && a === "inbox" && b && c === "note" && req.path.length === 3) return addNote(db, userId, b, req.body)
+  if (get && a === "catalog" && !b) return catalogRead(db, userId)
+  if (post && a === "contacts" && b && c === "field" && req.path.length === 3) return contactFieldApi(db, actor, b, req.body)
+  if (a === "catalog" && b && !c && (req.method === "POST" || req.method === "PATCH" || req.method === "DELETE")) {
+    const m = req.method
+    if (b === "tags") return catalogTagApi(db, actor, m, req.body)
+    if (b === "fields") return catalogFieldApi(db, actor, m, req.body)
+    if (b === "segments" && m !== "PATCH") return catalogSegmentApi(db, actor, m, req.body)
+  }
   if (post && a === "inbox" && b && c === "state" && req.path.length === 3) return inboxStateApi(db, actor, b, req.body)
 
-  const known = ["health", "agents", "inbox", "report", "simulate", "lessons", "diagnostics", "accounts", "automations", "posts", "contacts", "comments", "crm", "activity"]
+  const known = ["health", "agents", "inbox", "report", "simulate", "lessons", "diagnostics", "accounts", "automations", "posts", "contacts", "comments", "crm", "activity", "catalog"]
   if (known.includes(a ?? "") && !get && !post) return fail(405, "method_not_allowed", "method not allowed")
   return fail(404, "not_found", "no such endpoint")
 }
