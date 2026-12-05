@@ -14,6 +14,7 @@ import { listPosts, POST_STATUSES, postView, previewCaption, type PostStatus, ty
 import { COORDINATOR_TZ } from "@/server/coordinator"
 import { loadFeed } from "@/server/post-feed"
 import { canPublishToPage } from "@/server/facebook-publish"
+import { canPublishToThreads } from "@/server/threads-publish"
 import { getSwitches, SWITCH_MODULES } from "@/server/switches"
 import { ApproveButton, CancelScheduleButton, DeleteButton, ScheduleForm, PublishButton, NewDraftForm, Switches } from "./posts-client"
 
@@ -69,10 +70,12 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
   const { posts } = await listPosts(db, user.id, account.id, { statuses: status ? [status] : undefined, limit: 50 })
   // a Page without the publishing permission is shown as such: nothing can be published or scheduled from it
   const noPermission = account.platform === "facebook" && !canPublishToPage(account.scopes)
+  const threadsNoPermission = account.platform === "threads" && !canPublishToThreads(account.scopes)
   const sw = await getSwitches(db, account.id)
   const swState = Object.fromEntries(SWITCH_MODULES.map((m) => [m, sw[m].enabled])) as Record<(typeof SWITCH_MODULES)[number], boolean>
   const link = (s: PostStatus | null) => `/posts?a=${account.id}&v=panel${s ? `&s=${s}` : ""}`
-  const view = p.v === "panel" ? "panel" : "feed"
+  // the feed reads the account's own Meta media list; Threads has only the panel
+  const view = p.v === "panel" || account.platform === "threads" ? "panel" : "feed"
   const feed = view === "feed" ? await loadFeed(db, user.id, account.id, p.after) : null
   const pill = (active: boolean) => cn("rounded-full border px-3 py-1 text-sm hover:bg-muted", active && "border-primary bg-primary text-primary-foreground hover:bg-primary-hover")
   return (
@@ -81,10 +84,23 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
         <nav className="flex flex-wrap gap-1" aria-label={t.posts.title}>
           {accounts.map((a) => (
             <Link key={a.id} href={`/posts?a=${a.id}${p.v === "panel" ? "&v=panel" : ""}`} aria-current={a.id === account.id ? "page" : undefined} className={pill(a.id === account.id)}>
-              @{a.username} <span className="text-xs opacity-70">{a.platform === "facebook" ? "Facebook" : a.platform === "whatsapp" ? "WhatsApp" : "Instagram"}</span>
+              @{a.username} <span className="text-xs opacity-70">{a.platform === "facebook" ? "Facebook" : a.platform === "whatsapp" ? "WhatsApp" : a.platform === "threads" ? "Threads" : "Instagram"}</span>
             </Link>
           ))}
         </nav>
+      )}
+      {threadsNoPermission && (
+        <Banner
+          tone="warning"
+          title={t.threads.gapPublish}
+          action={
+            <a href="/api/threads/connect" className="shrink-0 text-sm font-medium underline">
+              {t.threads.reconnect}
+            </a>
+          }
+        >
+          {t.threads.title}
+        </Banner>
       )}
       {noPermission && (
         <Banner

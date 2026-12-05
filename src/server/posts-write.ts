@@ -6,6 +6,8 @@
 
 import type { Db } from "./db"
 import { audit, type Actor } from "./coordinator-agents"
+import { THREADS_LIMITS } from "./threads"
+import { THREADS_IMAGE_EXT } from "./threads-publish"
 import { getPost, POST_TYPES, postView, type PostRow } from "./social-posts"
 
 export const CAPTION_MAX = 2200 // Instagram's limit
@@ -47,21 +49,25 @@ function cleanHashtags(raw: unknown): string | WriteError {
 }
 
 /** Kinds of post each kind of account takes. A text post exists only on Facebook Pages; a carousel only on Instagram. */
-export const TYPES_BY_PLATFORM: Record<"instagram" | "facebook", readonly string[]> = {
+export const TYPES_BY_PLATFORM: Record<"instagram" | "facebook" | "threads", readonly string[]> = {
   instagram: ["image", "video", "reel", "carousel"],
   facebook: ["text", "image", "video", "reel"],
+  threads: ["text", "image"], // video comes in phase 3
 }
+const KIND_NAME = { instagram: "Instagram", facebook: "Facebook Page", threads: "Threads" } as const
+const THREADS_CAPTION_MAX = THREADS_LIMITS.textChars
 const FB_CAPTION_MAX = 63206 // a Page post's text limit
 const FB_IMAGE_EXT = ["jpg", "jpeg", "png", "gif"]
 
 export function validatePost(raw: unknown, now = new Date(), platform: string = "instagram"): { ok: true; value: PostInput } | WriteError {
   const fb = platform === "facebook"
+  const kind: "instagram" | "facebook" | "threads" = platform === "threads" ? "threads" : fb ? "facebook" : "instagram"
   const b = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null
   if (!b) return bad("the body is a JSON object")
   if (typeof b.type !== "string" || !(POST_TYPES as readonly string[]).includes(b.type)) return bad(`type is one of ${POST_TYPES.join(", ")}`)
   const type = b.type
-  if (!TYPES_BY_PLATFORM[fb ? "facebook" : "instagram"].includes(type)) return bad(`a ${fb ? "Facebook Page" : "Instagram"} account takes: ${TYPES_BY_PLATFORM[fb ? "facebook" : "instagram"].join(", ")}`)
-  const captionMax = fb ? FB_CAPTION_MAX : CAPTION_MAX
+  if (!TYPES_BY_PLATFORM[kind].includes(type)) return bad(`a ${KIND_NAME[kind]} account takes: ${TYPES_BY_PLATFORM[kind].join(", ")}`)
+  const captionMax = kind === "threads" ? THREADS_CAPTION_MAX : fb ? FB_CAPTION_MAX : CAPTION_MAX
   const urls = Array.isArray(b.mediaUrls) ? b.mediaUrls : typeof b.mediaUrl === "string" ? [b.mediaUrl] : null
   if (type === "text") {
     if (urls && urls.length) return bad("a text post has no media")
@@ -74,7 +80,7 @@ export function validatePost(raw: unknown, now = new Date(), platform: string = 
     const u = publicUrl(raw1)
     if (!u) return bad(`media ${i + 1} is not a public https link`)
     const ext = extOf(u)
-    const allowed = type === "image" ? (fb ? FB_IMAGE_EXT : IMAGE_EXT) : type === "video" || type === "reel" ? VIDEO_EXT : [...IMAGE_EXT, ...VIDEO_EXT]
+    const allowed = type === "image" ? (kind === "threads" ? THREADS_IMAGE_EXT : fb ? FB_IMAGE_EXT : IMAGE_EXT) : type === "video" || type === "reel" ? VIDEO_EXT : [...IMAGE_EXT, ...VIDEO_EXT]
     if (ext && !allowed.includes(ext)) return bad(`media ${i + 1}: .${ext} is not accepted for a ${type} (use ${allowed.join(", ")})`)
     clean.push(u.toString())
   }
@@ -87,7 +93,7 @@ export function validatePost(raw: unknown, now = new Date(), platform: string = 
   if ((caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).length + (hashtags ? hashtags.split(" ").length : 0) > HASHTAGS_MAX) return bad(`at most ${HASHTAGS_MAX} hashtags in total`)
   let firstComment: string | null = null
   if (b.firstComment != null && b.firstComment !== "") {
-    if (typeof b.firstComment !== "string" || b.firstComment.length > CAPTION_MAX) return bad(`firstComment is a text of at most ${CAPTION_MAX} characters`)
+    if (typeof b.firstComment !== "string" || b.firstComment.length > (kind === "threads" ? THREADS_CAPTION_MAX : CAPTION_MAX)) return bad(`firstComment is a text of at most ${kind === "threads" ? THREADS_CAPTION_MAX : CAPTION_MAX} characters`)
     firstComment = b.firstComment.trim() || null
   }
   let scheduledAt: Date | null = null

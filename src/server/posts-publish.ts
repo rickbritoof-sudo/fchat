@@ -13,6 +13,7 @@ import { audit, type Actor } from "./coordinator-agents"
 import { IgError } from "./instagram"
 import { publishesVia, RATE_LIMIT_CODES, type InstagramPublisher } from "./instagram-publish"
 import { canPublishToPage, FB_DAILY_API_POSTS, facebookPublisher, type FacebookPublisher } from "./facebook-publish"
+import { canPublishToThreads, threadsPublisher } from "./threads-publish"
 import { publishGate } from "./switches"
 import { getPost, postView, previewCaption, type PostRow } from "./social-posts"
 
@@ -22,6 +23,8 @@ export type PublishDeps = {
   publisherFor: (platform: string) => InstagramPublisher
   /** Facebook Page publisher (tests pass a fake). */
   facebookPublisher?: FacebookPublisher
+  /** Threads publisher (tests pass a fake). Same shape as the Instagram one. */
+  threadsPublisher?: InstagramPublisher
   /** Longest wait for Meta to process media inside one call. Tests shorten it. */
   waitMs?: number
   pollMs?: number
@@ -43,8 +46,13 @@ class Processing extends Error {}
 class MetaRejected extends Error {}
 
 /** The fields Meta wants for each kind. A plain "video" is published as a Reel (Meta no longer takes feed VIDEO). */
-export function containerFields(p: Pick<PostRow, "type" | "media_urls">, caption: string): Record<string, string> {
+export function containerFields(p: Pick<PostRow, "type" | "media_urls">, caption: string, platform = "instagram"): Record<string, string> {
   const [first] = p.media_urls
+  if (platform === "threads") {
+    // Threads: text lives in "text"; a text post has no media
+    const text: Record<string, string> = caption ? { text: caption } : {}
+    return p.type === "image" ? { media_type: "IMAGE", image_url: first, ...text } : { media_type: "TEXT", ...text }
+  }
   const cap: Record<string, string> = caption ? { caption } : {}
   if (p.type === "image") return { image_url: first, ...cap }
   return { media_type: "REELS", video_url: first, share_to_feed: "true", ...cap }
@@ -62,8 +70,8 @@ async function waitFinished(d: PublishDeps, pub: InstagramPublisher, token: stri
   }
 }
 
-async function buildContainer(d: PublishDeps, pub: InstagramPublisher, token: string, igUserId: string, p: PostRow, caption: string): Promise<string> {
-  if (p.type !== "carousel") return (await pub.createContainer(token, igUserId, containerFields(p, caption))).id
+async function buildContainer(d: PublishDeps, pub: InstagramPublisher, token: string, igUserId: string, p: PostRow, caption: string, platform: string): Promise<string> {
+  if (p.type !== "carousel") return (await pub.createContainer(token, igUserId, containerFields(p, caption, platform))).id
   const children: string[] = []
   for (const url of p.media_urls) {
     const c = await pub.createContainer(token, igUserId, isVideo(url) ? { is_carousel_item: "true", media_type: "VIDEO", video_url: url } : { is_carousel_item: "true", image_url: url })
@@ -73,6 +81,7 @@ async function buildContainer(d: PublishDeps, pub: InstagramPublisher, token: st
   return (await pub.createContainer(token, igUserId, { media_type: "CAROUSEL", children: children.join(","), ...(caption ? { caption } : {}) })).id
 }
 
+export const MISSING_THREADS_PERMISSION = "this Threads profile has no permission to publish (threads_content_publish): the owner reconnects it in Conectar contas and accepts every permission (nothing was sent)"
 export const MISSING_PERMISSION = "this Page has no permission to publish: the owner reconnects it in Conectar cuentas and keeps pages_manage_posts ticked (nothing was sent)"
 
 async function waitReel(d: PublishDeps, fb: FacebookPublisher, token: string, videoId: string) {
@@ -138,14 +147,15 @@ export async function publishNow(d: PublishDeps, actor: Actor, accountId: string
   // the switches, before any call to Meta
   const gate = await publishGate(db, acc.id, "post")
   if (gate) return fail(422, gate.code, gate.message)
-  if (!publishesVia(acc.platform)) return fail(422, "unsupported_platform", "this account kind does not publish posts")
+  if (!publishesVia(acc.platform) && acc.platform !== "threads") return fail(422, "unsupported_platform", "this account kind does not publish posts")
   const page = acc.platform === "facebook"
   // a Page without the publishing permission is shown as such and nothing is sent
   if (page && !canPublishToPage(acc.scopes)) return fail(422, "missing_permission", MISSING_PERMISSION)
+  if (acc.platform === "threads" && !canPublishToThreads(acc.scopes)) return fail(422, "missing_permission", MISSING_THREADS_PERMISSION)
   if (acc.status !== "ok") return fail(409, "account_not_ok", `the account is ${acc.status}; reconnect it in the dashboard`)
 
   const token = decrypt(acc.access_token_enc, d.encKey)
-  const pub = page ? null : d.publisherFor(acc.platform)
+  const pub = page ? null : acc.platform === "threads" ? (d.threadsPublisher ?? threadsPublisher()) : d.publisherFor(acc.platform)
   const fbPub = page ? (d.facebookPublisher ?? facebookPublisher()) : null
 
   // Meta's own publishing limit: stop before sending, keep the post as it is
@@ -156,7 +166,7 @@ export async function publishNow(d: PublishDeps, actor: Actor, accountId: string
   } else {
     try {
       const q = await pub!.quota(token, acc.ig_user_id)
-      if (q && q.used >= q.total) return fail(429, "rate_limited", `Instagram's publishing limit for this account is used up (${q.used}/${q.total}); try again later`, { "Retry-After": String(q.windowSeconds) })
+      if (q && q.used >= q.total) return fail(429, "rate_limited", `${acc.platform === "threads" ? "Threads" : "Instagram"}'s publishing limit for this account is used up (${q.used}/${q.total}); try again later`, { "Retry-After": String(q.windowSeconds) })
     } catch {
       /* the limit lookup is advisory: the publish call below still reports a limit */
     }
@@ -185,7 +195,7 @@ export async function publishNow(d: PublishDeps, actor: Actor, accountId: string
       comment = (text) => fbPub!.comment(token, mediaId, text)
     } else {
       if (!containerId) {
-        containerId = await buildContainer(d, pub!, token, acc.ig_user_id, p, caption)
+        containerId = await buildContainer(d, pub!, token, acc.ig_user_id, p, caption, acc.platform)
         await db.query(`update social_posts set container_id = $2 where id = $1`, [p.id, containerId])
       }
       await waitFinished(d, pub!, token, containerId) // never publishes a container still processing
@@ -215,10 +225,10 @@ export async function publishNow(d: PublishDeps, actor: Actor, accountId: string
     const rate = e instanceof IgError && (RATE_LIMIT_CODES.includes(e.code ?? -1) || e.status === 429)
     if (rate) {
       await db.query(`update social_posts set status = $2, attempts = greatest(attempts - 1, 0), updated_at = now() where id = $1`, [p.id, before === "publishing" ? "approved" : before])
-      return fail(429, "rate_limited", "Instagram's rate or publishing limit was reached; the post is kept, try again later", { "Retry-After": "3600" })
+      return fail(429, "rate_limited", `${acc.platform === "threads" ? "Threads" : "Instagram"}'s rate or publishing limit was reached; the post is kept, try again later`, { "Retry-After": "3600" })
     }
     const raw = e instanceof Error ? e.message : String(e)
-    const message = e instanceof IgError && e.tokenInvalid ? `the Instagram login expired or was revoked: reconnect the account (${clean(raw)})` : clean(raw)
+    const message = e instanceof IgError && e.tokenInvalid ? `the ${acc.platform === "threads" ? "Threads" : "Instagram"} login expired or was revoked: reconnect the account (${clean(raw)})` : clean(raw)
     await db.query(`update social_posts set status = 'failed', error = $2, container_id = null, updated_at = now() where id = $1`, [p.id, message])
     await attempt(db, p.id, false, message)
     await audit(db, actor, { action: "post.publish_failed", targetType: "post", targetId: p.id, before: { status: before }, after: { status: "failed", error: message }, confirmed: true })
