@@ -6,13 +6,26 @@ import { decrypt, encrypt } from "../crypto"
 import { ownAgent } from "./agents"
 import { cleanSchedule, type Schedule } from "./schedule"
 import { cleanLearningMode, type LearningMode } from "./guardrails"
+import { cleanProvider, type AiKeys, type Provider } from "./client"
+import { isMetaModel, META_DEFAULT_MODEL } from "./meta"
 
 export type AiSettings = {
   enabled: boolean
+  /** Which provider answers. */
+  provider: Provider
+  /** The main model actually used: the Meta model when provider is meta, else the OpenRouter one. */
   model: string
+  /** The OpenRouter model and the Meta model as saved (the form needs both). */
+  openrouterModel: string
+  metaModel: string
   fallbackModel: string
+  /** Key of the selected provider. */
   hasKey: boolean
   keyFromEnv: boolean
+  hasOpenrouterKey: boolean
+  openrouterKeyFromEnv: boolean
+  hasMetaKey: boolean
+  metaKeyFromEnv: boolean
   assistantName: string
   businessName: string
   knowledge: string
@@ -54,11 +67,16 @@ export const DEFAULT_MODEL = "openrouter/free"
 export const DEFAULT_HANDOFF_MESSAGE = "Vou chamar alguém da nossa equipe para te ajudar. Já já te respondem por aqui! 😊"
 
 const envKey = () => process.env.OPENROUTER_API_KEY?.trim() || undefined
+/** MODEL_API_KEY is the name Meta's own examples use. */
+const envMetaKey = () => process.env.MODEL_API_KEY?.trim() || undefined
 
 type GlobalRow = {
   model: string
   fallback_model: string
   api_key_enc: Uint8Array | null
+  provider: string
+  meta_model: string
+  meta_api_key_enc: Uint8Array | null
   monthly_budget_usd: string | number
   privacy_strict: boolean
 }
@@ -94,15 +112,27 @@ type AgentRow = {
 export async function getAiSettings(db: Db, userId: string, agentId?: string | null): Promise<AiSettings> {
   const id = await ownAgent(db, userId, agentId)
   const [[g], [r]] = await Promise.all([
-    db.query<GlobalRow>(`select model, fallback_model, api_key_enc, monthly_budget_usd, privacy_strict from ai_settings where user_id = $1`, [userId]),
+    db.query<GlobalRow>(`select model, fallback_model, api_key_enc, provider, meta_model, meta_api_key_enc, monthly_budget_usd, privacy_strict from ai_settings where user_id = $1`, [userId]),
     id ? db.query<AgentRow>(`select * from ai_agents where id = $1`, [id]) : Promise.resolve([] as AgentRow[]),
   ])
+  const provider = cleanProvider(g?.provider)
+  const openrouterModel = g ? g.model : DEFAULT_MODEL
+  const metaModel = g?.meta_model && isMetaModel(g.meta_model) ? g.meta_model : META_DEFAULT_MODEL
+  const hasOpenrouterKey = !!envKey() || !!g?.api_key_enc
+  const hasMetaKey = !!envMetaKey() || !!g?.meta_api_key_enc
   return {
     enabled: r?.enabled ?? false,
-    model: g ? g.model : DEFAULT_MODEL,
+    provider,
+    model: provider === "meta" ? metaModel : openrouterModel,
+    openrouterModel,
+    metaModel,
     fallbackModel: g?.fallback_model ?? "",
-    hasKey: !!envKey() || !!g?.api_key_enc,
-    keyFromEnv: !!envKey(),
+    hasKey: provider === "meta" ? hasMetaKey : hasOpenrouterKey,
+    keyFromEnv: provider === "meta" ? !!envMetaKey() : !!envKey(),
+    hasOpenrouterKey,
+    openrouterKeyFromEnv: !!envKey(),
+    hasMetaKey,
+    metaKeyFromEnv: !!envMetaKey(),
     assistantName: r?.assistant_name ?? "",
     businessName: r?.business_name ?? "",
     knowledge: r?.knowledge ?? "",
@@ -193,21 +223,44 @@ export async function setAnswerComments(db: Db, userId: string, on: boolean, age
   return true
 }
 
-/** Saves the key encrypted; an empty string removes it. */
-export async function saveApiKey(db: Db, userId: string, key: string, encKey: string) {
-  const enc = key ? encrypt(key, encKey) : null
+/** Chooses the provider and the Meta model. Does not touch the OpenRouter settings. */
+export async function saveProvider(db: Db, userId: string, p: { provider: Provider; metaModel?: string }) {
+  const metaModel = p.metaModel && isMetaModel(p.metaModel) ? p.metaModel : META_DEFAULT_MODEL
   await db.query(
-    `insert into ai_settings (user_id, api_key_enc) values ($1, $2)
-     on conflict (user_id) do update set api_key_enc = excluded.api_key_enc`,
+    `insert into ai_settings (user_id, provider, meta_model) values ($1, $2, $3)
+     on conflict (user_id) do update set provider = excluded.provider, meta_model = excluded.meta_model`,
+    [userId, cleanProvider(p.provider), metaModel],
+  )
+}
+
+/** Saves the key of a provider encrypted; an empty string removes it. Default provider: OpenRouter. */
+export async function saveApiKey(db: Db, userId: string, key: string, encKey: string, provider: Provider = "openrouter") {
+  const enc = key ? encrypt(key, encKey) : null
+  const col = provider === "meta" ? "meta_api_key_enc" : "api_key_enc"
+  await db.query(
+    `insert into ai_settings (user_id, ${col}) values ($1, $2)
+     on conflict (user_id) do update set ${col} = excluded.${col}`,
     [userId, enc],
   )
 }
 
-export async function getApiKey(db: Db, userId: string, encKey: string): Promise<string | null> {
-  const fromEnv = envKey()
+/** The key of a provider (the environment wins over the saved one). Default: the selected provider. */
+export async function getApiKey(db: Db, userId: string, encKey: string, provider?: Provider): Promise<string | null> {
+  const [r] = await db.query<{ provider: string; api_key_enc: Uint8Array | null; meta_api_key_enc: Uint8Array | null }>(
+    `select provider, api_key_enc, meta_api_key_enc from ai_settings where user_id = $1`,
+    [userId],
+  )
+  const p = provider ?? cleanProvider(r?.provider)
+  const fromEnv = p === "meta" ? envMetaKey() : envKey()
   if (fromEnv) return fromEnv
-  const [r] = await db.query<{ api_key_enc: Uint8Array | null }>(`select api_key_enc from ai_settings where user_id = $1`, [userId])
-  return r?.api_key_enc ? decrypt(r.api_key_enc, encKey) : null
+  const enc = p === "meta" ? r?.meta_api_key_enc : r?.api_key_enc
+  return enc ? decrypt(enc, encKey) : null
+}
+
+/** Every key there is, by provider: the selected one is the main key, the other serves a fallback model. */
+export async function getAiKeys(db: Db, userId: string, encKey: string): Promise<AiKeys> {
+  const [openrouter, meta] = await Promise.all([getApiKey(db, userId, encKey, "openrouter"), getApiKey(db, userId, encKey, "meta")])
+  return { ...(openrouter ? { openrouter } : {}), ...(meta ? { meta } : {}) }
 }
 
 /** What the AI cost this calendar month (UTC), in US dollars. */

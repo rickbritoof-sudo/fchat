@@ -13,7 +13,7 @@ import type { Db } from "./db"
 import { audit, fail, needsOwner, object, type Actor, type Res } from "./coordinator-agents"
 import { deleteAutomation, loadWizard, saveAutomation } from "./automations"
 import { draftKnowledge, ImportError, readInstagram, readWebsite } from "./ai/import"
-import { getAiSettings, getApiKey } from "./ai/settings"
+import { getAiKeys, getAiSettings, getApiKey } from "./ai/settings"
 import { ownAgent } from "./ai/agents"
 import { env } from "./env"
 import { AiError, isEmptyAnswer, isPrivacyBlock, type AiClient } from "./ai/openrouter"
@@ -71,7 +71,7 @@ export async function knowledgeDraftApi(deps: { db: Db; ai: AiClient; encKey: st
   const useInstagram = b.useInstagram === true
   if (!url && !useInstagram) return fail(422, "validation", "send a url, useInstagram: true, or both")
   const apiKey = await getApiKey(db, a.userId, deps.encKey)
-  if (!apiKey) return fail(409, "no_ai_key", "the OpenRouter key is not set (the owner sets it in Atendente IA)")
+  if (!apiKey) return fail(409, "no_ai_key", "the AI key is not set (the owner sets it in Atendente IA)")
   const s = await getAiSettings(db, a.userId, agent)
   const parts: string[] = []
   const used: string[] = []
@@ -86,7 +86,7 @@ export async function knowledgeDraftApi(deps: { db: Db; ai: AiClient; encKey: st
     }
     const draft = await draftKnowledge(
       { db, ai: deps.ai },
-      { userId: a.userId, agentId: agent, apiKey, models: [s.model, s.fallbackModel].filter(Boolean), privacy: s.privacyStrict, businessName: s.businessName, sources: parts.join("\n\n") },
+      { userId: a.userId, agentId: agent, apiKey, keys: await getAiKeys(db, a.userId, deps.encKey), models: [s.model, s.fallbackModel].filter(Boolean), privacy: s.privacyStrict, businessName: s.businessName, sources: parts.join("\n\n") },
     )
     await audit(db, a, { action: "knowledge.draft", targetType: "agent", targetId: agent, after: { sources: used, length: draft.length } })
     return { status: 200, body: { ok: true, agentId: agent, draft, sources: used, saved: false } }

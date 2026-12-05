@@ -1,25 +1,50 @@
-"use client"
+"use client";
 
-import { useActionState, useEffect, useOptimistic, useRef, useState, useTransition } from "react"
-import { CheckIcon, SparklesIcon } from "lucide-react"
-import { toast } from "sonner"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Switch } from "@/components/ui/switch"
-import { Textarea } from "@/components/ui/textarea"
-import { useT } from "@/components/i18n"
-import { keepValues } from "@/lib/keep-values"
-import { fmt } from "@/lib/i18n/locale"
-import { cleanPasted, looksPasted } from "@/lib/clean-paste"
-import { importKnowledge, removeKey, saveAgent, saveKey, saveModel, toggleAi, type KeyState, type SettingsState } from "./actions"
-import { useAgent } from "./agent-context"
+import {
+  useActionState,
+  useEffect,
+  useOptimistic,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
+import { CheckIcon, SparklesIcon } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { useT } from "@/components/i18n";
+import { keepValues } from "@/lib/keep-values";
+import { fmt } from "@/lib/i18n/locale";
+import { cleanPasted, looksPasted } from "@/lib/clean-paste";
+import {
+  importKnowledge,
+  removeKey,
+  saveAgent,
+  saveKey,
+  saveModel,
+  saveProviderChoice,
+  toggleAi,
+  type KeyState,
+  type SettingsState,
+} from "./actions";
+import { useAgent } from "./agent-context";
+import type { Provider } from "@/server/ai/client";
+import { META_MODELS } from "@/server/ai/meta";
 
-export function AiToggle({ enabled, canEnable }: { enabled: boolean; canEnable: boolean }) {
-  const agentId = useAgent()
-  const { t } = useT()
-  const [pending, start] = useTransition()
-  const [on, setOn] = useOptimistic(enabled)
+export function AiToggle({
+  enabled,
+  canEnable,
+}: {
+  enabled: boolean;
+  canEnable: boolean;
+}) {
+  const agentId = useAgent();
+  const { t } = useT();
+  const [pending, start] = useTransition();
+  const [on, setOn] = useOptimistic(enabled);
   return (
     <label className="flex items-center gap-3 text-sm font-medium">
       <Switch
@@ -27,34 +52,53 @@ export function AiToggle({ enabled, canEnable }: { enabled: boolean; canEnable: 
         disabled={pending || (!on && !canEnable)}
         onCheckedChange={(next) =>
           start(async () => {
-            setOn(next)
-            const r = await toggleAi(agentId, next).catch(() => ({ ok: false as const, error: t.ai.errToggle }))
-            if (r.ok) toast.success(next ? t.ai.enabled : t.ai.disabled)
-            else toast.error(r.error)
+            setOn(next);
+            const r = await toggleAi(agentId, next).catch(() => ({
+              ok: false as const,
+              error: t.ai.errToggle,
+            }));
+            if (r.ok) toast.success(next ? t.ai.enabled : t.ai.disabled);
+            else toast.error(r.error);
           })
         }
       />
       {t.ai.toggleLabel}
     </label>
-  )
+  );
 }
 
-export function KeyForm({ hasKey }: { hasKey: boolean }) {
-  const { t } = useT()
-  const [state, action, pending] = useActionState<KeyState, FormData>(saveKey, {})
-  const [removing, startRemove] = useTransition()
-  const ref = useRef<HTMLFormElement>(null)
+export function KeyForm({
+  hasKey,
+  provider = "openrouter",
+}: {
+  hasKey: boolean;
+  provider?: Provider;
+}) {
+  const { t } = useT();
+  const [state, action, pending] = useActionState<KeyState, FormData>(
+    saveKey,
+    {},
+  );
+  const [removing, startRemove] = useTransition();
+  const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (state.ok) {
-      ref.current?.reset()
-      toast.success(t.ai.keySaved)
+      ref.current?.reset();
+      toast.success(t.ai.keySaved);
     }
-  }, [state, t])
+  }, [state, t]);
   return (
-    <form ref={ref} onSubmit={keepValues(action)} className="grid gap-3" noValidate>
+    <form
+      ref={ref}
+      onSubmit={keepValues(action)}
+      className="grid gap-3"
+      noValidate
+    >
+      <input type="hidden" name="provider" value={provider} />
       {hasKey && (
         <p className="flex items-center gap-1.5 text-sm text-success">
-          <CheckIcon className="size-4" aria-hidden /> {t.ai.keyStored} <span className="text-muted-foreground">{t.ai.keyReplace}</span>
+          <CheckIcon className="size-4" aria-hidden /> {t.ai.keyStored}{" "}
+          <span className="text-muted-foreground">{t.ai.keyReplace}</span>
         </p>
       )}
       <div className="flex flex-wrap gap-2">
@@ -62,8 +106,10 @@ export function KeyForm({ hasKey }: { hasKey: boolean }) {
           name="apiKey"
           type="password"
           autoComplete="off"
-          placeholder={t.ai.keyPlaceholder}
-          aria-label={t.ai.keyTitle}
+          placeholder={
+            provider === "meta" ? t.ai.metaKeyPlaceholder : t.ai.keyPlaceholder
+          }
+          aria-label={provider === "meta" ? t.ai.metaKeyTitle : t.ai.keyTitle}
           aria-invalid={!!state.error || undefined}
           className="min-w-0 flex-1 sm:max-w-sm"
         />
@@ -77,8 +123,8 @@ export function KeyForm({ hasKey }: { hasKey: boolean }) {
             loading={removing}
             onClick={() =>
               startRemove(async () => {
-                await removeKey()
-                toast.success(t.ai.keyRemoved)
+                await removeKey(provider);
+                toast.success(t.ai.keyRemoved);
               })
             }
           >
@@ -92,20 +138,26 @@ export function KeyForm({ hasKey }: { hasKey: boolean }) {
         </p>
       )}
     </form>
-  )
+  );
 }
 
 /** Above this, free models get slow or answer empty. */
-const LONG_KNOWLEDGE = 12_000
+const LONG_KNOWLEDGE = 12_000;
 
-export function useSettingsForm(save: (prev: SettingsState, form: FormData) => Promise<SettingsState>) {
-  const { t } = useT()
-  const a = t.ai
-  const [state, action, pending] = useActionState<SettingsState, FormData>(save, {})
+export function useSettingsForm(
+  save: (prev: SettingsState, form: FormData) => Promise<SettingsState>,
+) {
+  const { t } = useT();
+  const a = t.ai;
+  const [state, action, pending] = useActionState<SettingsState, FormData>(
+    save,
+    {},
+  );
   useEffect(() => {
-    if (state.ok) toast.success(a.saved)
-  }, [state, a])
-  const err = (f: SettingsState["field"]) => (state.field === f ? state.error : undefined)
+    if (state.ok) toast.success(a.saved);
+  }, [state, a]);
+  const err = (f: SettingsState["field"]) =>
+    state.field === f ? state.error : undefined;
   const hint = (f: SettingsState["field"] | undefined, text: string) =>
     f && err(f) ? (
       <span role="alert" className="text-xs font-normal text-destructive">
@@ -113,7 +165,7 @@ export function useSettingsForm(save: (prev: SettingsState, form: FormData) => P
       </span>
     ) : (
       <span className="text-xs font-normal text-muted-foreground">{text}</span>
-    )
+    );
   const footer = (
     <>
       {state.error && !state.field && (
@@ -127,34 +179,129 @@ export function useSettingsForm(save: (prev: SettingsState, form: FormData) => P
         </Button>
       </div>
     </>
-  )
-  return { a, action, err, hint, footer }
+  );
+  return { a, action, err, hint, footer };
 }
 
-export const cls = "grid gap-1.5 text-sm font-medium"
+export const cls = "grid gap-1.5 text-sm font-medium";
 
-export type ModelValues = { model: string; fallbackModel: string; monthlyBudgetUsd: number; privacyStrict: boolean }
+export type ModelValues = {
+  provider: Provider;
+  /** The OpenRouter model. */
+  model: string;
+  metaModel: string;
+  fallbackModel: string;
+  monthlyBudgetUsd: number;
+  privacyStrict: boolean;
+};
+
+/** OpenRouter or Meta. Each has its own key; the choice applies to every agent. */
+export function ProviderForm({ provider }: { provider: Provider }) {
+  const { a, action, footer } = useSettingsForm(saveProviderChoice);
+  return (
+    <form
+      onSubmit={keepValues(action)}
+      className="grid gap-4 rounded-md bg-card p-4 shadow-card sm:p-5"
+      noValidate
+    >
+      <p className="text-sm text-muted-foreground">{a.providerText}</p>
+      <fieldset className="flex flex-wrap gap-4 text-sm font-medium">
+        <legend className="sr-only">{a.providerTitle}</legend>
+        {(["openrouter", "meta"] as const).map((p) => (
+          <label key={p} className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="provider"
+              value={p}
+              defaultChecked={provider === p}
+            />
+            {p === "meta" ? a.providerMeta : a.providerOpenrouter}
+          </label>
+        ))}
+      </fieldset>
+      {footer}
+    </form>
+  );
+}
 
 /** Shared by every agent: model, fallback, monthly limit and privacy. */
-export function ModelForm({ values, models, freeModels }: { values: ModelValues; models: { id: string; label: string }[]; freeModels: string[] }) {
-  const { a, action, err, hint, footer } = useSettingsForm(saveModel)
-  const [model, setModel] = useState(values.model)
+export function ModelForm({
+  values,
+  models,
+  freeModels,
+}: {
+  values: ModelValues;
+  models: { id: string; label: string }[];
+  freeModels: string[];
+}) {
+  const { a, action, err, hint, footer } = useSettingsForm(saveModel);
+  const [model, setModel] = useState(values.model);
+  const meta = values.provider === "meta";
+  const usd = (n: number) => (n < 1 ? n.toFixed(2) : String(n));
   return (
-    <form onSubmit={keepValues(action)} className="grid gap-5 rounded-md bg-card p-4 shadow-card sm:p-5" noValidate>
+    <form
+      onSubmit={keepValues(action)}
+      className="grid gap-5 rounded-md bg-card p-4 shadow-card sm:p-5"
+      noValidate
+    >
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className={cls}>
-          {a.model}
-          <Input
-            name="model"
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            list="ai-models"
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={!!err("model") || undefined}
-          />
-          {hint("model", a.modelHint)}
-        </label>
+        {meta ? (
+          <>
+            {/* the OpenRouter choices stay as saved while Meta is the provider */}
+            <input type="hidden" name="model" value={model} />
+            <input
+              type="hidden"
+              name="privacyStrict"
+              value={values.privacyStrict ? "on" : ""}
+            />
+            <fieldset className="grid gap-2 text-sm font-medium sm:col-span-2">
+              <legend className="pb-1">{a.metaModel}</legend>
+              {META_MODELS.map((m) => (
+                <label
+                  key={m.id}
+                  className="flex items-center gap-2 font-normal"
+                >
+                  <input
+                    type="radio"
+                    name="metaModel"
+                    value={m.id}
+                    defaultChecked={values.metaModel === m.id}
+                  />
+                  <span className="font-mono text-xs">{m.id}</span>
+                  {m.preview && (
+                    <span className="rounded-full border px-1.5 text-[11px] text-muted-foreground">
+                      {a.metaPreview}
+                    </span>
+                  )}
+                  <span className="text-xs text-muted-foreground">
+                    {fmt(a.metaPrice, {
+                      in: usd(m.inPerM),
+                      out: usd(m.outPerM),
+                    })}
+                  </span>
+                </label>
+              ))}
+              {hint("metaModel", a.metaModelHint)}
+            </fieldset>
+          </>
+        ) : (
+          <>
+            <input type="hidden" name="metaModel" value={values.metaModel} />
+            <label className={cls}>
+              {a.model}
+              <Input
+                name="model"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                list="ai-models"
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={!!err("model") || undefined}
+              />
+              {hint("model", a.modelHint)}
+            </label>
+          </>
+        )}
         <label className={cls}>
           {a.fallbackModel}
           <Input
@@ -165,7 +312,7 @@ export function ModelForm({ values, models, freeModels }: { values: ModelValues;
             spellCheck={false}
             aria-invalid={!!err("fallbackModel") || undefined}
           />
-          {hint("fallbackModel", a.fallbackHint)}
+          {hint("fallbackModel", meta ? a.metaFallbackHint : a.fallbackHint)}
         </label>
         <datalist id="ai-models">
           {models.map((m) => (
@@ -173,30 +320,38 @@ export function ModelForm({ values, models, freeModels }: { values: ModelValues;
           ))}
         </datalist>
       </div>
-      <div className="grid gap-2 rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
-        <p>{a.freeHint}</p>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span>{a.freeModels}</span>
-          {freeModels.map((id) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setModel(id)}
-              aria-pressed={model === id}
-              className="rounded-full border px-2 py-0.5 font-mono text-[11px] hover:bg-accent aria-pressed:border-primary aria-pressed:text-foreground"
-            >
-              {id}
-            </button>
-          ))}
+      {!meta && (
+        <div className="grid gap-2 rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
+          <p>{a.freeHint}</p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span>{a.freeModels}</span>
+            {freeModels.map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setModel(id)}
+                aria-pressed={model === id}
+                className="rounded-full border px-2 py-0.5 font-mono text-[11px] hover:bg-accent aria-pressed:border-primary aria-pressed:text-foreground"
+              >
+                {id}
+              </button>
+            ))}
+          </div>
+          <label className="flex items-start gap-2 pt-1 text-sm font-medium text-foreground">
+            <Checkbox
+              name="privacyStrict"
+              defaultChecked={values.privacyStrict}
+              className="mt-0.5"
+            />
+            <span className="grid gap-0.5">
+              {a.privacyLabel}
+              <span className="text-xs font-normal text-muted-foreground">
+                {a.privacyHint}
+              </span>
+            </span>
+          </label>
         </div>
-        <label className="flex items-start gap-2 pt-1 text-sm font-medium text-foreground">
-          <Checkbox name="privacyStrict" defaultChecked={values.privacyStrict} className="mt-0.5" />
-          <span className="grid gap-0.5">
-            {a.privacyLabel}
-            <span className="text-xs font-normal text-muted-foreground">{a.privacyHint}</span>
-          </span>
-        </label>
-      </div>
+      )}
       <label className={`${cls} sm:max-w-[calc(50%-0.5rem)]`}>
         {a.budget}
         <Input
@@ -213,48 +368,78 @@ export function ModelForm({ values, models, freeModels }: { values: ModelValues;
       </label>
       {footer}
     </form>
-  )
+  );
 }
 
 export type AgentValues = {
-  businessName: string
-  assistantName: string
-  knowledge: string
-  tone: string
-  handoffMessage: string
-  maxReplies: number
-  fillContacts: boolean
-  whatsappNumber: string
-  whatsappButton: string
-  whatsappMessage: string
-}
+  businessName: string;
+  assistantName: string;
+  knowledge: string;
+  tone: string;
+  handoffMessage: string;
+  maxReplies: number;
+  fillContacts: boolean;
+  whatsappNumber: string;
+  whatsappButton: string;
+  whatsappMessage: string;
+};
 
 /** What one agent knows and how it talks. */
-export function AgentForm({ values, hasInstagram }: { values: AgentValues; hasInstagram: boolean }) {
-  const agentId = useAgent()
-  const { a, action, err, hint, footer } = useSettingsForm(saveAgent)
-  const [knowledge, setKnowledge] = useState(values.knowledge)
+export function AgentForm({
+  values,
+  hasInstagram,
+}: {
+  values: AgentValues;
+  hasInstagram: boolean;
+}) {
+  const agentId = useAgent();
+  const { a, action, err, hint, footer } = useSettingsForm(saveAgent);
+  const [knowledge, setKnowledge] = useState(values.knowledge);
   return (
-    <form onSubmit={keepValues(action)} className="grid gap-5 rounded-md bg-card p-4 shadow-card sm:p-5" noValidate>
+    <form
+      onSubmit={keepValues(action)}
+      className="grid gap-5 rounded-md bg-card p-4 shadow-card sm:p-5"
+      noValidate
+    >
       <input type="hidden" name="agentId" value={agentId} />
       <div className="grid gap-4 sm:grid-cols-2">
         <label className={cls}>
           {a.businessName}
-          <Input name="businessName" defaultValue={values.businessName} maxLength={120} />
+          <Input
+            name="businessName"
+            defaultValue={values.businessName}
+            maxLength={120}
+          />
           {hint(undefined, a.businessNameHint)}
         </label>
         <label className={cls}>
           {a.assistantName}
-          <Input name="assistantName" defaultValue={values.assistantName} maxLength={60} />
+          <Input
+            name="assistantName"
+            defaultValue={values.assistantName}
+            maxLength={60}
+          />
           {hint(undefined, a.assistantNameHint)}
         </label>
       </div>
-      <ImportPanel hasInstagram={hasInstagram} onDraft={(draft, mode) => setKnowledge((k) => (mode === "append" && k.trim() ? `${k.trim()}\n\n${draft}` : draft))} />
+      <ImportPanel
+        hasInstagram={hasInstagram}
+        onDraft={(draft, mode) =>
+          setKnowledge((k) =>
+            mode === "append" && k.trim() ? `${k.trim()}\n\n${draft}` : draft,
+          )
+        }
+      />
       <label className={cls}>
         <span className="flex flex-wrap items-center justify-between gap-2">
           {a.knowledge}
           {!knowledge.trim() ? (
-            <Button type="button" size="sm" variant="outline" onClick={() => setKnowledge(a.template)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setKnowledge(a.template)}
+            >
               {a.templateButton}
             </Button>
           ) : (
@@ -264,8 +449,8 @@ export function AgentForm({ values, hasInstagram }: { values: AgentValues; hasIn
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  setKnowledge(cleanPasted(knowledge))
-                  toast.success(a.cleanDone)
+                  setKnowledge(cleanPasted(knowledge));
+                  toast.success(a.cleanDone);
                 }}
               >
                 {a.cleanButton}
@@ -282,35 +467,66 @@ export function AgentForm({ values, hasInstagram }: { values: AgentValues; hasIn
           aria-invalid={!!err("knowledge") || undefined}
         />
         {hint("knowledge", a.knowledgeHint)}
-        {looksPasted(knowledge) && <span className="text-xs font-normal text-warning">{a.pastedWarning}</span>}
+        {looksPasted(knowledge) && (
+          <span className="text-xs font-normal text-warning">
+            {a.pastedWarning}
+          </span>
+        )}
         {knowledge.length > LONG_KNOWLEDGE && (
-          <span className="text-xs font-normal text-warning">{fmt(a.longWarning, { n: knowledge.length.toLocaleString() })}</span>
+          <span className="text-xs font-normal text-warning">
+            {fmt(a.longWarning, { n: knowledge.length.toLocaleString() })}
+          </span>
         )}
       </label>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className={cls}>
           {a.tone}
-          <Textarea name="tone" defaultValue={values.tone} placeholder={a.tonePlaceholder} maxLength={1000} className="font-normal" />
+          <Textarea
+            name="tone"
+            defaultValue={values.tone}
+            placeholder={a.tonePlaceholder}
+            maxLength={1000}
+            className="font-normal"
+          />
           {hint(undefined, a.toneHint)}
         </label>
         <label className={cls}>
           {a.handoffMessage}
-          <Textarea name="handoffMessage" defaultValue={values.handoffMessage} maxLength={500} className="font-normal" />
+          <Textarea
+            name="handoffMessage"
+            defaultValue={values.handoffMessage}
+            maxLength={500}
+            className="font-normal"
+          />
           {hint(undefined, a.handoffHint)}
         </label>
         <label className={cls}>
           {a.maxReplies}
-          <Input name="maxReplies" type="number" min={0} max={50} step={1} defaultValue={values.maxReplies} aria-invalid={!!err("maxReplies") || undefined} />
+          <Input
+            name="maxReplies"
+            type="number"
+            min={0}
+            max={50}
+            step={1}
+            defaultValue={values.maxReplies}
+            aria-invalid={!!err("maxReplies") || undefined}
+          />
           {hint("maxReplies", a.maxRepliesHint)}
         </label>
       </div>
       <fieldset className="grid gap-4 rounded-md border p-3 sm:p-4">
         <legend className="px-1 text-sm font-medium">{a.leadsTitle}</legend>
         <label className="flex items-start gap-2 text-sm font-medium">
-          <Checkbox name="fillContacts" defaultChecked={values.fillContacts} className="mt-0.5" />
+          <Checkbox
+            name="fillContacts"
+            defaultChecked={values.fillContacts}
+            className="mt-0.5"
+          />
           <span className="grid gap-0.5">
             {a.fillContactsLabel}
-            <span className="text-xs font-normal text-muted-foreground">{a.fillContactsHint}</span>
+            <span className="text-xs font-normal text-muted-foreground">
+              {a.fillContactsHint}
+            </span>
           </span>
         </label>
         <p className="text-xs text-muted-foreground">{a.whatsappText}</p>
@@ -330,43 +546,66 @@ export function AgentForm({ values, hasInstagram }: { values: AgentValues; hasIn
           </label>
           <label className={cls}>
             {a.whatsappButton}
-            <Input name="whatsappButton" defaultValue={values.whatsappButton} placeholder={a.whatsappButtonPlaceholder} maxLength={20} />
+            <Input
+              name="whatsappButton"
+              defaultValue={values.whatsappButton}
+              placeholder={a.whatsappButtonPlaceholder}
+              maxLength={20}
+            />
             {hint(undefined, a.whatsappButtonHint)}
           </label>
         </div>
         <label className={cls}>
           {a.whatsappMessage}
-          <Textarea name="whatsappMessage" defaultValue={values.whatsappMessage} placeholder={a.whatsappMessagePlaceholder} maxLength={500} className="font-normal" />
+          <Textarea
+            name="whatsappMessage"
+            defaultValue={values.whatsappMessage}
+            placeholder={a.whatsappMessagePlaceholder}
+            maxLength={500}
+            className="font-normal"
+          />
           {hint(undefined, a.whatsappMessageHint)}
         </label>
       </fieldset>
       {footer}
     </form>
-  )
+  );
 }
 
-function ImportPanel({ hasInstagram, onDraft }: { hasInstagram: boolean; onDraft: (draft: string, mode: "replace" | "append") => void }) {
-  const agentId = useAgent()
-  const { t } = useT()
-  const a = t.ai
-  const [url, setUrl] = useState("")
-  const [useIg, setUseIg] = useState(hasInstagram)
-  const [pending, start] = useTransition()
-  const [draft, setDraft] = useState<{ text: string; sources: string[] } | null>(null)
-  const [error, setError] = useState("")
+function ImportPanel({
+  hasInstagram,
+  onDraft,
+}: {
+  hasInstagram: boolean;
+  onDraft: (draft: string, mode: "replace" | "append") => void;
+}) {
+  const agentId = useAgent();
+  const { t } = useT();
+  const a = t.ai;
+  const [url, setUrl] = useState("");
+  const [useIg, setUseIg] = useState(hasInstagram);
+  const [pending, start] = useTransition();
+  const [draft, setDraft] = useState<{
+    text: string;
+    sources: string[];
+  } | null>(null);
+  const [error, setError] = useState("");
   const run = () =>
     start(async () => {
-      setError("")
-      const r = await importKnowledge(agentId, url, useIg).catch(() => ({ ok: false as const, error: a.importFetch }))
-      if (r.ok) setDraft({ text: r.draft, sources: r.sources })
-      else setError(r.error)
-    })
+      setError("");
+      const r = await importKnowledge(agentId, url, useIg).catch(() => ({
+        ok: false as const,
+        error: a.importFetch,
+      }));
+      if (r.ok) setDraft({ text: r.draft, sources: r.sources });
+      else setError(r.error);
+    });
   const use = (mode: "replace" | "append") => {
-    if (!draft) return
-    onDraft(draft.text, mode)
-    setDraft(null)
-    toast.success(a.importDone)
-  }
+    if (!draft) return;
+    onDraft(draft.text, mode);
+    setDraft(null);
+    toast.success(a.importDone);
+  };
   return (
     <details className="group rounded-md border p-3 open:pb-4">
       <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium">
@@ -382,8 +621,8 @@ function ImportPanel({ hasInstagram, onDraft }: { hasInstagram: boolean; onDraft
             onChange={(e) => setUrl(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
-                e.preventDefault()
-                run()
+                e.preventDefault();
+                run();
               }
             }}
             placeholder={a.importUrlPlaceholder}
@@ -393,14 +632,26 @@ function ImportPanel({ hasInstagram, onDraft }: { hasInstagram: boolean; onDraft
           />
         </label>
         <label className="flex items-start gap-2 text-sm font-medium">
-          <Checkbox checked={useIg} onCheckedChange={(v) => setUseIg(v === true)} disabled={!hasInstagram} className="mt-0.5" />
+          <Checkbox
+            checked={useIg}
+            onCheckedChange={(v) => setUseIg(v === true)}
+            disabled={!hasInstagram}
+            className="mt-0.5"
+          />
           <span className="grid gap-0.5">
             {a.importUseInstagram}
-            <span className="text-xs font-normal text-muted-foreground">{hasInstagram ? a.importInstagramHint : a.importNoInstagram}</span>
+            <span className="text-xs font-normal text-muted-foreground">
+              {hasInstagram ? a.importInstagramHint : a.importNoInstagram}
+            </span>
           </span>
         </label>
         <div>
-          <Button type="button" variant="outline" loading={pending} onClick={run}>
+          <Button
+            type="button"
+            variant="outline"
+            loading={pending}
+            onClick={run}
+          >
             <SparklesIcon aria-hidden /> {a.importRun}
           </Button>
         </div>
@@ -411,17 +662,33 @@ function ImportPanel({ hasInstagram, onDraft }: { hasInstagram: boolean; onDraft
         )}
         {draft && (
           <div className="grid gap-2 rounded-md bg-muted/50 p-3">
-            <p className="text-sm font-medium">{fmt(a.importDraftTitle, { sources: draft.sources.join(" + ") })}</p>
+            <p className="text-sm font-medium">
+              {fmt(a.importDraftTitle, { sources: draft.sources.join(" + ") })}
+            </p>
             <p className="text-xs text-muted-foreground">{a.importDraftHint}</p>
-            <Textarea value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} className="min-h-48 bg-background font-normal" />
+            <Textarea
+              value={draft.text}
+              onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+              className="min-h-48 bg-background font-normal"
+            />
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" onClick={() => use("replace")}>
                 {a.importReplace}
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => use("append")}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => use("append")}
+              >
                 {a.importAppend}
               </Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(null)}>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setDraft(null)}
+              >
                 {a.importDiscard}
               </Button>
             </div>
@@ -429,11 +696,17 @@ function ImportPanel({ hasInstagram, onDraft }: { hasInstagram: boolean; onDraft
         )}
       </div>
     </details>
-  )
+  );
 }
 
 export function Spend({ spent, budget }: { spent: number; budget: number }) {
-  const { t } = useT()
-  const s = spent.toFixed(2)
-  return <span>{budget > 0 ? fmt(t.ai.spend, { spent: s, budget: budget.toFixed(2) }) : fmt(t.ai.spendNoLimit, { spent: s })}</span>
+  const { t } = useT();
+  const s = spent.toFixed(2);
+  return (
+    <span>
+      {budget > 0
+        ? fmt(t.ai.spend, { spent: s, budget: budget.toFixed(2) })
+        : fmt(t.ai.spendNoLimit, { spent: s })}
+    </span>
+  );
 }

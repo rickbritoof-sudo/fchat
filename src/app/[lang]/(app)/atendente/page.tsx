@@ -11,7 +11,7 @@ import { requireUser } from "@/server/session"
 import { FREE_ROUTER, isFreeModel, listModels } from "@/server/ai/openrouter"
 import { listLessons } from "@/server/ai/lessons"
 import { getAiSettings, monthSpend } from "@/server/ai/settings"
-import { AgentForm, AiToggle, KeyForm, ModelForm, Spend } from "./forms"
+import { AgentForm, AiToggle, KeyForm, ModelForm, ProviderForm, Spend } from "./forms"
 import { AgentProvider } from "./agent-context"
 import { AgentAccounts, AgentCards, AgentHeader, AgentTabs, NewAgentButton } from "./agents"
 import { listAccounts, listAgents, MAX_AGENTS } from "@/server/ai/agents"
@@ -183,18 +183,37 @@ async function Content({ searchParams }: { searchParams: PageProps<"/[lang]/aten
           </summary>
           <div className="grid gap-6 px-4 pb-4 sm:px-5 sm:pb-5">
             <p className="text-sm text-muted-foreground">{a.sharedText}</p>
+            <section aria-labelledby="ai-provider" className="grid gap-3">
+              <h3 id="ai-provider" className="text-base font-medium">
+                {a.providerTitle}
+              </h3>
+              <ProviderForm provider={s.provider} />
+            </section>
             <section aria-labelledby="ai-key" className="grid gap-3">
               <h3 id="ai-key" className="text-base font-medium">
-                {a.keyTitle}
+                {s.provider === "meta" ? a.metaKeyTitle : a.keyTitle}
               </h3>
               <div className="grid gap-3 rounded-md bg-card p-4 shadow-card sm:p-5">
-                <p className="text-sm text-muted-foreground">
-                  {a.keyText}{" "}
-                  <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className="text-link underline-offset-4 hover:underline">
-                    openrouter.ai/keys
-                  </a>
-                </p>
-                {s.keyFromEnv ? <Banner tone="info" title={a.keyFromEnv} /> : <KeyForm hasKey={s.hasKey} />}
+                {s.provider === "meta" ? (
+                  <p className="text-sm text-muted-foreground">
+                    {a.metaKeyText}{" "}
+                    <a href="https://dev.meta.ai" target="_blank" rel="noreferrer" className="text-link underline-offset-4 hover:underline">
+                      dev.meta.ai
+                    </a>
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    {a.keyText}{" "}
+                    <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className="text-link underline-offset-4 hover:underline">
+                      openrouter.ai/keys
+                    </a>
+                  </p>
+                )}
+                {s.keyFromEnv ? (
+                  <Banner tone="info" title={s.provider === "meta" ? a.metaKeyFromEnv : a.keyFromEnv} />
+                ) : (
+                  <KeyForm key={s.provider} hasKey={s.hasKey} provider={s.provider} />
+                )}
               </div>
             </section>
             <section aria-labelledby="ai-model" className="grid gap-3">
@@ -202,7 +221,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/[lang]/aten
                 {a.sharedTitle}
               </h3>
               <ModelForm
-                values={{ model: s.model, fallbackModel: s.fallbackModel, monthlyBudgetUsd: s.monthlyBudgetUsd, privacyStrict: s.privacyStrict }}
+                values={{ provider: s.provider, model: s.openrouterModel, metaModel: s.metaModel, fallbackModel: s.fallbackModel, monthlyBudgetUsd: s.monthlyBudgetUsd, privacyStrict: s.privacyStrict }}
                 freeModels={freeModels}
                 models={models.map((m) => ({ id: m.id, label: `${m.name} · US$ ${usd(m.promptPerM)} / ${usd(m.completionPerM)}` }))}
               />

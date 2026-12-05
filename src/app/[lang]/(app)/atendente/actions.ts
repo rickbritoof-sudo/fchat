@@ -8,7 +8,9 @@ import { getActionT } from "@/server/i18n"
 import { requireUser } from "@/server/session"
 import { fmt } from "@/lib/i18n/locale"
 import { runTurn } from "@/server/ai/assistant"
-import { AiError, FREE_ROUTER, httpOpenRouter, isEmptyAnswer, isPrivacyBlock, listModels } from "@/server/ai/openrouter"
+import { AiError, FREE_ROUTER, isEmptyAnswer, isPrivacyBlock, listModels } from "@/server/ai/openrouter"
+import { cleanProvider, httpAi, type Provider } from "@/server/ai/client"
+import { isMetaModel, META_DEFAULT_MODEL, validMetaKey } from "@/server/ai/meta"
 import { addLesson, deleteLesson, undoLesson, updateLesson, type Lesson } from "@/server/ai/lessons"
 import { cleanLearningMode } from "@/server/ai/guardrails"
 import { draftKnowledge, ImportError, readInstagram, readWebsite } from "@/server/ai/import"
@@ -18,11 +20,13 @@ import {
   DEFAULT_MODEL,
   disableAllAgents,
   getAiSettings,
+  getAiKeys,
   getApiKey,
   saveAgentSettings,
   saveBehavior,
   saveApiKey,
   saveModelSettings,
+  saveProvider,
   setAiEnabled,
   setAnswerAll,
   setAnswerComments,
@@ -51,7 +55,7 @@ import {
 export type SettingsState = {
   ok?: boolean
   error?: string
-  field?: "model" | "fallbackModel" | "knowledge" | "monthlyBudgetUsd" | "maxReplies" | "whatsappNumber" | "schedule"
+  field?: "model" | "metaModel" | "fallbackModel" | "knowledge" | "monthlyBudgetUsd" | "maxReplies" | "whatsappNumber" | "schedule"
 }
 
 const MODEL_RE = /^[\w.-]+\/[\w.:~-]+$/
@@ -70,25 +74,43 @@ export async function saveModel(_prev: SettingsState, form: FormData): Promise<S
   const t = (await getActionT()).t.ai
   const model = text(form, "model", 120) || DEFAULT_MODEL
   const fallbackModel = text(form, "fallbackModel", 120)
+  const metaModel = text(form, "metaModel", 120) || META_DEFAULT_MODEL
+  if (!isMetaModel(metaModel)) return { error: t.errModelUnknown, field: "metaModel" }
   const budget = Number(String(form.get("monthlyBudgetUsd") ?? "").replace(",", "."))
 
   if (model && !MODEL_RE.test(model)) return { error: t.errModel, field: "model" }
-  if (fallbackModel && !MODEL_RE.test(fallbackModel)) return { error: t.errModel, field: "fallbackModel" }
+  // the fallback may come from either provider: a Muse model, or an OpenRouter id
+  const fallbackIsMeta = isMetaModel(fallbackModel)
+  if (fallbackModel && !fallbackIsMeta && !MODEL_RE.test(fallbackModel)) return { error: t.errModel, field: "fallbackModel" }
   // checks the ids against OpenRouter's list; if the list cannot be read, it trusts the format
   const known = await listModels()
   if (known.length) {
     const ids = new Set([...known.map((m) => m.id), FREE_ROUTER])
     if (model && !ids.has(model)) return { error: t.errModelUnknown, field: "model" }
-    if (fallbackModel && !ids.has(fallbackModel)) return { error: t.errModelUnknown, field: "fallbackModel" }
+    if (fallbackModel && !fallbackIsMeta && !ids.has(fallbackModel)) return { error: t.errModelUnknown, field: "fallbackModel" }
   }
   if (!Number.isFinite(budget) || budget < 0 || budget > 1000) return { error: t.errBudget, field: "monthlyBudgetUsd" }
 
-  await saveModelSettings(await getDb(), user.id, {
+  const db = await getDb()
+  // the provider is chosen in its own form; here only the Meta model (kept as saved) is updated
+  const [saved] = await db.query<{ provider: string }>(`select provider from ai_settings where user_id = $1`, [user.id])
+  await saveProvider(db, user.id, { provider: cleanProvider(saved?.provider), metaModel })
+  await saveModelSettings(db, user.id, {
     model,
     fallbackModel,
     monthlyBudgetUsd: Math.round(budget * 100) / 100,
     privacyStrict: form.get("privacyStrict") === "on",
   })
+  refresh()
+  return { ok: true }
+}
+
+/** Chooses the provider that answers: OpenRouter or Meta. */
+export async function saveProviderChoice(_prev: SettingsState, form: FormData): Promise<SettingsState> {
+  const user = await requireUser()
+  const db = await getDb()
+  const [saved] = await db.query<{ meta_model: string }>(`select meta_model from ai_settings where user_id = $1`, [user.id])
+  await saveProvider(db, user.id, { provider: cleanProvider(form.get("provider")), metaModel: saved?.meta_model })
   refresh()
   return { ok: true }
 }
@@ -158,17 +180,20 @@ export async function saveKey(_prev: KeyState, form: FormData): Promise<KeyState
   const user = await requireUser()
   const t = (await getActionT()).t.ai
   const key = String(form.get("apiKey") ?? "").trim()
+  const provider = cleanProvider(form.get("provider"))
   if (!key) return { error: t.errKeyEmpty }
-  if (!/^sk-or-[\w-]{10,200}$/.test(key)) return { error: t.errKeyFormat }
-  await saveApiKey(await getDb(), user.id, key, await secrets.tokenEncKey())
+  if (provider === "meta") {
+    if (!validMetaKey(key)) return { error: t.errMetaKeyFormat }
+  } else if (!/^sk-or-[\w-]{10,200}$/.test(key)) return { error: t.errKeyFormat }
+  await saveApiKey(await getDb(), user.id, key, await secrets.tokenEncKey(), provider)
   refresh()
   return { ok: true }
 }
 
-export async function removeKey(): Promise<void> {
+export async function removeKey(provider: Provider = "openrouter"): Promise<void> {
   const user = await requireUser()
   const db = await getDb()
-  await saveApiKey(db, user.id, "", await secrets.tokenEncKey())
+  await saveApiKey(db, user.id, "", await secrets.tokenEncKey(), cleanProvider(provider))
   if (!(await getAiSettings(db, user.id)).hasKey) await disableAllAgents(db, user.id)
   refresh()
 }
@@ -220,7 +245,7 @@ export async function simulate(agentId: string, history: SimMessage[], message: 
   }))
   try {
     const r = await runTurn(
-      { db: await getDb(), ai: httpOpenRouter({ appUrl: env.publicUrl() }), encKey: await secrets.tokenEncKey() },
+      { db: await getDb(), ai: httpAi({ appUrl: env.publicUrl() }), encKey: await secrets.tokenEncKey() },
       {
         userId: user.id,
         agentId: agent,
@@ -294,11 +319,12 @@ export async function importKnowledge(agentId: string, url: string, useInstagram
       used.push(t.importFromInstagram)
     }
     const draft = await draftKnowledge(
-      { db, ai: httpOpenRouter({ appUrl: env.publicUrl() }) },
+      { db, ai: httpAi({ appUrl: env.publicUrl() }) },
       {
         userId: user.id,
         agentId: agent,
         apiKey,
+        keys: await getAiKeys(db, user.id, encKey),
         models: [s.model, s.fallbackModel].filter(Boolean),
         privacy: s.privacyStrict,
         businessName: s.businessName,

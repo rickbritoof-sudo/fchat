@@ -9,7 +9,7 @@ import { listLessons, MAX_LESSONS_IN_PROMPT } from "./lessons"
 import { listEnabledSkills, selectSkills } from "./skills"
 import { ownAgent } from "./agents"
 import { extractData, extractWhatsapp, validWhatsappNumber, type ContactData } from "./contact-data"
-import { DEFAULT_HANDOFF_MESSAGE, getApiKey, getAiSettings, monthSpend, recordUsage, type AiSettings } from "./settings"
+import { DEFAULT_HANDOFF_MESSAGE, getApiKey, getAiKeys, getAiSettings, monthSpend, recordUsage, type AiSettings } from "./settings"
 
 /** What comes with an answer: the data the AI found and whether to send the WhatsApp button. */
 type Extras = { data?: ContactData | null; whatsapp?: boolean }
@@ -76,6 +76,7 @@ export async function runTurn(
   const skills = allSkills.length ? { all: allSkills, loaded } : undefined
   const res = await deps.ai.chat({
     apiKey,
+    keys: await getAiKeys(deps.db, opts.userId, deps.encKey),
     models: [s.model, s.fallbackModel].filter((m) => m.trim()),
     messages: buildMessages({ ...s, lessons, whatsapp: hasWhatsapp, contact: opts.contact, situation: opts.situation, skills }, opts.history, opts.text),
     privacy: s.privacyStrict,
