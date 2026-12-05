@@ -14,13 +14,13 @@ import { OptionGroup } from "@/components/mc/option-group"
 import { PhonePreview } from "@/components/mc/phone-preview"
 import { PostPicker } from "@/components/mc/post-picker"
 import { StatusBadge } from "@/components/mc/status-badge"
-import { LIMITS } from "@/lib/message"
+import { LIMITS, type Message } from "@/lib/message"
 import { askDataOn, hasNextStep, LEAD_FIELDS, linkOn, MAX_EXTRA_BUTTONS, MAX_POSTS, MAX_PUBLIC_REPLIES, previewMessages, validateWizard, type ExtraButton, type LeadField, type Wizard, type WizardIssue } from "@/lib/wizard"
 import { getMessages } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import { useT } from "@/components/i18n"
 import { fmt } from "@/lib/i18n/locale"
-import { saveWizardAction } from "./wizard-actions"
+import { saveTriggerAction, saveWizardAction } from "./wizard-actions"
 
 type Account = { id: string; username: string }
 
@@ -72,11 +72,17 @@ export function WizardForm({
   initial,
   status,
   accounts,
+  triggerOnly = false,
+  previewMessages: drawnPreview,
 }: {
   id: string | null
   initial: Wizard
   status: "draft" | "live" | "stopped"
   accounts: Account[]
+  /** An automation drawn in the visual editor: only its trigger is edited here, the messages are drawn there. */
+  triggerOnly?: boolean
+  /** With triggerOnly: the messages as drawn in the editor, for the phone preview. */
+  previewMessages?: Message[]
 }) {
   const router = useRouter()
   const { locale, t: all } = useT()
@@ -92,9 +98,25 @@ export function WizardForm({
   // after the first attempt to publish, errors are recalculated while typing
   const shown = tried ? validateWizard(w, locale) : issues
   const username = accounts.find((a) => a.id === w.accountId)?.username ?? t.yourAccount
-  const preview = useMemo(() => previewMessages(w, locale), [w, locale])
+  const preview = useMemo(() => (triggerOnly ? (drawnPreview ?? []) : previewMessages(w, locale)), [w, locale, triggerOnly, drawnPreview])
   // automations made before this step have no askData: it starts off with the suggested text
   const askData = w.askData ?? { on: false, text: getMessages(locale).wizard.askDataText, fields: ["name", "phone"] as LeadField[] }
+
+  function saveTrigger() {
+    if (!id) return
+    setTried(true)
+    start(async () => {
+      const r = await saveTriggerAction(id, w)
+      if (!r.ok) {
+        setIssues(r.issues)
+        setTried(false)
+        toast.error(r.issues[0]?.message ?? t.saveFailed)
+        return
+      }
+      toast.success(all.flow.triggerSaved)
+      router.push(`/automations/${id}/flow`)
+    })
+  }
 
   function save(publish: boolean) {
     if (publish) {
@@ -140,22 +162,29 @@ export function WizardForm({
     <div className="grid gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <Link href={id ? `/automations/${id}` : "/automations"} className="grid size-10 place-items-center rounded-sm hover:bg-muted" aria-label={all.common.back}>
+          <Link href={triggerOnly ? `/automations/${id}/flow` : id ? `/automations/${id}` : "/automations"} className="grid size-10 place-items-center rounded-sm hover:bg-muted" aria-label={all.common.back}>
             <ArrowLeftIcon className="size-4" />
           </Link>
-          <h1 className="truncate text-xl">{id ? t.editTitle : t.newTitle}</h1>
+          <h1 className="truncate text-xl">{triggerOnly ? all.flow.triggerOnlyTitle : id ? t.editTitle : t.newTitle}</h1>
           {id && <StatusBadge status={status} locale={locale} />}
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => save(false)} loading={pending && which === "draft"} disabled={pending}>
-            {t.saveDraft}
+        {triggerOnly ? (
+          <Button onClick={saveTrigger} loading={pending} disabled={pending}>
+            {all.flow.saveTrigger}
           </Button>
-          <Button onClick={() => save(true)} loading={pending && which === "publish"} disabled={pending}>
-            {status === "live" ? t.publishChanges : t.publish}
-          </Button>
-        </div>
+        ) : (
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => save(false)} loading={pending && which === "draft"} disabled={pending}>
+              {t.saveDraft}
+            </Button>
+            <Button onClick={() => save(true)} loading={pending && which === "publish"} disabled={pending}>
+              {status === "live" ? t.publishChanges : t.publish}
+            </Button>
+          </div>
+        )}
       </div>
-      {status === "live" && (
+      {triggerOnly && <p className="-mt-3 text-sm text-muted-foreground">{all.flow.triggerOnlyHint}</p>}
+      {status === "live" && !triggerOnly && (
         <p className="-mt-3 text-xs text-muted-foreground">
           {t.liveNote}
         </p>
@@ -297,6 +326,8 @@ export function WizardForm({
             )}
           </Section>
 
+          {!triggerOnly && (
+            <>
           <Section id="opening" title={t.sOpening} hint={t.sOpeningHint} issues={shown}>
             <CountedTextarea label={t.text} value={w.opening.text} onChange={(text) => set("opening", { ...w.opening, text })} max={LIMITS.text} />
             {hasNextStep(w) ? (
@@ -428,6 +459,8 @@ export function WizardForm({
             </>
             )}
           </Section>
+            </>
+          )}
         </div>
 
         <aside aria-label={t.preview} className="lg:sticky lg:top-6 lg:self-start">

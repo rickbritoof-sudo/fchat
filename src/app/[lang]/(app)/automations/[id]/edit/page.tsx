@@ -10,28 +10,33 @@ import { pageTitle } from "@/server/i18n"
 import { WizardForm } from "../../wizard-form"
 import { ModeSwitch } from "@/components/flow/mode-switch"
 import { getT } from "@/server/i18n"
-import Link from "next/link"
-import { buttonVariants } from "@/components/ui/button"
+import { loadFlow } from "@/server/flow-draft"
+import { graphPreview } from "@/lib/flow/preview"
 
 export const generateMetadata = pageTitle((t) => t.automations.editTitle)
 
 async function Form({ params }: { params: PageProps<"/[lang]/automations/[id]/edit">["params"] }) {
   const { id } = await params
   const user = await requireUser()
+  const { locale } = await getT()
   const loaded = await loadWizard(await getDb(), user.id, id)
   if (!loaded) notFound()
   const f = (await getT()).t.flow
-  if (loaded.kind === "flow")
+  const accounts0 = await listAccounts(user.id)
+  if (loaded.kind === "flow") {
+    // drawn in the visual editor: only the trigger is edited here, the messages are drawn there
+    const flow = await loadFlow(await getDb(), user.id, id, locale)
     return (
-      <div className="grid max-w-xl gap-4">
-        <ModeSwitch id={id} current="form" t={f} />
-        <h1 className="text-xl">{f.visualOnlyTitle}</h1>
-        <p className="text-muted-foreground">{f.visualOnlyText}</p>
-        <Link href={`/automations/${id}/flow`} className={buttonVariants({ className: "w-fit" })}>
-          {f.openVisual}
-        </Link>
-      </div>
+      <WizardForm
+        id={id}
+        initial={loaded.wizard}
+        status={loaded.status as "draft" | "live" | "stopped"}
+        accounts={accounts0.map((a) => ({ id: a.id, username: a.username }))}
+        triggerOnly
+        previewMessages={flow ? graphPreview(flow.graph) : []}
+      />
     )
+  }
   const accounts = await listAccounts(user.id)
   return (
     <div className="grid gap-4">

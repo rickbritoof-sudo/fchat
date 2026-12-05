@@ -21,7 +21,6 @@ import {
   type OnNodesChange,
   type NodeProps,
 } from "@xyflow/react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCallback, useMemo, useState, useTransition } from "react"
 import { toast } from "sonner"
@@ -35,6 +34,8 @@ import type { Graph, GraphNode } from "@/server/engine/graph"
 import { hasErrors, validateGraph, type GraphIssue } from "@/server/engine/validate"
 import type { FlowLoad } from "@/server/flow-draft"
 import { publishFlowAction, resetToFormAction, saveFlowDraftAction } from "@/app/[lang]/(app)/automations/[id]/flow/actions"
+import { PhonePreview } from "@/components/mc/phone-preview"
+import { graphPreview } from "@/lib/flow/preview"
 import { FlowProps, issueText } from "./flow-props"
 
 type Data = {
@@ -174,6 +175,7 @@ function Inner({ flow }: { flow: FlowLoad }) {
   }, [])
 
   const issues = useMemo(() => validateGraph(graph), [graph])
+  const preview = useMemo(() => graphPreview(graph, selected), [graph, selected])
   const issuesOf = (id: string) => issues.filter((i) => i.node === id)
   const triggerText = flow.trigger.words.length ? flow.trigger.words.map((w) => `“${w}”`).join(", ") : `@${flow.username}`
 
@@ -376,53 +378,56 @@ function Inner({ flow }: { flow: FlowLoad }) {
           </ReactFlow>
         </div>
 
-        <aside className="grid content-start gap-4 rounded-lg bg-card p-4 shadow-card" aria-label={f.propsTitle}>
-          {sel ? (
-            <FlowProps
-              graph={graph}
-              node={sel}
-              issues={issuesOf(sel.id)}
-              onChange={change}
-              onDelete={() => {
-                change(removeNode(graph, sel.id))
-                setSelected(null)
-              }}
-            />
-          ) : selected === TRIGGER_ID ? (
-            <div className="grid gap-3">
-              <h2 className="text-base">{f.triggerTitle}</h2>
-              <p className="text-sm">{triggerText}</p>
-              <p className="text-sm text-muted-foreground">{f.triggerHint}</p>
-              <Link
-                href={`/automations/${flow.id}/edit`}
-                className="text-sm font-medium underline underline-offset-4"
-                onClick={(e) => {
-                  e.preventDefault()
-                  setConfirm("form")
+        <div className="grid content-start gap-4">
+          <aside className="grid content-start gap-4 rounded-lg bg-card p-4 shadow-card" aria-label={f.propsTitle}>
+            {sel ? (
+              <FlowProps
+                graph={graph}
+                node={sel}
+                issues={issuesOf(sel.id)}
+                onChange={change}
+                onDelete={() => {
+                  change(removeNode(graph, sel.id))
+                  setSelected(null)
                 }}
-              >
-                {f.triggerEdit}
-              </Link>
-            </div>
-          ) : (
-            <div className="grid gap-4">
-              <p className="text-sm text-muted-foreground">{f.propsEmpty}</p>
-              {(blocking.length > 0 || triggerIssues.length > 0) && (
-                <div className="grid gap-1.5">
-                  <h2 className="text-sm font-medium">{f.problems}</h2>
-                  <ul className="grid gap-1 rounded-md bg-amber-50 p-3 text-xs text-amber-900">
-                    {[...new Set(blocking.map((i) => issueText(f, i)))].map((m) => (
-                      <li key={m}>{m}</li>
-                    ))}
-                    {triggerIssues.map((m, k) => (
-                      <li key={`t${k}`}>{m}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          )}
-        </aside>
+              />
+            ) : selected === TRIGGER_ID ? (
+              <div className="grid gap-3">
+                <h2 className="text-base">{f.triggerTitle}</h2>
+                <p className="text-sm">{triggerText}</p>
+                <p className="text-sm text-muted-foreground">{f.triggerHint}</p>
+                <button
+                  type="button"
+                  className="w-fit text-sm font-medium underline underline-offset-4"
+                  onClick={() => (dirty ? save(() => router.push(`/automations/${flow.id}/edit`)) : router.push(`/automations/${flow.id}/edit`))}
+                >
+                  {f.triggerEdit}
+                </button>
+              </div>
+            ) : (
+              <div className="grid gap-4">
+                <p className="text-sm text-muted-foreground">{f.propsEmpty}</p>
+                {(blocking.length > 0 || triggerIssues.length > 0) && (
+                  <div className="grid gap-1.5">
+                    <h2 className="text-sm font-medium">{f.problems}</h2>
+                    <ul className="grid gap-1 rounded-md bg-amber-50 p-3 text-xs text-amber-900">
+                      {[...new Set(blocking.map((i) => issueText(f, i)))].map((m) => (
+                        <li key={m}>{m}</li>
+                      ))}
+                      {triggerIssues.map((m, k) => (
+                        <li key={`t${k}`}>{m}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </aside>
+          <section aria-label={f.previewTitle} className="rounded-lg bg-card p-4 shadow-card">
+            <h2 className="mb-3 text-sm font-medium">{f.previewTitle}</h2>
+            <PhonePreview username={flow.username} comment={triggerText} messages={preview} />
+          </section>
+        </div>
       </div>
 
       <Dialog open={confirm !== null} onOpenChange={(o) => !o && setConfirm(null)}>
