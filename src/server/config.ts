@@ -140,3 +140,39 @@ export async function saveFbApp(appId: string, appSecret: string, configId: stri
     }
   })
 }
+
+export type ThreadsAppConfig = { appId: string; appSecret: string; source: "env" | "panel" }
+
+/**
+ * Threads app ID and secret (Meta app > Use cases > Threads API > Settings). They are
+ * not the Meta app's own ID and secret used for Facebook and Instagram.
+ */
+export async function threadsApp(): Promise<ThreadsAppConfig | null> {
+  const id = process.env.THREADS_APP_ID?.trim()
+  const secret = process.env.THREADS_APP_SECRET?.trim()
+  if (id && secret) return { appId: id, appSecret: secret, source: "env" }
+  const db = await getDb()
+  const rows = await db.query<{ key: string; value: string }>(`select key, value from app_settings where key in ('threads_app_id', 'threads_app_secret_enc')`)
+  const get = (k: string) => rows.find((r) => r.key === k)?.value
+  const appId = get("threads_app_id")
+  const enc = get("threads_app_secret_enc")
+  if (!appId || !enc) return null
+  return { appId, appSecret: decrypt(Buffer.from(enc, "base64"), await secrets.tokenEncKey()), source: "panel" }
+}
+
+export async function saveThreadsApp(appId: string, appSecret: string) {
+  const db = await getDb()
+  const enc = encrypt(appSecret, await secrets.tokenEncKey()).toString("base64")
+  await db.tx(async (q) => {
+    for (const [key, value] of [
+      ["threads_app_id", appId],
+      ["threads_app_secret_enc", enc],
+    ]) {
+      await q.query(
+        `insert into app_settings (key, value) values ($1, $2)
+         on conflict (key) do update set value = excluded.value, updated_at = now()`,
+        [key, value],
+      )
+    }
+  })
+}

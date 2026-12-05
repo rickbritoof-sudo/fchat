@@ -22,6 +22,7 @@ import { requireUser } from "@/server/session"
 import { CopyChip, CopyField, FbAppForm, IgAppForm } from "./conectar-client"
 import { ResubscribeButton } from "./resubscribe-button"
 import { WhatsAppCard } from "./whatsapp-card"
+import { ThreadsCard } from "./threads-card"
 import { AccountAgentSelect } from "../atendente/agents"
 import { listAgents } from "@/server/ai/agents"
 import { getDb } from "@/server/db"
@@ -30,7 +31,11 @@ export const generateMetadata = pageTitle((t) => t.conectar.title)
 
 type T = Messages["conectar"]
 
-const errors = (t: T, f: Messages["facebook"]): Record<string, string> => ({
+const errors = (t: T, f: Messages["facebook"], th: Messages["threads"]): Record<string, string> => ({
+  thconfig: th.errConfig,
+  thdenied: th.errDenied,
+  thexchange: th.errExchange,
+  thtaken: th.errTaken,
   denied: t.errDenied,
   state: t.errState,
   exchange: t.errExchange,
@@ -51,6 +56,13 @@ const META_APPS = "https://developers.facebook.com/apps/"
 async function Banners({ searchParams }: { searchParams: PageProps<"/[lang]/conectar">["searchParams"] }) {
   const [sp, { t: all }] = await Promise.all([searchParams, getT()])
   const t = all.conectar
+  if (sp.connected === "threads") {
+    return (
+      <Banner tone="success" title={all.threads.connectedTitle}>
+        {all.threads.connectedText}
+      </Banner>
+    )
+  }
   if (sp.connected) {
     const fb = sp.connected === "facebook"
     return (
@@ -67,7 +79,7 @@ async function Banners({ searchParams }: { searchParams: PageProps<"/[lang]/cone
       </Banner>
     )
   }
-  const err = typeof sp.error === "string" ? errors(t, all.facebook)[sp.error] : undefined
+  const err = typeof sp.error === "string" ? errors(t, all.facebook, all.threads)[sp.error] : undefined
   if (err) return <Banner tone="danger" title={t.failedTitle}>{err}</Banner>
   if (sp.bienvenida) {
     return (
@@ -595,6 +607,9 @@ export default async function ConectarPage({ searchParams }: PageProps<"/[lang]/
       </Suspense>
       <Suspense fallback={<Skeleton className="h-32 bg-muted/60" />}>
         <WhatsAppCard origin={env.publicUrl()} />
+      </Suspense>
+      <Suspense fallback={<Skeleton className="h-32 bg-muted/60" />}>
+        <ThreadsCard origin={env.publicUrl()} />
       </Suspense>
       <Suspense fallback={<Skeleton className="h-96 bg-muted/60" />}>
         <Guide />
