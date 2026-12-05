@@ -116,8 +116,8 @@ export function SideNav({ username, picture, email, unread, logout, current }: T
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-                      active && "bg-brand-subtle text-on-brand-subtle hover:bg-brand-subtle",
+                      "flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                      active && "bg-card text-foreground shadow-card hover:bg-card",
                     )}
                   >
                     <item.icon className={cn("size-4", active && "text-primary")} aria-hidden />
@@ -139,8 +139,8 @@ export function SideNav({ username, picture, email, unread, logout, current }: T
       onClick={onNavigate}
       aria-current={isActive("/settings", here) ? "page" : undefined}
       className={cn(
-        "flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-        isActive("/settings", here) && "bg-brand-subtle text-on-brand-subtle hover:bg-brand-subtle",
+        "flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+        isActive("/settings", here) && "bg-card text-foreground shadow-card hover:bg-card",
       )}
     >
       <SettingsIcon className="size-4" aria-hidden />
@@ -184,7 +184,7 @@ export function SideNav({ username, picture, email, unread, logout, current }: T
   return (
     <>
       {/* Desktop: fixed side bar */}
-      <aside className="sticky top-0 hidden h-svh w-[var(--tk-layout-sidebar)] shrink-0 flex-col border-r border-border/80 bg-card/80 backdrop-blur-md md:flex">
+      <aside className="sticky top-0 hidden h-svh w-[var(--tk-layout-sidebar)] shrink-0 flex-col md:flex">
         <div className="flex h-[var(--tk-layout-header)] items-center px-5">
           <Link href="/" aria-label={t.common.goHome} className="rounded-sm">
             <Logo size="sm" />
@@ -193,7 +193,7 @@ export function SideNav({ username, picture, email, unread, logout, current }: T
         <nav aria-label={t.common.navMain} className="flex-1 overflow-y-auto px-3 py-3">
           {links()}
         </nav>
-        <div className="grid gap-1 border-t border-border/80 p-3">
+        <div className="grid gap-1 p-3">
           {settings()}
           {account}
         </div>
