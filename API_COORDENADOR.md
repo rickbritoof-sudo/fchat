@@ -643,6 +643,15 @@ claude mcp add --transport http plugchat https://fchat-gilt.vercel.app/api/mcp -
 Clientes que só aceitam conector com login OAuth (como os conectores personalizados do claude.ai
 na web) ainda não funcionam: este conector usa chave no cabeçalho.
 
-## Skills (em preparação)
+## Skills de um agente (fase 4)
 
-Fase 2: a tabela `ai_skills` (migração 0040). Fase 3: o runtime já usa as skills ligadas do agente (índice sempre, corpo só das que casam; no máximo 3 por turno). Ainda não há endpoint. Os endpoints `/agents/{id}/skills` chegam na fase 4.
+Uma skill é uma pasta de instruções do agente (`name`, `description` que diz o que faz e quando usar, `body`). O prompt leva sempre o índice (nome + descrição) das skills ligadas e o corpo só das que casam com o assunto (máx. 3 por turno). Nome: minúsculas e hífens, até 64 caracteres. Descrição: até 1.024. Corpo: até 18.000 caracteres; acima disso é 422, nada é cortado. O corpo não pode mandar a IA ignorar as regras (422 `forbidden_content`). Máx. 50 skills por agente.
+
+- `GET /agents/{id}/skills`: lista (sem corpo; traz `bodyLength`, `version`, `enabled`, `learningMode`).
+- `GET /agents/{id}/skills/{name}`: uma skill com o corpo.
+- `POST /agents/{id}/skills` `{ name, description, body, enabled?, learningMode?, confirmedByOwner? }`: nasce **desligada**. 409 se o nome já existe no agente.
+- `PATCH /agents/{id}/skills/{name}` `{ description?, body?, enabled?, learningMode?, confirmedByOwner? }`: o nome não muda. `version` sobe quando descrição ou corpo mudam.
+- `POST /agents/{id}/skills/{name}/disable`: desliga (não precisa de aprovação).
+- `DELETE /agents/{id}/skills/{name}` `{ confirmedByOwner: true }`: apaga; as lições da skill ficam como lições soltas do agente.
+
+Precisam de `confirmedByOwner: true` (só depois do ok do dono): ligar uma skill, editar descrição ou corpo de uma skill ligada, deixar uma skill aprender sozinha (`learningMode` `semi` ou `auto`; `null` = segue o modo do agente) e apagar. Chave só de leitura: 403 em qualquer escrita. Sempre filtrado pelo agente do dono: skill de outro agente é 404. Toda escrita vai para `coordinator_audit` (`skill.create|update|disable|delete`) com tamanhos e versão, nunca o texto.

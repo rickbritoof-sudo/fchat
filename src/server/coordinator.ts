@@ -25,6 +25,7 @@ import {
 import { safeEqual } from "./crypto"
 import { findKey, hasActiveKeys, type KeyScope } from "./coordinator-keys"
 import { createAgentApi, deleteAgentApi, linkAccountApi, unlinkAccountApi, updateAgentApi, type Actor } from "./coordinator-agents"
+import { createSkillApi, deleteSkillApi, disableSkillApi, skillsRead, updateSkillApi } from "./coordinator-skills"
 import { createTriggerApi, deleteTriggerApi, updateTriggerApi } from "./coordinator-triggers"
 import { replyCommentApi, sendDmApi } from "./coordinator-send"
 import { publisherFor as realPublisher, type InstagramPublisher } from "./instagram-publish"
@@ -186,6 +187,8 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (get && a === "agents" && b && !c) return agentDetail(db, userId, b)
   if (get && a === "agents" && b && c === "lessons" && req.path.length === 3) return lessons(db, userId, b, req.query)
   if (get && a === "agents" && b && c === "triggers" && req.path.length === 3) return agentTriggersRead(db, userId, b)
+  if (get && a === "agents" && b && c === "skills" && req.path.length === 3) return skillsRead(db, userId, b)
+  if (get && a === "agents" && b && c === "skills" && req.path.length === 4) return skillsRead(db, userId, b, req.path[3])
   // phase A (read only, per account): see coordinator-read.ts
   if (get && a === "accounts" && !b) return listAccountsRead(db, userId)
   // posts panel, phase 1 (per account): see coordinator-posts.ts
@@ -270,6 +273,13 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (post && a === "agents" && b && c === "triggers" && req.path.length === 3) return createTriggerApi(db, actor, b, req.body)
   if (req.method === "PATCH" && a === "agents" && b && c === "triggers" && d && req.path.length === 4) return updateTriggerApi(db, actor, b, d, req.body)
   if (req.method === "DELETE" && a === "agents" && b && c === "triggers" && d && req.path.length === 4) return deleteTriggerApi(db, actor, b, d)
+  // phase 4 of skills (born turned off; what goes live needs the owner's yes): see coordinator-skills.ts
+  if (a === "agents" && b && c === "skills") {
+    if (post && req.path.length === 3) return createSkillApi(db, actor, b, req.body)
+    if (req.method === "PATCH" && d && req.path.length === 4) return updateSkillApi(db, actor, b, d, req.body)
+    if (post && d && req.path[4] === "disable" && req.path.length === 5) return disableSkillApi(db, actor, b, d)
+    if (req.method === "DELETE" && d && req.path.length === 4) return deleteSkillApi(db, actor, b, d, req.body)
+  }
   // phase C3 (automations: born drafts; activating needs the owner's yes; test sends nothing): see coordinator-automations.ts
   if (post && a === "automations" && !b) return createAutomationApi(db, actor, req.body)
   if (req.method === "PATCH" && a === "automations" && b && !c) return updateAutomationApi(db, actor, b, req.body)
