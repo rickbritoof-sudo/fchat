@@ -48,7 +48,26 @@ export type CollectNode = {
   next: string
 }
 
-export type GraphNode = SendMessageNode | CheckFollowNode | CollectNode
+/**
+ * What a "Condition" node asks about the person. No AI: each one is a plain fact in the CRM.
+ *  - has_field: the person already gave this data (name, phone, e-mail)
+ *  - has_tag: the contact has this tag (by name, in this account)
+ *  - origin: the contact first came through one of these channels (contacts.source_channel)
+ *  - office_hours: now falls inside this schedule, in the owner's time zone
+ */
+export type Condition =
+  | { kind: "has_field"; field: LeadField }
+  | { kind: "has_tag"; tag: string }
+  | { kind: "origin"; channels: string[] }
+  | { kind: "office_hours"; days: number[]; start: string; end: string }
+
+export const CONDITION_KINDS = ["has_field", "has_tag", "origin", "office_hours"] as const
+export const ORIGIN_CHANNELS = ["instagram_comment", "instagram_dm", "instagram_story", "facebook_comment", "facebook_dm", "whatsapp", "threads", "manual"] as const
+
+/** If/else: goes to `yes` when the condition is true, to `no` otherwise. */
+export type ConditionNode = { id: string; type: "condition"; condition: Condition; yes: string; no: string }
+
+export type GraphNode = SendMessageNode | CheckFollowNode | CollectNode | ConditionNode
 
 export type Graph = { start: string; nodes: GraphNode[] }
 

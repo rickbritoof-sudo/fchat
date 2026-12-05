@@ -20,6 +20,7 @@ import { queueCommentReply } from "../ai/comments"
 import { seedDefaultFields } from "../ai/contact-data"
 import type { LeadField } from "@/lib/wizard"
 import { LEAD_FIELD_KEY, parseLead, type Lead } from "./lead"
+import { evaluateCondition } from "./conditions"
 import {
   type Graph,
   type SendMessageNode,
@@ -479,6 +480,11 @@ async function advance(ctx: Ctx, startId: string, expectedNode: string | null) {
       continue
     }
 
+    if (node.type === "condition") {
+      id = (await evaluateCondition(ctx.db, node.condition, ctx.account, ctx.contact.id)) ? node.yes : node.no
+      continue
+    }
+
     if (node.type === "collect") {
       // lead capture: what the contact already gave is not asked again
       const missing = await missingLead(db, ctx.contact.id, node.fields)
@@ -751,7 +757,7 @@ export async function resumeDueRuns(deps: EngineDeps, limit = 10): Promise<numbe
     if (!run) break
     try {
       const [row] = await db.query<Account & { graph: Graph; contact_igsid: string; last_inbound_at: Date | null }>(
-        `select a.id, a.ig_user_id, a.username, a.access_token_enc, a.status, a.platform, v.graph,
+        `select a.id, a.ig_user_id, a.username, a.access_token_enc, a.status, a.platform, a.user_id, v.graph,
                 c.igsid as contact_igsid, c.last_inbound_at
          from contacts c join ig_accounts a on a.id = c.ig_account_id
          join automation_versions v on v.id = $2
@@ -769,6 +775,7 @@ export async function resumeDueRuns(deps: EngineDeps, limit = 10): Promise<numbe
         access_token_enc: row.access_token_enc,
         status: row.status,
         platform: row.platform,
+        user_id: row.user_id,
       }
       const d = forAccount(deps, account)
       const token = decrypt(account.access_token_enc, deps.encKey)

@@ -35,7 +35,7 @@ function rawEdges(g: Graph): Omit<FlowEdge, "loop" | "id">[] {
       const t = to(target)
       if (t) out.push({ from: n.id, to: t, kind, label })
     }
-    if (n.type === "check_follow") {
+    if (n.type === "check_follow" || n.type === "condition") {
       add(n.yes, "yes")
       add(n.no, "no")
       continue
