@@ -37,6 +37,7 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `POST /accounts/{id}/posts`, `POST .../posts/{postId}/approve`, `DELETE .../posts/{postId}`, `GET` e `PATCH /accounts/{id}/switches` | **feito** (painel de posts, fase 2) |
 | `POST /accounts/{id}/posts/{postId}/publish` | **feito** (painel de posts, fase 3, Instagram) |
 | `POST .../posts/{postId}/schedule`, `POST .../posts/{postId}/cancel-schedule` | **feito** (painel de posts, fase 4) |
+| `POST /inbox/{contactId}/state` | **feito** (lido, encerrar/reabrir, estrela, lembrete, IA/equipe) |
 | `POST /crm/sync` | não aprovado agora (só quando houver CRM externo) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
@@ -660,3 +661,7 @@ Uma skill é uma pasta de instruções do agente (`name`, `description` que diz 
 Precisam de `confirmedByOwner: true` (só depois do ok do dono): ligar uma skill, editar descrição ou corpo de uma skill ligada, deixar uma skill aprender sozinha (`learningMode` `semi` ou `auto`; `null` = segue o modo do agente) e apagar. Chave só de leitura: 403 em qualquer escrita. Sempre filtrado pelo agente do dono: skill de outro agente é 404. Toda escrita vai para `coordinator_audit` (`skill.create|update|disable|delete`) com tamanhos e versão, nunca o texto.
 
 Fase 5: o painel (Atendente IA > Skills) usa a tabela `ai_skill_versions` (migração 0043): cada texto salvo de uma skill, por versão, inclusive os criados e editados por esta API; restaurar grava a versão antiga como versão nova.
+
+## Estado da conversa (inbox)
+
+**`POST /inbox/{contactId}/state`** (chave de escrita) `{ read?: true, status?: "open"|"closed", starred?: boolean, remindInHours?: 1..720|null, aiMode?: "auto"|"human", confirmedByOwner? }`. Os mesmos botões da caixa de entrada. Só devolver a conversa à IA (`aiMode: "auto"`) exige `confirmedByOwner: true` (sem ele → `422 owner_confirmation_required`); deixar com a equipe (`human`), encerrar, estrela e lembrete não pedem. Resposta `{ ok, contactId, accountId, state: { unread, status, starred, remindAt, aiMode } }`. Auditado como `inbox.state`.
