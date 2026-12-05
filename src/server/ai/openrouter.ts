@@ -31,7 +31,15 @@ export class AiError extends Error {
 }
 
 export interface AiClient {
-  chat(opts: { apiKey: string; models: string[]; messages: ChatMessage[]; maxTokens?: number; privacy?: boolean }): Promise<ChatResult>
+  chat(opts: {
+    apiKey: string
+    /** Keys by provider, for a fallback model of the other provider. Optional. */
+    keys?: Partial<Record<"openrouter" | "meta", string>>
+    models: string[]
+    messages: ChatMessage[]
+    maxTokens?: number
+    privacy?: boolean
+  }): Promise<ChatResult>
   /** Speech to text. Optional: without it voice messages are never transcribed (tests). */
   transcribe?(opts: { apiKey: string; model: string; data: string; format: string }): Promise<{ text: string; costUsd: number }>
 }

@@ -3,7 +3,7 @@ import { secrets } from "@/server/config"
 import { env } from "@/server/env"
 import { getDb } from "@/server/db"
 import { handleCoordinator } from "@/server/coordinator"
-import { httpOpenRouter } from "@/server/ai/openrouter"
+import { httpAi } from "@/server/ai/client"
 import pkg from "../../../../../../package.json"
 
 // Coordinator API v1: the owner's outside assistant reads the installation and tests
@@ -17,7 +17,7 @@ async function run(req: NextRequest, ctx: { params: Promise<{ path: string[] }> 
     {
       db: await getDb(),
       secret: env.coordinatorSecret(),
-      ai: httpOpenRouter({ appUrl: env.publicUrl() }),
+      ai: httpAi({ appUrl: env.publicUrl() }),
       encKey: await secrets.tokenEncKey(),
       version: pkg.version,
     },

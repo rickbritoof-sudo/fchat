@@ -17,7 +17,7 @@ import { httpFacebook } from "./facebook"
 import { httpInstagramFb } from "./instagram-fb"
 import { httpWhatsApp } from "./whatsapp/client"
 import { processWhatsApp } from "./whatsapp/process"
-import { httpOpenRouter } from "./ai/openrouter"
+import { httpAi } from "./ai/client"
 import { importAccountFromEnv, ensureOwner, seedDefaultAutomation } from "./bootstrap"
 import { backfillProfilePics, expireStaleRuns, processPending, resumeDueRuns } from "./engine/engine"
 import { runFollowups } from "./ai/followup"
@@ -34,7 +34,7 @@ const g = globalThis as unknown as { __worker?: WorkerState; __boot?: Promise<vo
 const log = (msg: string, data?: unknown) => console.log(`[worker] ${msg}`, data ?? "")
 
 async function deps() {
-  return { db: await getDb(), ig: httpInstagram(env.apiVersion()), fb: httpFacebook(env.apiVersion()), igfb: httpInstagramFb(env.apiVersion()), wa: httpWhatsApp(env.apiVersion()), ai: httpOpenRouter({ appUrl: env.publicUrl() }), encKey: await secrets.tokenEncKey(), log }
+  return { db: await getDb(), ig: httpInstagram(env.apiVersion()), fb: httpFacebook(env.apiVersion()), igfb: httpInstagramFb(env.apiVersion()), wa: httpWhatsApp(env.apiVersion()), ai: httpAi({ appUrl: env.publicUrl() }), encKey: await secrets.tokenEncKey(), log }
 }
 
 async function refreshTokens() {

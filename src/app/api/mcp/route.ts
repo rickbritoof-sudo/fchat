@@ -2,7 +2,7 @@ import { connection, NextResponse, type NextRequest } from "next/server"
 import { secrets } from "@/server/config"
 import { env } from "@/server/env"
 import { getDb } from "@/server/db"
-import { httpOpenRouter } from "@/server/ai/openrouter"
+import { httpAi } from "@/server/ai/client"
 import { handleMcp } from "@/server/mcp"
 import pkg from "../../../../package.json"
 
@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
     {
       db: await getDb(),
       secret: env.coordinatorSecret(),
-      ai: httpOpenRouter({ appUrl: env.publicUrl() }),
+      ai: httpAi({ appUrl: env.publicUrl() }),
       encKey: await secrets.tokenEncKey(),
       version: pkg.version,
     },

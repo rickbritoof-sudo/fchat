@@ -215,11 +215,12 @@ export function draftPrompt(sources: string, businessName: string): ChatMessage[
 
 export async function draftKnowledge(
   deps: { db: Db; ai: AiClient },
-  opts: { userId: string; agentId?: string; apiKey: string; models: string[]; privacy: boolean; businessName: string; sources: string },
+  opts: { userId: string; agentId?: string; apiKey: string; keys?: Partial<Record<"openrouter" | "meta", string>>; models: string[]; privacy: boolean; businessName: string; sources: string },
 ): Promise<string> {
   if (!opts.sources.trim()) throw new ImportError("empty")
   const res = await deps.ai.chat({
     apiKey: opts.apiKey,
+    keys: opts.keys,
     models: opts.models,
     messages: draftPrompt(opts.sources, opts.businessName),
     maxTokens: 2500,

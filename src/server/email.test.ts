@@ -53,7 +53,8 @@ describe("e-mail campaigns", () => {
     const mailer = vi.fn(async (m: OutgoingEmail) => void out.push(m))
     expect(await runEmailQueue({ db, mailer, secret: SECRET, publicUrl: "https://p.test" })).toBe(3)
     expect(await runEmailQueue({ db, mailer, secret: SECRET, publicUrl: "https://p.test" })).toBe(0) // limit 3 per 24h
-    expect(out[0].text).toContain("Olá a")
+    expect(out).toHaveLength(3)
+    expect(out[0].text).toMatch(/Olá [a-d]\b/) // send order inside a campaign is not guaranteed (random ids)
     expect(out[0].text).toContain("https://p.test/api/email/unsubscribe?t=")
     expect(out[0].headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click")
     expect(out[0].from).toBe("Clínica <oi@sares.com.br>")

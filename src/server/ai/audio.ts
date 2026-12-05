@@ -45,7 +45,8 @@ export async function transcribeVoice(
   const url = metaMediaUrl(opts.url)
   if (!url) return null
   try {
-    const apiKey = await getApiKey(db, opts.userId, deps.encKey)
+    // speech to text is OpenRouter only (Whisper), whatever provider answers the chats
+    const apiKey = await getApiKey(db, opts.userId, deps.encKey, "openrouter")
     if (!apiKey) return null
     const s = await getAiSettings(db, opts.userId, opts.agentId)
     if (s.monthlyBudgetUsd > 0 && (await monthSpend(db, opts.userId, deps.now?.())) >= s.monthlyBudgetUsd) return null

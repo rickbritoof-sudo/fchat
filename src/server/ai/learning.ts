@@ -11,7 +11,7 @@
 
 import type { Db } from "../db"
 import type { AiClient } from "./openrouter"
-import { getApiKey, getAiSettings, monthSpend, recordUsage } from "./settings"
+import { getApiKey, getAiKeys, getAiSettings, monthSpend, recordUsage } from "./settings"
 import { addLesson, listLessons, MAX_LESSONS_IN_PROMPT } from "./lessons"
 import { classifyLesson, cleanLearningMode, decideLearned, DUPLICATE_AT, similarity, type LearningMode } from "./guardrails"
 
@@ -122,6 +122,7 @@ export async function learnForAgent(deps: LearningDeps, userId: string, agentId:
 
   const res = await deps.ai.chat({
     apiKey,
+    keys: await getAiKeys(db, userId, deps.encKey),
     models: [s.model, s.fallbackModel].filter((m) => m.trim()),
     messages: [
       { role: "system", content: EXTRACT_PROMPT },
