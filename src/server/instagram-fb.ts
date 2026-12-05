@@ -3,7 +3,7 @@
 // Facebook Page linked to the Instagram account: it does not expire, and it talks to
 // graph.facebook.com, where "me" is the Page.
 
-import { IgError, type IgMediaItem, type InstagramClient } from "./instagram"
+import { IgError, igMediaInsights, type IgMediaItem, type InstagramClient } from "./instagram"
 
 export type LinkedInstagram = {
   pageId: string
@@ -20,6 +20,8 @@ export const IGFB_SCOPES = [
   "instagram_basic",
   "instagram_manage_messages",
   "instagram_manage_comments",
+  "instagram_manage_insights", // views and reach of each post
+  "pages_read_engagement",
   "pages_show_list",
   "pages_manage_metadata",
 ]
@@ -63,12 +65,13 @@ export function httpInstagramFb(apiVersion: string, fetchImpl: typeof fetch = fe
     getMedia: (token, mediaId) => call(token, "GET", mediaId, { fields: "id,timestamp,caption" }),
     listMedia: async (token, igUserId, after) => {
       const r = await call<{ data: IgMediaItem[]; paging?: { cursors?: { after?: string }; next?: string } }>(token, "GET", `${igUserId}/media`, {
-        fields: "id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp",
+        fields: "id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count",
         limit: "24",
         ...(after ? { after } : {}),
       })
       return { data: r.data ?? [], after: r.paging?.next ? r.paging.cursors?.after : undefined }
     },
+    mediaInsights: (token, item) => igMediaInsights(call, token, item),
     getMe: async (token) => {
       const r = await call<{ instagram_business_account?: { id: string; username?: string; profile_picture_url?: string } }>(token, "GET", "me", {
         fields: "instagram_business_account{id,username,profile_picture_url}",

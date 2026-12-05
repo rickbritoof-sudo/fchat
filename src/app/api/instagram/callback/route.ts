@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
         me.profile_picture_url ?? null,
         encrypt(long.access_token, await secrets.tokenEncKey()),
         long.expires_in ?? 60 * 86400,
-        ["instagram_business_basic", "instagram_business_manage_messages", "instagram_business_manage_comments"],
+        ["instagram_business_basic", "instagram_business_manage_messages", "instagram_business_manage_comments", "instagram_business_manage_insights"],
       ],
     )
     await ig.subscribe(long.access_token, me.user_id, ["comments", "messages", "messaging_postbacks"])
