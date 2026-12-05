@@ -1,6 +1,7 @@
 "use server"
 
 import { isTagColor } from "@/lib/tag-colors"
+import { createSegment, deleteSegment, type SegmentFilter } from "@/server/contact-segments"
 import { refresh } from "next/cache"
 import { getDb } from "@/server/db"
 import { getActionT } from "@/server/i18n"
@@ -71,6 +72,20 @@ export async function addField(label: string, type: FieldType = "text", options 
   const err = await createUserField(await getDb(), user.id, s(label, 80), type, list)
   refresh()
   return err ? { ok: false, error: err === "exists" ? t.errFieldExists : err === "bad_options" ? t.errFieldOptions : t.errFieldLabel } : { ok: true }
+}
+
+export async function saveSegment(name: string, filter: SegmentFilter): Promise<Result> {
+  const user = await requireUser()
+  const t = (await getActionT()).t.contacts
+  const r = await createSegment(await getDb(), user.id, s(name, 60), filter)
+  refresh()
+  return r === "ok" ? { ok: true } : { ok: false, error: r === "exists" ? t.seg_errExists : r === "too_many" ? t.seg_errMany : r === "empty" ? t.seg_errEmpty : t.seg_errName }
+}
+
+export async function removeSegment(id: string): Promise<void> {
+  const user = await requireUser()
+  await deleteSegment(await getDb(), user.id, s(id, 40))
+  refresh()
 }
 
 export async function setTagColor(name: string, color: string | null): Promise<Result> {

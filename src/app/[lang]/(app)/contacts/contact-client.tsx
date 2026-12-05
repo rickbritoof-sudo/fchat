@@ -9,7 +9,9 @@ import { useT } from "@/components/i18n"
 import { fmt } from "@/lib/i18n/locale"
 import { chipClass, TAG_COLORS, TAG_DOT, isTagColor } from "@/lib/tag-colors"
 import { cn } from "@/lib/utils"
-import { addField, addTag, removeField, removeTag, renameField, renameTag, saveContactField, setTagColor, tagContact, untagContact, type Result } from "./actions"
+import Link from "next/link"
+import type { SegmentFilter } from "@/server/contact-segments"
+import { addField, addTag, removeField, removeSegment, saveSegment, removeTag, renameField, renameTag, saveContactField, setTagColor, tagContact, untagContact, type Result } from "./actions"
 
 function useRun() {
   const { t } = useT()
@@ -375,5 +377,46 @@ function ColorPicker({ name, color }: { name: string; color: string | null }) {
         />
       ))}
     </span>
+  )
+}
+
+// ─── saved segments of the contacts list ─────────────────────────────────
+
+export function SegmentBar({ segments, filter, canSave }: { segments: { id: string; name: string; href: string; active: boolean }[]; filter: SegmentFilter; canSave: boolean }) {
+  const { t } = useT()
+  const c = t.contacts
+  const [name, setName] = useState("")
+  const [pending, run] = useRun()
+  if (!segments.length && !canSave) return null
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={c.seg_title}>
+      <span className="text-xs font-medium text-muted-foreground">{c.seg_title}</span>
+      {segments.map((sg) => (
+        <span key={sg.id} className={cn("inline-flex items-center gap-1 rounded-full py-0.5 pr-1 pl-2.5 text-xs", sg.active ? "bg-foreground text-background" : "bg-card shadow-card")}>
+          <Link href={sg.href} aria-current={sg.active ? "true" : undefined} className="hover:underline">
+            {sg.name}
+          </Link>
+          <button type="button" className="rounded-full p-0.5 opacity-70 hover:opacity-100" aria-label={fmt(c.seg_remove, { name: sg.name })} disabled={pending} onClick={() => run(() => removeSegment(sg.id), c.deleted)}>
+            <XIcon className="size-3" aria-hidden />
+          </button>
+        </span>
+      ))}
+      {canSave && (
+        <form
+          className="flex items-center gap-1"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!name.trim()) return
+            run(() => saveSegment(name, filter), c.saved)
+            setName("")
+          }}
+        >
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={c.seg_namePlaceholder} maxLength={40} className="h-7 w-44 text-xs" aria-label={c.seg_namePlaceholder} />
+          <Button type="submit" size="sm" variant="outline" loading={pending} disabled={!name.trim()}>
+            {c.seg_save}
+          </Button>
+        </form>
+      )}
+    </div>
   )
 }
