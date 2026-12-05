@@ -25,17 +25,23 @@ describe("visual editor server side", () => {
     include: ["guia"],
     opening: { text: "Oi", button: "Quero", extra: [] },
     askFollow: { on: false, text: "", button: "", maxAsks: 3 },
-    link: { on: true, text: "Aqui", links: [{ title: "Baixar", url: "https://x.com" }] },
+    link: {
+      on: true,
+      text: "Aqui",
+      links: [{ title: "Baixar", url: "https://x.com" }],
+    },
   })
 
   beforeEach(async () => {
     db = await openDb({ pgliteDir: "memory://", url: "" })
     userId = (await db.query<{ id: string }>(`insert into users (email, password_hash) values ('a@b.c', 'x') returning id`))[0].id
     other = (await db.query<{ id: string }>(`insert into users (email, password_hash) values ('d@e.f', 'x') returning id`))[0].id
-    accountId = (await db.query<{ id: string }>(
-      `insert into ig_accounts (user_id, ig_user_id, username, access_token_enc, token_expires_at) values ($1, '1', 'conta', $2, now() + interval '50 days') returning id`,
-      [userId, encrypt("t", KEY)],
-    ))[0].id
+    accountId = (
+      await db.query<{ id: string }>(
+        `insert into ig_accounts (user_id, ig_user_id, username, access_token_enc, token_expires_at) values ($1, '1', 'conta', $2, now() + interval '50 days') returning id`,
+        [userId, encrypt("t", KEY)],
+      )
+    )[0].id
     const r = await saveAutomation(db, userId, null, wiz(), true, "pt")
     if (!r.ok) throw new Error("setup")
     id = r.id
@@ -44,8 +50,18 @@ describe("visual editor server side", () => {
   const draftWithCondition = async (): Promise<Graph> => {
     const f = (await loadFlow(db, userId, id, "pt"))!
     const g = structuredClone(f.graph)
-    g.nodes.push({ id: "c", type: "condition", condition: { kind: "has_tag", tag: "cliente" }, yes: "link", no: "end", pos: { x: 10, y: 20 } })
-    g.nodes[0] = { ...g.nodes[0], buttons: [{ id: "yes", type: "postback", title: "Quero", next: "c" }] } as Graph["nodes"][number]
+    g.nodes.push({
+      id: "c",
+      type: "condition",
+      condition: { kind: "has_tag", tag: "cliente" },
+      yes: "link",
+      no: "end",
+      pos: { x: 10, y: 20 },
+    })
+    g.nodes[0] = {
+      ...g.nodes[0],
+      buttons: [{ id: "yes", type: "postback", title: "Quero", next: "c" }],
+    } as Graph["nodes"][number]
     return g
   }
 
@@ -54,18 +70,27 @@ describe("visual editor server side", () => {
     expect(before.hasDraft).toBe(false)
     const g = await draftWithCondition()
     expect(await saveFlowDraft(db, userId, id, g)).toMatchObject({ ok: true })
-    const live = await db.query<{ graph: Graph }>(`select v.graph from automation_versions v join automations a on a.live_version_id = v.id where a.id = $1`, [id])
+    const live = await db.query<{ graph: Graph }>(`select v.graph from automation_versions v join automations a on a.live_version_id = v.id where a.id = $1`, [
+      id,
+    ])
     expect(live[0].graph.nodes.some((n) => n.type === "condition")).toBe(false)
     const after = (await loadFlow(db, userId, id, "pt"))!
     expect(after.hasDraft).toBe(true)
     expect(after.kind).toBe("flow")
-    expect(after.graph.nodes.find((n) => n.id === "c")?.pos).toEqual({ x: 10, y: 20 })
+    expect(after.graph.nodes.find((n) => n.id === "c")?.pos).toEqual({
+      x: 10,
+      y: 20,
+    })
   })
 
   it("publishing makes the draft live as a new version, with the form's trigger", async () => {
     await saveFlowDraft(db, userId, id, await draftWithCondition())
     expect(await publishFlow(db, userId, id, "pt")).toEqual({ ok: true })
-    const [a] = await db.query<{ n: number; has_draft: boolean; status: string }>(
+    const [a] = await db.query<{
+      n: number
+      has_draft: boolean
+      status: string
+    }>(
       `select (select count(*)::int from automation_versions where automation_id = a.id) n, draft_graph is not null has_draft, status from automations a where id = $1`,
       [id],
     )
@@ -87,7 +112,10 @@ describe("visual editor server side", () => {
   it("another user cannot read, save or publish it", async () => {
     expect(await loadFlow(db, other, id, "pt")).toBeNull()
     expect(await saveFlowDraft(db, other, id, await draftWithCondition())).toEqual({ ok: false, error: "not_found" })
-    expect(await publishFlow(db, other, id, "pt")).toEqual({ ok: false, error: "not_found" })
+    expect(await publishFlow(db, other, id, "pt")).toEqual({
+      ok: false,
+      error: "not_found",
+    })
     expect(await resetToForm(db, other, id)).toBe(false)
   })
 
@@ -103,9 +131,25 @@ describe("visual editor server side", () => {
   it("cleanGraph cuts sizes, drops unknown fields and refuses broken nodes", () => {
     const g = cleanGraph({
       start: "a",
-      nodes: [{ id: "a", type: "send_message", text: "x".repeat(900), buttons: [1, 2, 3, 4].map((i) => ({ id: `b${i}`, type: "postback", title: "t".repeat(40) })), evil: "<script>" }],
+      nodes: [
+        {
+          id: "a",
+          type: "send_message",
+          text: "x".repeat(900),
+          buttons: [1, 2, 3, 4].map((i) => ({
+            id: `b${i}`,
+            type: "postback",
+            title: "t".repeat(40),
+          })),
+          evil: "<script>",
+        },
+      ],
     })!
-    const n = g.nodes[0] as { text: string; buttons: { title: string }[]; evil?: string }
+    const n = g.nodes[0] as {
+      text: string
+      buttons: { title: string }[]
+      evil?: string
+    }
     expect(n.text.length).toBe(640)
     expect(n.buttons).toHaveLength(3)
     expect(n.buttons[0].title.length).toBe(20)

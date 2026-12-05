@@ -18,7 +18,15 @@ describe("layoutGraph", () => {
     expect(v.nodes.map((n) => n.id)).toEqual(expect.arrayContaining(["open", "check", "ask", "link"]))
   })
   it("draws yes and no from the follow check", () => {
-    expect(v.edges.filter((e) => e.from === "check").map((e) => [e.kind, e.to]).sort()).toEqual([["no", "ask"], ["yes", "link"]])
+    expect(
+      v.edges
+        .filter((e) => e.from === "check")
+        .map((e) => [e.kind, e.to])
+        .sort(),
+    ).toEqual([
+      ["no", "ask"],
+      ["yes", "link"],
+    ])
   })
   it("marks the retry as a loop", () => {
     expect(v.edges.find((e) => e.from === "ask" && e.to === "check")?.loop).toBe(true)
@@ -33,18 +41,35 @@ describe("layoutGraph", () => {
     expect(x("check")).toBeLessThan(x("link"))
   })
   it("ignores nodes nobody reaches", () => {
-    const w = layoutGraph({ ...g, nodes: [...g.nodes, { id: "orphan", type: "send_message", text: "x" }] })
+    const w = layoutGraph({
+      ...g,
+      nodes: [...g.nodes, { id: "orphan", type: "send_message", text: "x" }],
+    })
     expect(w.nodes.some((n) => n.id === "orphan")).toBe(false)
   })
   it("draws yes and no from a condition", () => {
     const w = layoutGraph({
       start: "c",
       nodes: [
-        { id: "c", type: "condition", condition: { kind: "has_tag", tag: "cliente" }, yes: "a", no: "b" },
+        {
+          id: "c",
+          type: "condition",
+          condition: { kind: "has_tag", tag: "cliente" },
+          yes: "a",
+          no: "b",
+        },
         { id: "a", type: "send_message", text: "a" },
         { id: "b", type: "send_message", text: "b" },
       ],
     })
-    expect(w.edges.filter((e) => e.from === "c").map((e) => [e.kind, e.to]).sort()).toEqual([["no", "b"], ["yes", "a"]])
+    expect(
+      w.edges
+        .filter((e) => e.from === "c")
+        .map((e) => [e.kind, e.to])
+        .sort(),
+    ).toEqual([
+      ["no", "b"],
+      ["yes", "a"],
+    ])
   })
 })

@@ -98,7 +98,12 @@ export async function saveFlowDraft(db: Db, userId: string, id: string, raw: unk
 
 export type PublishResult =
   | { ok: true }
-  | { ok: false; error: "not_found" | "no_draft" | "invalid"; issues?: GraphIssue[]; /** problems of the trigger, which is edited in the form */ triggerIssues?: string[] }
+  | {
+      ok: false
+      error: "not_found" | "no_draft" | "invalid"
+      issues?: GraphIssue[]
+      /** problems of the trigger, which is edited in the form */ triggerIssues?: string[]
+    }
 
 const TRIGGER_FIELDS = ["name", "accountId", "include", "posts", "publicReplies"]
 
@@ -110,7 +115,9 @@ export async function publishFlow(db: Db, userId: string, id: string, locale: Lo
   const issues = validateGraph(a.draft_graph)
   if (hasErrors(issues)) return { ok: false, error: "invalid", issues }
   const w = wizardOf(a)
-  const triggerIssues = validateWizard(w, locale).filter((i) => TRIGGER_FIELDS.includes(i.field)).map((i) => i.message)
+  const triggerIssues = validateWizard(w, locale)
+    .filter((i) => TRIGGER_FIELDS.includes(i.field))
+    .map((i) => i.message)
   if (triggerIssues.length) return { ok: false, error: "invalid", triggerIssues }
   const trigger: CompiledTrigger = compileWizard(w, locale).trigger
   await db.tx(async (q) => {

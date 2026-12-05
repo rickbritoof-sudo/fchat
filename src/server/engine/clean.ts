@@ -22,10 +22,22 @@ function condition(v: unknown): Condition {
   const c = rec(v)
   const kind = CONDITION_KINDS.find((k) => k === c.kind) ?? "has_field"
   if (kind === "has_tag") return { kind, tag: str(c.tag, 60) }
-  if (kind === "origin") return { kind, channels: arr(c.channels).filter((x): x is string => (ORIGIN_CHANNELS as readonly string[]).includes(x as string)) }
+  if (kind === "origin")
+    return {
+      kind,
+      channels: arr(c.channels).filter((x): x is string => (ORIGIN_CHANNELS as readonly string[]).includes(x as string)),
+    }
   if (kind === "office_hours")
-    return { kind, days: arr(c.days).filter((d): d is number => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6), start: str(c.start, 5), end: str(c.end, 5) }
-  return { kind: "has_field", field: (LEAD_FIELDS as string[]).includes(c.field as string) ? (c.field as LeadField) : "phone" }
+    return {
+      kind,
+      days: arr(c.days).filter((d): d is number => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6),
+      start: str(c.start, 5),
+      end: str(c.end, 5),
+    }
+  return {
+    kind: "has_field",
+    field: (LEAD_FIELDS as string[]).includes(c.field as string) ? (c.field as LeadField) : "phone",
+  }
 }
 
 function button(v: unknown): GraphButton | null {
@@ -44,8 +56,21 @@ export function cleanGraph(raw: unknown): Graph | null {
     const n = rec(r)
     const base = { id: id(n.id), pos: pos(n.pos) }
     if (!base.id) return null
-    if (n.type === "check_follow") nodes.push({ ...base, type: "check_follow", yes: str(n.yes, 60), no: str(n.no, 60) })
-    else if (n.type === "condition") nodes.push({ ...base, type: "condition", condition: condition(n.condition), yes: str(n.yes, 60), no: str(n.no, 60) })
+    if (n.type === "check_follow")
+      nodes.push({
+        ...base,
+        type: "check_follow",
+        yes: str(n.yes, 60),
+        no: str(n.no, 60),
+      })
+    else if (n.type === "condition")
+      nodes.push({
+        ...base,
+        type: "condition",
+        condition: condition(n.condition),
+        yes: str(n.yes, 60),
+        no: str(n.no, 60),
+      })
     else if (n.type === "collect") {
       const labels = rec(n.labels)
       nodes.push({
@@ -54,13 +79,27 @@ export function cleanGraph(raw: unknown): Graph | null {
         text: str(n.text, LIMITS.text),
         fields: arr(n.fields).filter((f): f is LeadField => (LEAD_FIELDS as string[]).includes(f as string)),
         retry_text: str(n.retry_text, LIMITS.text),
-        labels: { name: str(labels.name, 30), phone: str(labels.phone, 30), email: str(labels.email, 30) },
+        labels: {
+          name: str(labels.name, 30),
+          phone: str(labels.phone, 30),
+          email: str(labels.email, 30),
+        },
         max_asks: Math.min(5, Math.max(1, Math.round(Number(n.max_asks)) || 3)),
         next: str(n.next, 60),
       })
     } else if (n.type === "send_message") {
-      const buttons = arr(n.buttons).map(button).filter((b): b is GraphButton => !!b).slice(0, LIMITS.buttons)
-      const quick = arr(n.quick_replies).slice(0, LIMITS.quickReplies).map((q) => ({ id: id(rec(q).id), title: str(rec(q).title, LIMITS.quickReplyTitle), next: opt(rec(q).next) })).filter((q) => q.id)
+      const buttons = arr(n.buttons)
+        .map(button)
+        .filter((b): b is GraphButton => !!b)
+        .slice(0, LIMITS.buttons)
+      const quick = arr(n.quick_replies)
+        .slice(0, LIMITS.quickReplies)
+        .map((q) => ({
+          id: id(rec(q).id),
+          title: str(rec(q).title, LIMITS.quickReplyTitle),
+          next: opt(rec(q).next),
+        }))
+        .filter((q) => q.id)
       nodes.push({
         ...base,
         type: "send_message",
@@ -69,7 +108,12 @@ export function cleanGraph(raw: unknown): Graph | null {
         ...(buttons.length ? { buttons } : {}),
         ...(quick.length ? { quick_replies: quick } : {}),
         ...(opt(n.next) ? { next: opt(n.next) } : {}),
-        ...(n.max_loops ? { max_loops: Math.min(10, Math.max(1, Math.round(Number(n.max_loops)) || 1)), on_max: opt(n.on_max) } : {}),
+        ...(n.max_loops
+          ? {
+              max_loops: Math.min(10, Math.max(1, Math.round(Number(n.max_loops)) || 1)),
+              on_max: opt(n.on_max),
+            }
+          : {}),
         ...(typeof n.step === "string" && ["dm_sent", "follow_asked", "link_sent", "reminder_sent"].includes(n.step) ? { step: n.step as "dm_sent" } : {}),
         ...(n.handoff ? { handoff: true } : {}),
       })

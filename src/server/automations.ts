@@ -157,11 +157,12 @@ export async function deleteAutomation(db: Db, userId: string, id: string): Prom
 }
 
 /** The wizard state for editing: the saved one, or rebuilt from the graph. */
-export async function loadWizard(db: Db, userId: string, id: string): Promise<{ wizard: Wizard; status: string } | null> {
+export async function loadWizard(db: Db, userId: string, id: string): Promise<{ wizard: Wizard; status: string; kind: string } | null> {
   const [a] = await db.query<{
     name: string
     ig_account_id: string
     status: string
+    kind: string
     wizard: Partial<Wizard>
     graph: Graph | null
     post_scope: string | null
@@ -170,7 +171,7 @@ export async function loadWizard(db: Db, userId: string, id: string): Promise<{ 
     keywords_exclude: string[] | null
     public_replies: string[] | null
   }>(
-    `select a.name, a.ig_account_id, a.status, a.wizard, v.graph,
+    `select a.name, a.ig_account_id, a.status, a.kind, a.wizard, v.graph,
        t.post_scope, t.media_ids, t.keywords_include, t.keywords_exclude, t.public_replies
      from automations a
      join ig_accounts acc on acc.id = a.ig_account_id
@@ -183,7 +184,7 @@ export async function loadWizard(db: Db, userId: string, id: string): Promise<{ 
   const saved = a.wizard && "opening" in a.wizard ? (a.wizard as Wizard) : null
   const wizard =
     saved ?? wizardFromGraph({ name: a.name, accountId: a.ig_account_id }, a.graph, a.post_scope ? a : null)
-  return { wizard: { ...wizard, accountId: a.ig_account_id }, status: a.status }
+  return { wizard: { ...wizard, accountId: a.ig_account_id }, status: a.status, kind: a.kind }
 }
 
 /** Turns a published automation on or off (its trigger too). False if it is not this user's or was never published. */

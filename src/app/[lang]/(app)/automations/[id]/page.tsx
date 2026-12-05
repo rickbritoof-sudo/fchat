@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { Suspense } from "react"
-import { ArrowLeftIcon, PencilIcon } from "lucide-react"
+import { ArrowLeftIcon, PencilIcon, WorkflowIcon } from "lucide-react"
 import { buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Page, PageHeader } from "@/components/mc/page-header"
@@ -44,6 +44,9 @@ async function Detail({ params }: { params: PageProps<"/[lang]/automations/[id]"
             <DeleteAutomationButton id={a.id} name={a.name} />
             <Link href={`/automations/${a.id}/edit`} className={buttonVariants({ variant: "outline" })}>
               <PencilIcon aria-hidden /> {all.common.edit}
+            </Link>
+            <Link href={`/automations/${a.id}/flow`} className={buttonVariants({ variant: "outline" })}>
+              <WorkflowIcon aria-hidden /> {all.flow.modeVisual}
             </Link>
             <StatusToggle id={a.id} name={a.name} status={a.status} />
           </div>
