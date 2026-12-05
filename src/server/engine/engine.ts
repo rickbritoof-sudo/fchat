@@ -535,6 +535,13 @@ async function advance(ctx: Ctx, startId: string, expectedNode: string | null) {
     if (!moved) return
     ctx.run = moved
     expected = node.id
+    // history of the way through the flow: feeds the "where people stop" funnel
+    await db.query(`insert into flow_run_steps (run_id, automation_id, version_id, node_id) values ($1, $2, $3, $4)`, [
+      moved.id,
+      moved.automation_id,
+      moved.version_id,
+      node.id,
+    ])
 
     if (node.type === "check_follow") {
       const follows = await checkFollow(ctx)
