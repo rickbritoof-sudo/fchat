@@ -269,6 +269,8 @@ export type BoardDeal = {
   contact_id: string
   username: string | null
   name: string | null
+  profile_pic_url: string | null
+  platform: string
   igsid: string
   source_channel: string | null
   source_keyword: string | null
@@ -281,9 +283,9 @@ export async function boardDeals(db: Db, pipelineId: string, limit = 100): Promi
   return db.query<BoardDeal>(
     `select * from (
        select d.id, d.stage_id, d.status, d.title, d.value_cents::text value_cents, d.lost_reason, d.updated_at,
-              c.id contact_id, c.username, c.name, c.igsid, c.source_channel, c.source_keyword, c.source_intent, c.ai_mode,
+              c.id contact_id, c.username, c.name, c.profile_pic_url, case when a.platform = 'instagram_fb' then 'instagram' else a.platform end platform, c.igsid, c.source_channel, c.source_keyword, c.source_intent, c.ai_mode,
               row_number() over (partition by d.stage_id order by d.updated_at desc) n
-       from crm_deals d join contacts c on c.id = d.contact_id
+       from crm_deals d join contacts c on c.id = d.contact_id join ig_accounts a on a.id = c.ig_account_id
        where d.pipeline_id = $1
      ) x where n <= $2 order by updated_at desc`,
     [pipelineId, limit],

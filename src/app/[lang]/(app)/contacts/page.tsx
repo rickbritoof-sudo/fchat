@@ -4,6 +4,7 @@ import { BotIcon, MessageCircleIcon, SearchIcon, UsersIcon, XIcon } from "lucide
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { ContactAvatar, type AvatarChannel } from "@/components/mc/contact-avatar"
 import { EmptyState } from "@/components/mc/feedback"
 import { Page, PageHeader } from "@/components/mc/page-header"
 import { timeAgo } from "@/lib/format"
@@ -143,13 +144,18 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
                 return (
                   <TableRow key={c.id}>
                     <TableCell className="max-w-64">
-                      <Link href={`/inbox?c=${c.id}`} className="block truncate font-medium hover:underline">
-                        {name || (c.username ? `@${c.username}` : `ID ${c.igsid}`)}
-                      </Link>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {name && c.username ? `@${c.username} · ` : ""}
-                        {fmt(t.onAccount, { account: c.account })}
-                      </span>
+                      <div className="flex items-center gap-3">
+                        <ContactAvatar name={name || c.username} src={c.profile_pic_url} channel={c.platform as AvatarChannel} />
+                        <div className="min-w-0">
+                          <Link href={`/inbox?c=${c.id}`} className="block truncate font-medium hover:underline">
+                            {name || (c.username ? `@${c.username}` : `ID ${c.igsid}`)}
+                          </Link>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {name && c.username ? `@${c.username} · ` : ""}
+                            {fmt(t.onAccount, { account: c.account })}
+                          </span>
+                        </div>
+                      </div>
                       {c.ai_summary && (
                         <span className="mt-0.5 flex items-start gap-1 text-xs whitespace-normal text-muted-foreground" title={t.summary}>
                           <BotIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
