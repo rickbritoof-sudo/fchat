@@ -11,6 +11,9 @@
 :root {
   /* Inter served by next/font, see layout.tsx */
   --tk-font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Manrope for titles and Instrument Serif italic for one highlighted word, see layout.tsx */
+  --tk-font-heading: var(--font-manrope), var(--font-inter), system-ui, sans-serif;
+  --tk-font-accent: var(--font-instrument), Georgia, serif;
 }
 
 @layer base {
@@ -22,6 +25,12 @@
   }
   body {
     @apply bg-background text-foreground text-sm antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--tk-font-heading);
+    letter-spacing: -0.03em;
   }
   :focus-visible {
     outline: 2px solid var(--tk-focus);
@@ -41,6 +50,13 @@
 /* Animated background: very soft color blobs that move slowly behind the content.
    It goes inside a container with isolate; with reduced motion they stay still. */
 @layer components {
+  /* One highlighted word inside a title: <h1>Atenda mais, <em class="fc-accent">sem perder</em> ninguém</h1> */
+  .fc-accent {
+    font-family: var(--tk-font-accent);
+    font-style: italic;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+  }
   .fc-aurora {
     position: absolute;
     inset: 0;

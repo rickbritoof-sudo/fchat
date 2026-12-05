@@ -1,7 +1,6 @@
 import Link from "next/link"
 import { Suspense } from "react"
 import { SparklesIcon } from "lucide-react"
-import { Aurora } from "@/components/mc/aurora"
 import { Logo } from "@/components/mc/logo"
 import { SideNav } from "@/components/mc/side-nav"
 import { fmt } from "@/lib/i18n/locale"
@@ -67,7 +66,6 @@ async function UpdateNotice() {
 export default function AppLayout({ children }: LayoutProps<"/[lang]">) {
   return (
     <div className="relative isolate md:flex md:min-h-svh">
-      <Aurora className="fixed" />
       <Suspense fallback={<NavSkeleton />}>
         <Nav />
       </Suspense>
