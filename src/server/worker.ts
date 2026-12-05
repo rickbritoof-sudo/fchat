@@ -10,6 +10,7 @@ import { env } from "./env"
 import { secrets } from "./config"
 import { httpThreads } from "./threads"
 import { pollThreadsReplies } from "./threads-replies"
+import { runThreadsTriggers } from "./threads-triggers"
 import { httpInstagram } from "./instagram"
 import { httpFacebook } from "./facebook"
 import { httpInstagramFb } from "./instagram-fb"
@@ -104,6 +105,8 @@ export async function runCycle(opts: { expire?: boolean; refresh?: boolean } = {
   await runScheduledPosts({ db: d.db, encKey: d.encKey, publisherFor, facebookPublisher: facebookPublisher(), waitMs: 15_000 }).catch((e) => log("scheduled posts failed", String(e)))
   // replies under the Threads accounts' own posts (read every few minutes, only with the automation switch on)
   await pollThreadsReplies({ db: d.db, encKey: d.encKey, log }).catch((e) => log("threads replies failed", String(e)))
+  // keyword triggers answer those replies in public (owner-approved triggers only, automation switch on)
+  await runThreadsTriggers({ db: d.db, encKey: d.encKey, log }).catch((e) => log("threads triggers failed", String(e)))
   const expired = opts.expire ? await expireStaleRuns(d.db) : 0
   if (opts.refresh) {
     await refreshTokens()

@@ -14,6 +14,7 @@ import { accountOr, type ReadResponse } from "./coordinator-read"
 import type { Actor } from "./coordinator-agents"
 import { cancelSchedule, schedulePost } from "./posts-schedule"
 import { listThreadsReplies } from "./threads-replies"
+import { approveTrigger, createTrigger, deleteTrigger, disableTrigger, getTrigger, listTriggers, triggerView, updateTrigger } from "./threads-triggers"
 import { approvePost, createDraft, createDraftGroup, deletePost } from "./posts-write"
 import { getSwitches, setSwitch, SWITCH_DEFAULT, SWITCH_MODULES, type SwitchModule } from "./switches"
 import { decodeCursor, getPost, listAttempts, listPosts, listSiblings, POST_STATUSES, postView, previewCaption, type PostStatus } from "./social-posts"
@@ -129,4 +130,31 @@ export async function threadsRepliesRead(db: Db, userId: string, rawAccount: str
   if (status && !["new", "ignored", "matched", "replied", "failed"].includes(status)) return fail(422, "validation", "status must be new, ignored, matched, replied or failed")
   const n = Number(q.get("limit"))
   return { status: 200, body: { ok: true, accountId: acc.id, replies: await listThreadsReplies(db, acc.id, { status: status ?? undefined, limit: q.get("limit") !== null && Number.isFinite(n) ? n : 50 }) } }
+}
+
+// ─── Threads triggers (phase 6b): public reply with the owner's text ──────
+
+type Tw = { ok: true; [k: string]: unknown } | { ok: false; status: number; code: string; message: string }
+const fromTw = (r: Tw): ReadResponse => (r.ok ? { status: 200, body: r } : fail(r.status, r.code, r.message))
+
+export async function threadsTriggersRead(db: Db, userId: string, rawAccount: string, triggerId?: string): Promise<ReadResponse> {
+  const acc = await accountOr(db, userId, rawAccount)
+  if (isFail(acc)) return acc
+  if (triggerId) {
+    const t = await getTrigger(db, userId, acc.id, triggerId)
+    return t ? { status: 200, body: { ok: true, trigger: triggerView(t) } } : fail(404, "not_found", "trigger not found")
+  }
+  return { status: 200, body: { ok: true, accountId: acc.id, delivery: "public_reply", triggers: (await listTriggers(db, userId, acc.id)).map(triggerView) } }
+}
+
+export async function threadsTriggerWrite(db: Db, actor: Actor, rawAccount: string, op: "create" | "update" | "approve" | "disable" | "delete", triggerId: string | undefined, body: unknown): Promise<ReadResponse> {
+  const acc = await accountOr(db, actor.userId, rawAccount)
+  if (isFail(acc)) return acc
+  if (op === "create") return fromTw(await createTrigger(db, actor, acc.id, body, "coordinator"))
+  if (!triggerId) return fail(404, "not_found", "trigger not found")
+  if (op === "update") return fromTw(await updateTrigger(db, actor, acc.id, triggerId, body))
+  // turning a trigger on is the owner's yes: nothing answers anyone in public without it
+  if (op === "approve") return obj(body)?.confirmedByOwner === true ? fromTw(await approveTrigger(db, actor, acc.id, triggerId)) : needsOwner("turning on a Threads trigger")
+  if (op === "disable") return fromTw(await disableTrigger(db, actor, acc.id, triggerId))
+  return fromTw(await deleteTrigger(db, actor, acc.id, triggerId))
 }

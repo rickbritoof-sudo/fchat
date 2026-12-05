@@ -56,4 +56,22 @@ export function httpThreadsPublisher(fetchImpl: typeof fetch = fetch): Instagram
   }
 }
 
+/**
+ * A public reply to a reply under one of OUR posts (needs threads_manage_replies): container with
+ * reply_to_id, a short wait until Meta finished it, then publish. Returns the new reply's id.
+ */
+export async function replyOnThreads(pub: InstagramPublisher, token: string, userId: string, replyToId: string, text: string, o: { waitMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<{ id: string }> {
+  const sleep = o.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)))
+  const c = await pub.createContainer(token, userId, { media_type: "TEXT", text, reply_to_id: replyToId })
+  const deadline = Date.now() + (o.waitMs ?? 20_000)
+  for (;;) {
+    const s = await pub.containerStatus(token, c.id)
+    if (s.status_code === "FINISHED") break
+    if (s.status_code === "ERROR" || s.status_code === "EXPIRED") throw new IgError(`Threads could not process the reply (${s.status_code}${s.status ? `: ${s.status}` : ""})`, 400)
+    if (Date.now() >= deadline) throw new IgError("Threads is still processing the reply", 504)
+    await sleep(o.pollMs ?? 2000)
+  }
+  return pub.publish(token, userId, c.id)
+}
+
 export const threadsPublisher = (): InstagramPublisher => httpThreadsPublisher()

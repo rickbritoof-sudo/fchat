@@ -515,7 +515,7 @@ Plano em fases (um PR por fase, cada uma com aprovação do dono): 1 conectar a 
 
 O que a API do Threads oferece (conferido na documentação da Meta em 05/12/2026): ler as respostas de um post (`GET /{post-id}/conversation`, todas as profundidades, e `/replies`), **webhook só do campo `replies`** (exige `threads_read_replies` com Advanced Access e empresa verificada), e responder com `reply_to_id` (exige `threads_manage_replies` e ser dono do post raiz). **Não existe mensagem direta (DM) na API do Threads**: toda resposta e todo link vai em público, na resposta ao comentário. Nada aqui promete DM.
 
-Subfases (um PR cada, com ok do dono): 6a receber respostas; 6b gatilhos por palavra-chave com resposta pública e link; 6c responder qualquer comentário; 6d captura de lead.
+Subfases (um PR cada, com ok do dono): 6a receber respostas (feita); 6b gatilhos por palavra-chave com resposta pública e link; 6c responder qualquer comentário; 6d captura de lead.
 
 ### Fase 6a: receber respostas (só leitura, ninguém recebe resposta ainda)
 - Conectar contas: a conexão agora pede também `threads_read_replies` e `threads_manage_replies`. Perfis conectados antes só publicam; o cartão mostra, à parte, que faltam as permissões de respostas (reconectar). Publicar não depende delas.
@@ -524,6 +524,12 @@ Subfases (um PR cada, com ok do dono): 6a receber respostas; 6b gatilhos por pal
   - **Webhook** `POST /api/webhooks/threads` (verificação `GET` com o mesmo Verify token dos outros; assinatura `X-Hub-Signature-256` com a chave do app do Threads; sem assinatura válida → 403). Campo `replies`, tópico Moderate. A conta é achada pelo id do Threads de quem recebeu a resposta.
 - Nunca grava resposta da própria conta nem resposta escondida; cada resposta uma vez por conta; com o interruptor `automation` desligado nada é lido nem guardado. Tudo isolado por conta.
 - `GET /accounts/{accountId}/threads/replies?status=new|ignored|matched|replied|failed&limit=50` (leitura): `{ replies: [{ id, replyId, postId, repliedToId, username, text, permalink, repliedAt, source, status, error }] }`. Conta que não é Threads → 422.
+
+### Fase 6b: gatilhos por palavra-chave (resposta pública com o link)
+O Threads não tem DM na API: o gatilho **responde em público**, embaixo da resposta da pessoa, com o texto do dono (o link vai nele). Isso aparece no código (`delivery: "public_reply"`) e na tela (Conectar contas > Threads > Automação por palavra-chave).
+- `GET /accounts/{accountId}/threads/triggers` e `GET .../triggers/{triggerId}` (leitura). `POST .../triggers` cria (nasce **desligado e sem aprovação**): `{ name, keywordsInclude: [..], keywordsExclude?: [..], postScope?: "all"|"specific", mediaIds?: [..], replyText }` (até 500 caracteres; ao menos uma palavra; `specific` exige `mediaIds`). `PATCH .../triggers/{triggerId}` edita e **tira a aprovação** (desliga). `POST .../triggers/{triggerId}/approve` `{ confirmedByOwner: true }` liga (sem o sim do dono → 422 `owner_confirmation_required`). `POST .../disable` desliga (e tira a aprovação). `DELETE .../triggers/{triggerId}`. Chave read-only → 403 em toda escrita; tudo auditado em `coordinator_audit` (`threads_trigger.*`).
+- O worker responde só quando: o gatilho está ligado e aprovado, o interruptor `automation` da conta está ligado, a conta tem `threads_manage_replies`, a resposta é de outra pessoa, num post da conta e tem no máximo 24 h. Palavra inteira (sem acento, sem maiúscula): `link` casa com "me manda o link!" e não com "linkedin"; palavra de `keywordsExclude` sempre vence. **Uma resposta pública por pessoa, por post e por gatilho** (índice único antes de enviar), no máximo 60 respostas por hora por conta (as demais esperam o próximo ciclo), até 10 por ciclo. Falha da Meta: a resposta fica `failed` com o motivo (sem token) e as outras seguem. Resposta que nenhum gatilho cobre fica `ignored` (responder qualquer comentário é a fase 6c).
+- `GET .../threads/replies` agora mostra o resultado de cada resposta: `matched`, `replied`, `failed`, `ignored`.
 
 ## Meta Ads — leitura e criação pausada
 

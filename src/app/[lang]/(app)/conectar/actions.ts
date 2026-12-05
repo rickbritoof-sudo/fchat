@@ -5,6 +5,8 @@ import { fbApp, igApp, saveFbApp, saveIgApp, saveThreadsApp, secrets, threadsApp
 import { getActionT } from "@/server/i18n"
 import { requireUser } from "@/server/session"
 import { getDb } from "@/server/db"
+import type { Actor } from "@/server/coordinator-agents"
+import { approveTrigger, createTrigger, deleteTrigger, disableTrigger } from "@/server/threads-triggers"
 import { connectWhatsAppNumber, disconnectWhatsAppNumber } from "@/server/whatsapp/numbers"
 
 export type IgAppState = { ok?: boolean; error?: string; field?: "appId" | "appSecret" | "configId" }
@@ -83,4 +85,39 @@ export async function saveThreadsAppAction(_prev: ThreadsAppState, form: FormDat
   await saveThreadsApp(appId, appSecret)
   refresh()
   return { ok: true }
+}
+
+export type ThreadsTriggerResult = { ok: true } | { ok: false; error: string }
+
+async function ownerOf(accountId: string) {
+  const user = await requireUser()
+  const db = await getDb()
+  const [acc] = await db.query<{ id: string }>(`select id from ig_accounts where id::text = $1 and user_id = $2 and platform = 'threads'`, [String(accountId).slice(0, 40), user.id])
+  const actor: Actor = { userId: user.id, keyId: null, keyName: "panel" }
+  return { db, actor, id: acc?.id ?? null }
+}
+const trgDone = (r: { ok: true } | { ok: false; message: string }): ThreadsTriggerResult => {
+  refresh()
+  return r.ok ? { ok: true } : { ok: false, error: r.message }
+}
+
+/** The owner creates a trigger on the page: born OFF, turned on only by Approve. */
+export async function createThreadsTriggerAction(accountId: string, input: { name: string; keywords: string; exclude: string; replyText: string }): Promise<ThreadsTriggerResult> {
+  const { db, actor, id } = await ownerOf(accountId)
+  if (!id) return { ok: false, error: "not found" }
+  const list = (x: string) => String(x ?? "").split(/[,\n]/).map((w) => w.trim()).filter(Boolean).slice(0, 30)
+  return trgDone(await createTrigger(db, actor, id, { name: String(input.name ?? "").slice(0, 80), keywordsInclude: list(input.keywords), keywordsExclude: list(input.exclude), replyText: String(input.replyText ?? "").slice(0, 600) }, "panel"))
+}
+/** The owner clicking Approve is the owner's yes. */
+export async function approveThreadsTriggerAction(accountId: string, triggerId: string): Promise<ThreadsTriggerResult> {
+  const { db, actor, id } = await ownerOf(accountId)
+  return id ? trgDone(await approveTrigger(db, actor, id, String(triggerId).slice(0, 40))) : { ok: false, error: "not found" }
+}
+export async function disableThreadsTriggerAction(accountId: string, triggerId: string): Promise<ThreadsTriggerResult> {
+  const { db, actor, id } = await ownerOf(accountId)
+  return id ? trgDone(await disableTrigger(db, actor, id, String(triggerId).slice(0, 40))) : { ok: false, error: "not found" }
+}
+export async function deleteThreadsTriggerAction(accountId: string, triggerId: string): Promise<ThreadsTriggerResult> {
+  const { db, actor, id } = await ownerOf(accountId)
+  return id ? trgDone(await deleteTrigger(db, actor, id, String(triggerId).slice(0, 40))) : { ok: false, error: "not found" }
 }
