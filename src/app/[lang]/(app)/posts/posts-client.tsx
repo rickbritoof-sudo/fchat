@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { useT } from "@/components/i18n"
-import { approvePostAction, createDraftAction, deletePostAction, publishPostAction, setSwitchAction, type Result } from "./actions"
+import { approvePostAction, cancelScheduleAction, createDraftAction, deletePostAction, publishPostAction, schedulePostAction, setSwitchAction, type Result } from "./actions"
 
 const MODULES = ["automation", "posts", "ads", "publishing"] as const
 
@@ -73,6 +73,36 @@ export function PublishButton({ accountId, postId }: { accountId: string; postId
       }
     >
       {t.posts.publishNow}
+    </Button>
+  )
+}
+
+export function ScheduleForm({ accountId, postId }: { accountId: string; postId: string }) {
+  const { t } = useT()
+  const { pending, run } = useAction()
+  const [at, setAt] = useState("")
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (at) run(() => schedulePostAction(accountId, postId, at))
+      }}
+    >
+      <Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} required aria-label={t.posts.scheduleAt} className="h-8 w-auto" />
+      <Button size="sm" variant="outline" type="submit" disabled={pending}>
+        {t.posts.schedule}
+      </Button>
+    </form>
+  )
+}
+
+export function CancelScheduleButton({ accountId, postId }: { accountId: string; postId: string }) {
+  const { t } = useT()
+  const { pending, run } = useAction()
+  return (
+    <Button size="sm" variant="outline" disabled={pending} onClick={() => run(() => cancelScheduleAction(accountId, postId))}>
+      {t.posts.cancelSchedule}
     </Button>
   )
 }

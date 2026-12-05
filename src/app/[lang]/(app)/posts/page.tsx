@@ -13,7 +13,7 @@ import { requireUser } from "@/server/session"
 import { listPosts, POST_STATUSES, postView, previewCaption, type PostStatus, type PostView } from "@/server/social-posts"
 import { COORDINATOR_TZ } from "@/server/coordinator"
 import { getSwitches, SWITCH_MODULES } from "@/server/switches"
-import { ApproveButton, DeleteButton, PublishButton, NewDraftForm, Switches } from "./posts-client"
+import { ApproveButton, CancelScheduleButton, DeleteButton, ScheduleForm, PublishButton, NewDraftForm, Switches } from "./posts-client"
 
 export const generateMetadata = pageTitle((t) => t.posts.title)
 
@@ -118,10 +118,12 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
                     </a>
                   )}
                 </div>
+                {(post.status === "approved" || post.status === "failed") && post.approvedAt && <ScheduleForm accountId={account.id} postId={post.id} />}
                 {post.status !== "published" && (
                   <div className="flex gap-2">
                     {post.status === "draft" && <ApproveButton accountId={account.id} postId={post.id} />}
                     {(post.status === "approved" || post.status === "failed") && post.approvedAt && <PublishButton accountId={account.id} postId={post.id} />}
+                    {post.status === "scheduled" && <CancelScheduleButton accountId={account.id} postId={post.id} />}
                     <DeleteButton accountId={account.id} postId={post.id} />
                   </div>
                 )}

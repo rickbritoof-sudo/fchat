@@ -12,6 +12,7 @@
 import type { Db } from "./db"
 import { accountOr, type ReadResponse } from "./coordinator-read"
 import type { Actor } from "./coordinator-agents"
+import { cancelSchedule, schedulePost } from "./posts-schedule"
 import { approvePost, createDraft, deletePost } from "./posts-write"
 import { getSwitches, setSwitch, SWITCH_DEFAULT, SWITCH_MODULES, type SwitchModule } from "./switches"
 import { decodeCursor, getPost, listAttempts, listPosts, POST_STATUSES, postView, previewCaption, type PostStatus } from "./social-posts"
@@ -95,4 +96,16 @@ export async function switchesPatchApi(db: Db, actor: Actor, rawAccount: string,
   if (b.confirmedByOwner !== true) return needsOwner("changing a switch")
   await setSwitch(db, actor, acc.id, b.module as SwitchModule, b.enabled)
   return switchesRead(db, actor.userId, acc.id)
+}
+
+export async function schedulePostApi(db: Db, actor: Actor, rawAccount: string, postId: string, body: unknown, now?: Date): Promise<ReadResponse> {
+  const acc = await accountOr(db, actor.userId, rawAccount)
+  if (isFail(acc)) return acc
+  return fromWrite(await schedulePost(db, actor, acc.id, postId, obj(body)?.scheduledAt, now))
+}
+
+export async function cancelScheduleApi(db: Db, actor: Actor, rawAccount: string, postId: string): Promise<ReadResponse> {
+  const acc = await accountOr(db, actor.userId, rawAccount)
+  if (isFail(acc)) return acc
+  return fromWrite(await cancelSchedule(db, actor, acc.id, postId))
 }

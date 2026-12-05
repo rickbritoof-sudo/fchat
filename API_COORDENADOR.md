@@ -35,7 +35,7 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `GET /accounts/{id}/posts`, `GET /accounts/{id}/posts/{postId}` | **feito** (painel de posts, fase 1, só leitura) |
 | `POST /accounts/{id}/posts`, `POST .../posts/{postId}/approve`, `DELETE .../posts/{postId}`, `GET` e `PATCH /accounts/{id}/switches` | **feito** (painel de posts, fase 2) |
 | `POST /accounts/{id}/posts/{postId}/publish` | **feito** (painel de posts, fase 3, Instagram) |
-| `POST .../posts/{postId}/schedule`, `/cancel-schedule` | fase 4 (ainda não existem) |
+| `POST .../posts/{postId}/schedule`, `POST .../posts/{postId}/cancel-schedule` | **feito** (painel de posts, fase 4) |
 | `POST /crm/sync` | não aprovado agora (só quando houver CRM externo) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
@@ -413,6 +413,18 @@ Tipos: imagem (`image_url`); vídeo e Reel viram `media_type=REELS` com `video_u
 Respostas: `200 { ok, published: true, post }` (com `mediaId`, `permalink`, `publishedAt`); `202 { ok, processing: true }` se a Meta ainda processa (nada publicado; o container fica guardado e a próxima chamada continua dele, sem criar outro); `429` limite da Meta (código 4, 9, 17, 32, 613), post mantido; `409 meta_login_expired` login vencido; `502 meta_error` rejeição da Meta: post vira `failed` com o motivo da Meta (sem token), conteúdo preservado, e o dono pode publicar de novo. Cada tentativa vai em `attemptsLog` e a auditoria registra `post.publish` / `post.publish_failed`. Comentário que falha não desfaz o post (fica no `attemptsLog`). Post já publicado → `409 already_published`.
 No painel, o botão "Publicar agora" aparece em post aprovado (ou falho) e segue as mesmas regras.
 O status `publishing` é novo (migration 0030): `GET .../posts?status=publishing`.
+
+### Fase 4: agendamento
+**`POST /accounts/{accountId}/posts/{postId}/schedule`** `{ scheduledAt }` (chave de escrita). `scheduledAt` no futuro; sem fuso (`2026-12-10T15:00`) vale horário de Brasília (America/Sao_Paulo); com `Z` ou offset vale como escrito. Só post **aprovado pelo dono** (senão `422 not_approved`) e com os interruptores ligados **agora** (senão `422 publishing_disabled` / `posts_disabled`; conta de Página do Facebook → `422 unsupported_platform`). Passado ou data inválida → `422 validation`. Já agendado → `409`. Resposta: `{ ok, post }` com `status: scheduled`. Também aceita post `failed` que já tinha aprovação (reagendar).
+**`POST /accounts/{accountId}/posts/{postId}/cancel-schedule`** `scheduled` → `approved` (limpa a data; o rascunho e a aprovação ficam). Outro estado → `409`.
+
+Quem publica na hora é o ciclo do worker (`runCycle`; `/api/cron` e o webhook o executam), pelo mesmo caminho do "publicar agora":
+- **nunca antes da hora**: só posts com `scheduledAt` vencido, na ordem da data marcada (máx. 5 por ciclo);
+- aprovação e interruptores são conferidos **de novo na hora**: com o mestre (ou posts) desligado o post continua `scheduled` (nunca vira `failed`) e sai depois que o dono ligar. Isso vale também para um post atrasado: depois de ligar, ele sai mesmo passada a hora marcada;
+- falha da Meta: o worker tenta de novo no máximo 2 vezes (3 tentativas no total), com 5 min de intervalo, e depois deixa `failed` com o motivo da Meta; o dono decide. Limite da Meta e Reel ainda processando não contam como falha: o post espera;
+- a auditoria registra `post.schedule`, `post.cancel_schedule` e a publicação com origem `scheduler`.
+No painel: post aprovado ganha campo de data/hora (Brasília) + "Agendar"; post agendado ganha "Cancelar agendamento".
+Atenção: com cron externo de 10 em 10 minutos (cron-job.org), a publicação pode sair até ~10 min depois da hora marcada (nunca antes).
 
 ## Meta Ads — leitura e criação pausada
 

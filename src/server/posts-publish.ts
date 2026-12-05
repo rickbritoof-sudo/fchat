@@ -143,13 +143,13 @@ export async function publishNow(d: PublishDeps, actor: Actor, accountId: string
   } catch (e) {
     if (e instanceof Processing) {
       // keep the container: the next call continues from it
-      await db.query(`update social_posts set status = $2, updated_at = now() where id = $1`, [p.id, before === "publishing" ? "approved" : before])
+      await db.query(`update social_posts set status = $2, attempts = greatest(attempts - 1, 0), updated_at = now() where id = $1`, [p.id, before === "publishing" ? "approved" : before])
       const cur = (await getPost(db, actor.userId, acc.id, p.id))!
       return { status: 202, body: { ok: true, processing: true, message: "Meta is still processing the media: call publish again in a minute (nothing was published)", post: postView(cur) } }
     }
     const rate = e instanceof IgError && (RATE_LIMIT_CODES.includes(e.code ?? -1) || e.status === 429)
     if (rate) {
-      await db.query(`update social_posts set status = $2, updated_at = now() where id = $1`, [p.id, before === "publishing" ? "approved" : before])
+      await db.query(`update social_posts set status = $2, attempts = greatest(attempts - 1, 0), updated_at = now() where id = $1`, [p.id, before === "publishing" ? "approved" : before])
       return fail(429, "rate_limited", "Instagram's rate or publishing limit was reached; the post is kept, try again later", { "Retry-After": "3600" })
     }
     const raw = e instanceof Error ? e.message : String(e)
