@@ -212,7 +212,7 @@ export type ContactWithData = {
 export async function listContactsWithData(
   db: Db,
   userId: string,
-  opts: { q?: string; tag?: string; source?: string; limit?: number } = {},
+  opts: { q?: string; tag?: string; source?: string; email?: boolean; limit?: number } = {},
 ) {
   const q = (opts.q ?? "").trim().slice(0, 60)
   const tag = (opts.tag ?? "").trim()
@@ -231,9 +231,12 @@ export async function listContactsWithData(
             or exists (select 1 from contact_field_values v where v.contact_id = c.id and v.value ilike '%' || $2 || '%'))
        and ($3 = '' or exists (select 1 from contact_tags ct join tags t on t.id = ct.tag_id where ct.contact_id = c.id and t.name = $3))
        and ($5 = '' or c.source_channel = $5)
+       and (not $6::boolean or coalesce(btrim(c.email), '') <> '' or exists (
+            select 1 from contact_field_values v join custom_fields f on f.id = v.field_id
+            where v.contact_id = c.id and f.key = 'email' and btrim(v.value) <> ''))
      order by coalesce(c.last_message_at, c.created_at) desc
      limit $4`,
-    [userId, q, tag, opts.limit ?? 200, source],
+    [userId, q, tag, opts.limit ?? 200, source, !!opts.email],
   )
 }
 
