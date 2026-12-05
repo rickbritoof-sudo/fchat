@@ -42,6 +42,10 @@ export const threads = defineMessages({
     errConfig: "Primero pega el ID y la clave secreta de Threads en la tarjeta de Threads.",
     errDenied: "Cancelaste el acceso a Threads o no diste los permisos.",
     errExchange: "No se pudo completar la conexión con Threads. Intenta de nuevo.",
+    stepCode: "Paso que falló: Meta rechazó el código. Revisa que el ID y la clave sean los de la app de Threads (no los de Facebook/Instagram) y que la URL de redirección guardada en Meta sea exactamente la de esta pantalla.",
+    stepLong: "Paso que falló: no se pudo pasar al token de 60 días. Revisa que la clave de la app de Threads sea la correcta.",
+    stepProfile: "Paso que falló: no se pudo leer tu perfil. Revisa el permiso threads_basic y que tu usuario sea probador de la app (rol Threads Tester, aceptado en threads.net).",
+    metaSaid: "Meta respondió",
     errTaken: "Ese perfil de Threads ya está conectado en otra cuenta.",
   },
   en: {
@@ -84,6 +88,10 @@ export const threads = defineMessages({
     errConfig: "First paste the Threads app ID and secret in the Threads card.",
     errDenied: "You cancelled the Threads access or did not grant the permissions.",
     errExchange: "The Threads connection could not be completed. Try again.",
+    stepCode: "Step that failed: Meta rejected the code. Check that the ID and secret are the Threads app's (not Facebook/Instagram's) and that the redirect URL saved at Meta is exactly the one on this screen.",
+    stepLong: "Step that failed: swapping for the 60-day token. Check that the Threads app secret is the right one.",
+    stepProfile: "Step that failed: reading your profile. Check the threads_basic permission and that your user is a tester of the app (Threads Tester role, accepted at threads.net).",
+    metaSaid: "Meta said",
     errTaken: "That Threads profile is already connected to another account.",
   },
   pt: {
@@ -126,6 +134,10 @@ export const threads = defineMessages({
     errConfig: "Primeiro cole o ID e a chave secreta do Threads no cartão do Threads.",
     errDenied: "Você cancelou o acesso ao Threads ou não deu as permissões.",
     errExchange: "Não deu para concluir a conexão com o Threads. Tente de novo.",
+    stepCode: "Passo que falhou: a Meta recusou o código. Confira se o ID e a chave são os do app do Threads (não os do Facebook/Instagram) e se a URL de redirecionamento salva na Meta é exatamente a que aparece nesta tela.",
+    stepLong: "Passo que falhou: trocar pelo token de 60 dias. Confira se a chave do app do Threads está correta.",
+    stepProfile: "Passo que falhou: ler o seu perfil. Confira a permissão threads_basic e se o seu usuário é testador do app (função Threads Tester, aceita em threads.net).",
+    metaSaid: "A Meta respondeu",
     errTaken: "Esse perfil do Threads já está conectado em outra conta.",
   },
 })
