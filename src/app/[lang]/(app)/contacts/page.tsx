@@ -149,7 +149,7 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
                       <div className="flex items-center gap-3">
                         <ContactAvatar name={name || c.username} src={c.profile_pic_url} channel={c.platform as AvatarChannel} />
                         <div className="min-w-0">
-                          <Link href={`/inbox?c=${c.id}`} className="block truncate font-medium hover:underline">
+                          <Link href={`/contacts/${c.id}`} className="block truncate font-medium hover:underline">
                             {name || (c.username ? `@${c.username}` : `ID ${c.igsid}`)}
                           </Link>
                           <span className="block truncate text-xs text-muted-foreground">

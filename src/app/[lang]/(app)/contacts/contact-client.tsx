@@ -36,7 +36,7 @@ export function ContactCard({
 }: {
   contactId: string
   fields: CardField[]
-  tags: { name: string; byAi: boolean }[]
+  tags: { name: string; byAi: boolean; color?: string | null }[]
   summary: string | null
   whatsappSent: string | null
 }) {
@@ -127,7 +127,7 @@ function FieldInput({ contactId, field }: { contactId: string; field: CardField 
   )
 }
 
-function TagEditor({ contactId, tags }: { contactId: string; tags: { name: string; byAi: boolean }[] }) {
+function TagEditor({ contactId, tags }: { contactId: string; tags: { name: string; byAi: boolean; color?: string | null }[] }) {
   const { t } = useT()
   const c = t.contacts
   const [draft, setDraft] = useState("")
@@ -144,7 +144,7 @@ function TagEditor({ contactId, tags }: { contactId: string; tags: { name: strin
       <div className="flex flex-wrap gap-1">
         {tags.length === 0 && <span className="text-xs text-muted-foreground">{c.noTags}</span>}
         {tags.map((tg) => (
-          <span key={tg.name} className="inline-flex items-center gap-1 rounded-full bg-muted py-0.5 pr-1 pl-2 text-xs">
+          <span key={tg.name} className={cn("inline-flex items-center gap-1 rounded-full py-0.5 pr-1 pl-2 text-xs", chipClass(tg.color))}>
             {tg.byAi && <BotIcon className="size-3 text-primary" aria-label={c.byAi} />}
             {tg.name}
             <button
