@@ -5,12 +5,12 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useT } from "@/components/i18n"
-import { approveThreadsTriggerAction, createThreadsTriggerAction, deleteThreadsTriggerAction, disableThreadsTriggerAction, type ThreadsTriggerResult } from "./actions"
+import { approveThreadsAutoReplyAction, approveThreadsTriggerAction, disableThreadsAutoReplyAction, createThreadsTriggerAction, deleteThreadsTriggerAction, disableThreadsTriggerAction, type ThreadsTriggerResult } from "./actions"
 
 export type TriggerItem = { id: string; name: string; keywords: string[]; exclude: string[]; replyText: string; active: boolean }
 
 /** Keyword triggers of one Threads profile: public reply with the owner's text. Born off, turned on only by Approve. */
-export function ThreadsTriggers({ accountId, triggers, canReply }: { accountId: string; triggers: TriggerItem[]; canReply: boolean }) {
+export function ThreadsTriggers({ accountId, triggers, canReply, autoReply, hasAgent }: { accountId: string; triggers: TriggerItem[]; canReply: boolean; autoReply: boolean; hasAgent: boolean }) {
   const t = useT().t.threads
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -27,6 +27,22 @@ export function ThreadsTriggers({ accountId, triggers, canReply }: { accountId: 
       <h3 className="text-sm font-semibold">{t.autoTitle}</h3>
       <p className="text-xs text-muted-foreground">{t.autoNoDm}</p>
       {!canReply && <p role="alert" className="text-xs text-destructive">{t.autoNeedsReplyScopes}</p>}
+      <div className="grid gap-1 rounded-md bg-muted/40 p-2 text-sm">
+        <span className="font-medium">
+          {t.autoAnyTitle} · <span className={autoReply ? "text-success" : "text-muted-foreground"}>{autoReply ? t.autoOn : t.autoOff}</span>
+        </span>
+        <span className="text-xs text-muted-foreground">{t.autoAnyHelp}</span>
+        {!hasAgent && <span role="alert" className="text-xs text-destructive">{t.autoAnyNoAgent}</span>}
+        {autoReply ? (
+          <Button size="sm" variant="outline" className="w-fit" disabled={pending} onClick={() => run(() => disableThreadsAutoReplyAction(accountId))}>
+            {t.autoDisable}
+          </Button>
+        ) : (
+          <Button size="sm" className="w-fit" disabled={pending || !canReply || !hasAgent} onClick={() => run(() => approveThreadsAutoReplyAction(accountId))}>
+            {t.autoApprove}
+          </Button>
+        )}
+      </div>
       {triggers.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t.autoEmpty}</p>
       ) : (

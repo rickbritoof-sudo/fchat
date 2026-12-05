@@ -15,6 +15,7 @@ import type { Actor } from "./coordinator-agents"
 import { cancelSchedule, schedulePost } from "./posts-schedule"
 import { listThreadsReplies } from "./threads-replies"
 import { approveTrigger, createTrigger, deleteTrigger, disableTrigger, getTrigger, listTriggers, triggerView, updateTrigger } from "./threads-triggers"
+import { approveAutoReply, disableAutoReply, getAutoReply } from "./threads-auto"
 import { approvePost, createDraft, createDraftGroup, deletePost } from "./posts-write"
 import { getSwitches, setSwitch, SWITCH_DEFAULT, SWITCH_MODULES, type SwitchModule } from "./switches"
 import { decodeCursor, getPost, listAttempts, listPosts, listSiblings, POST_STATUSES, postView, previewCaption, type PostStatus } from "./social-posts"
@@ -157,4 +158,15 @@ export async function threadsTriggerWrite(db: Db, actor: Actor, rawAccount: stri
   if (op === "approve") return obj(body)?.confirmedByOwner === true ? fromTw(await approveTrigger(db, actor, acc.id, triggerId)) : needsOwner("turning on a Threads trigger")
   if (op === "disable") return fromTw(await disableTrigger(db, actor, acc.id, triggerId))
   return fromTw(await deleteTrigger(db, actor, acc.id, triggerId))
+}
+
+// ─── Threads: answer any reply (phase 6c): the account's AI agent, in public ──────
+
+export async function threadsAutoReplyApi(db: Db, actor: Actor, rawAccount: string, op: "read" | "approve" | "disable", body: unknown): Promise<ReadResponse> {
+  const acc = await accountOr(db, actor.userId, rawAccount)
+  if (isFail(acc)) return acc
+  if (op === "read") return fromTw(await getAutoReply(db, actor.userId, acc.id))
+  // nothing answers people in public without the owner's yes
+  if (op === "approve") return obj(body)?.confirmedByOwner === true ? fromTw(await approveAutoReply(db, actor, acc.id)) : needsOwner("turning on answers to every Threads reply")
+  return fromTw(await disableAutoReply(db, actor, acc.id))
 }

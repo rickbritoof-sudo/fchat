@@ -12,6 +12,7 @@ import { CopyField } from "./conectar-client"
 import { ThreadsAppForm } from "./threads-form"
 import { ThreadsTriggers } from "./threads-triggers"
 import { listTriggers } from "@/server/threads-triggers"
+import { getAutoReply } from "@/server/threads-auto"
 
 type Row = { id: string; username: string; profile_pic_url: string | null; status: string; token_expires_at: Date; scopes: string[] | null }
 
@@ -30,6 +31,7 @@ export async function ThreadsCard({ origin }: { origin: string }) {
   ])
   const now = new Date().getTime()
   const trg = Object.fromEntries(await Promise.all(accounts.map(async (a) => [a.id, (await listTriggers(db, user.id, a.id)).map((x) => ({ id: x.id, name: x.name, keywords: x.keywords_include, exclude: x.keywords_exclude, replyText: x.reply_text, active: x.is_active }))] as const)))
+  const auto = Object.fromEntries(await Promise.all(accounts.map(async (a) => { const r = await getAutoReply(db, user.id, a.id); return [a.id, r.ok ? r.autoReply : { enabled: false, hasAgent: false }] as const })))
   const t = all.threads
   const gapText: Record<ThreadsGap, string> = { publish_permission: t.gapPublish, token_expired: t.gapToken }
   return (
@@ -78,7 +80,7 @@ export async function ThreadsCard({ origin }: { origin: string }) {
                   )}
                 </div>
                 <div className="basis-full">
-                  <ThreadsTriggers accountId={a.id} triggers={trg[a.id] ?? []} canReply={!threadsLacksReplyScopes(a.scopes) && gaps.length === 0} />
+                  <ThreadsTriggers accountId={a.id} triggers={trg[a.id] ?? []} canReply={!threadsLacksReplyScopes(a.scopes) && gaps.length === 0} autoReply={auto[a.id]?.enabled ?? false} hasAgent={auto[a.id]?.hasAgent ?? false} />
                 </div>
                 {gaps.length === 0 && threadsLacksReplyScopes(a.scopes) && <p className="basis-full text-xs text-muted-foreground">{t.gapReplies}</p>}
                 {(gaps.length > 0 || threadsLacksReplyScopes(a.scopes)) && app && (

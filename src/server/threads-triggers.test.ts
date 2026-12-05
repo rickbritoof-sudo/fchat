@@ -180,7 +180,7 @@ describe("Threads keyword triggers (phase 6b)", () => {
     const id = await create()
     await approve(th, id)
     await reply(th, "r1", "maria", "quero", "p1")
-    await reply(th, "r2", "Maria", "quero de novo", "p1")
+    await reply(th, "r2", "Maria", "quero de novo", "p1", new Date(T0.getTime() + 1000))
     await reply(th, "r3", "maria", "quero", "p2")
     expect(await run()).toBe(2)
     expect((await status("r2")).status).toBe("ignored")
