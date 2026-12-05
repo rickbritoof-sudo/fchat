@@ -15,6 +15,7 @@ const PUBLIC = [
   /^\/api\/webhooks\//,
   /^\/api\/health$/,
   /^\/api\/cron$/,
+  /^\/api\/email\/unsubscribe$/,
   /^\/api\/coordinator\//,
   /^\/api\/mcp$/,
   /^\/privacy$/,

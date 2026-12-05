@@ -26,6 +26,7 @@ import { runLearning } from "./ai/learning"
 import { publisherFor } from "./instagram-publish"
 import { facebookPublisher } from "./facebook-publish"
 import { runScheduledPosts } from "./posts-schedule"
+import { resendMailer, runEmailQueue } from "./email"
 
 type WorkerState = { started: boolean; busy: boolean; lastExpire: number; lastRefresh: number }
 const g = globalThis as unknown as { __worker?: WorkerState; __boot?: Promise<void> }
@@ -104,6 +105,8 @@ export async function runCycle(opts: { expire?: boolean; refresh?: boolean } = {
   await runLearning(d)
   // posts the owner approved and scheduled, when their time comes and the account's switches allow it
   await runScheduledPosts({ db: d.db, encKey: d.encKey, publisherFor, facebookPublisher: facebookPublisher(), waitMs: 15_000 }).catch((e) => log("scheduled posts failed", String(e)))
+  // owner-approved e-mail campaigns, a few per cycle and never above the daily limit
+  await runEmailQueue({ db: d.db, mailer: resendMailer(), secret: await secrets.session(), log }).catch((e) => log("email queue failed", String(e)))
   // replies under the Threads accounts' own posts (read every few minutes, only with the automation switch on)
   await pollThreadsReplies({ db: d.db, encKey: d.encKey, log }).catch((e) => log("threads replies failed", String(e)))
   // keyword triggers answer those replies in public (owner-approved triggers only, automation switch on)

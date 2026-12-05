@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { ChevronRightIcon, FileTextIcon, LanguagesIcon, RefreshCwIcon, Share2Icon, ShieldCheckIcon, TagIcon } from "lucide-react"
+import { ChevronRightIcon, FileTextIcon, LanguagesIcon, MailIcon, RefreshCwIcon, Share2Icon, ShieldCheckIcon, TagIcon } from "lucide-react"
 import { Page, PageHeader } from "@/components/mc/page-header"
 import { getT, pageTitle } from "@/server/i18n"
 import { LanguageSelect } from "./language-select"
@@ -12,6 +12,7 @@ export default async function SettingsPage() {
   const items = [
     { href: "/conectar", icon: Share2Icon, title: s.itemAccounts, text: s.itemAccountsText, ready: true },
     { href: "/settings/security", icon: ShieldCheckIcon, title: s.itemSecurity, text: s.itemSecurityText, ready: true },
+    { href: "/settings/email", icon: MailIcon, title: s.itemEmail, text: s.itemEmailText, ready: true },
     { href: "/settings/actualizaciones", icon: RefreshCwIcon, title: s.itemUpdates, text: s.itemUpdatesText, ready: true },
     { href: "/terminos", icon: FileTextIcon, title: s.itemTerms, text: s.itemTermsText, ready: true },
     { href: "#", icon: TagIcon, title: s.itemTags, text: t.common.comingSoon, ready: false },
