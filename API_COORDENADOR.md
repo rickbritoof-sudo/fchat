@@ -655,3 +655,5 @@ Uma skill é uma pasta de instruções do agente (`name`, `description` que diz 
 - `DELETE /agents/{id}/skills/{name}` `{ confirmedByOwner: true }`: apaga; as lições da skill ficam como lições soltas do agente.
 
 Precisam de `confirmedByOwner: true` (só depois do ok do dono): ligar uma skill, editar descrição ou corpo de uma skill ligada, deixar uma skill aprender sozinha (`learningMode` `semi` ou `auto`; `null` = segue o modo do agente) e apagar. Chave só de leitura: 403 em qualquer escrita. Sempre filtrado pelo agente do dono: skill de outro agente é 404. Toda escrita vai para `coordinator_audit` (`skill.create|update|disable|delete`) com tamanhos e versão, nunca o texto.
+
+Fase 5: o painel (Atendente IA > Skills) usa a tabela `ai_skill_versions` (migração 0043): cada texto salvo de uma skill, por versão, inclusive os criados e editados por esta API; restaurar grava a versão antiga como versão nova.
