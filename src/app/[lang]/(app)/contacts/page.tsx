@@ -23,7 +23,7 @@ import { SegmentBar } from "./contact-client"
 
 export const generateMetadata = pageTitle((t) => t.contacts.title)
 
-type Params = { q?: string; tag?: string; source?: string; email?: string }
+type Params = { q?: string; tag?: string; source?: string; email?: string; optin?: string }
 
 type ContactsT = Messages["contacts"]
 
@@ -39,8 +39,9 @@ function windowText(last: Date | null, t: Messages["contacts"]) {
 
 const PHONE = ["telefone", "celular", "whatsapp"]
 
-function query(p: { q?: string; tag?: string; source?: string; email?: boolean }) {
+function query(p: { q?: string; tag?: string; source?: string; email?: boolean; optIn?: boolean }) {
   const s = new URLSearchParams()
+  if (p.optIn) s.set("optin", "1")
   if (p.email) s.set("email", "1")
   if (p.q) s.set("q", p.q)
   if (p.tag) s.set("tag", p.tag)
@@ -57,9 +58,10 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
   const user = await requireUser()
   const db = await getDb()
   const email = p.email === "1"
-  const filter: SegmentFilter = cleanFilter({ q, tag, source, email })
+  const optIn = p.optin === "1"
+  const filter: SegmentFilter = cleanFilter({ q, tag, source, email, optIn })
   const [rows, tags, origins, fields, segments, { locale, t: all }] = await Promise.all([
-    listContactsWithData(db, user.id, { q, tag, source, email }),
+    listContactsWithData(db, user.id, { q, tag, source, email, optIn }),
     listUserTags(db, user.id),
     listOriginCounts(db, user.id),
     listUserFields(db, user.id),
@@ -80,14 +82,23 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
           {tag && <input type="hidden" name="tag" value={tag} />}
           {source && <input type="hidden" name="source" value={source} />}
           {email && <input type="hidden" name="email" value="1" />}
+          {optIn && <input type="hidden" name="optin" value="1" />}
         </form>
         <Link
-          href={query({ q, tag, source, email: !email })}
+          href={query({ q, tag, source, optIn, email: !email })}
           aria-pressed={email}
           className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs hover:bg-muted", email && "border-primary bg-primary text-primary-foreground hover:bg-primary-hover")}
         >
           {t.seg_hasEmail}
           {email && <XIcon className="size-3" aria-hidden />}
+        </Link>
+        <Link
+          href={query({ q, tag, source, email, optIn: !optIn })}
+          aria-pressed={optIn}
+          className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs hover:bg-muted", optIn && "border-primary bg-primary text-primary-foreground hover:bg-primary-hover")}
+        >
+          {t.seg_optIn}
+          {optIn && <XIcon className="size-3" aria-hidden />}
         </Link>
         {tags.length > 0 && (
           <nav aria-label={t.filterByTag} className="flex flex-wrap gap-1">
@@ -96,7 +107,7 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
               return (
                 <Link
                   key={tg.name}
-                  href={query({ q, source, email, tag: active ? undefined : tg.name })}
+                  href={query({ q, source, email, optIn, tag: active ? undefined : tg.name })}
                   aria-current={active ? "true" : undefined}
                   className={cn(
                     "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs hover:bg-muted",
@@ -117,7 +128,7 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
               return (
                 <Link
                   key={o.channel}
-                  href={query({ q, tag, email, source: active ? undefined : o.channel })}
+                  href={query({ q, tag, email, optIn, source: active ? undefined : o.channel })}
                   aria-current={active ? "true" : undefined}
                   className={cn(
                     "inline-flex items-center gap-1 rounded-full border border-dashed px-2.5 py-0.5 text-xs hover:bg-muted",
@@ -221,7 +232,7 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
                     <TableCell className="max-w-56">
                       <span className="flex flex-wrap gap-1">
                         {c.tags.map((tg) => (
-                          <Link key={tg} href={query({ q, source, email, tag: tg })} className={cn("rounded-full px-2 py-0.5 text-xs hover:opacity-80", chipClass(tagColors.get(tg)))}>
+                          <Link key={tg} href={query({ q, source, email, optIn, tag: tg })} className={cn("rounded-full px-2 py-0.5 text-xs hover:opacity-80", chipClass(tagColors.get(tg)))}>
                             {tg}
                           </Link>
                         ))}

@@ -272,6 +272,75 @@ describe("lead capture in the flow", () => {
     expect(run.status).toBe("done")
   })
 
+  describe("e-mail consent", () => {
+    const setup = async () => {
+      expect((await saveAutomation(db, userId, null, wizard(accountId), true, "pt")).ok).toBe(true)
+      const [v] = await db.query<{ id: string; graph: { nodes: Record<string, unknown>[] } }>(`select id, graph from automation_versions`)
+      const graph = {
+        ...v.graph,
+        nodes: v.graph.nodes.map((n) =>
+          n.id === "data" ? { ...n, fields: ["email"], email_consent: { ask: "Posso te enviar novidades por e-mail?", yes: "Pode sim", no: "Agora não" } } : n,
+        ),
+      }
+      await db.query(`update automation_versions set graph = $2 where id = $1`, [v.id, JSON.stringify(graph)])
+      await hook(comment("c1", "guia"))
+      await hook(tap("u1", payloadOf(f.sent[0]), "t1"))
+    }
+    const quickOf = (m: IgMessage) => ("quick_replies" in m ? (m.quick_replies ?? []) : [])
+    const choose = (payload: string, title: string, mid: string) => ({
+      object: "instagram",
+      entry: [{ id: IG_ID, messaging: [{ sender: { id: "u1" }, recipient: { id: IG_ID }, timestamp: 1, message: { mid, text: title, quick_reply: { payload } } }] }],
+    })
+    const status = async () => (await db.query<{ email: string | null; email_status: string }>(`select email, email_status from contacts`))[0]
+
+    it("captures the e-mail, asks with two buttons and records an explicit yes before the material", async () => {
+      await setup()
+      await hook(dm("u1", "meu email é Ana@Mail.com", "d1"))
+      expect(await status()).toEqual({ email: "ana@mail.com", email_status: "captured" })
+      expect(textOf(f.sent[2])).toBe("Posso te enviar novidades por e-mail?")
+      expect(quickOf(f.sent[2]).map((q) => q.title)).toEqual(["Pode sim", "Agora não"])
+      expect(f.sent.map(textOf)).not.toContain("Aqui está o material")
+      await hook(choose(quickOf(f.sent[2])[0].payload, "Pode sim", "q1"))
+      expect(await status()).toEqual({ email: "ana@mail.com", email_status: "opted_in" })
+      expect(textOf(f.sent[3])).toBe("Aqui está o material")
+    })
+
+    it("a no is recorded and the material still goes out; an unclear answer is asked once more, then counts as no", async () => {
+      await setup()
+      await hook(dm("u1", "ana@mail.com", "d1"))
+      await hook(choose(quickOf(f.sent[2])[1].payload, "Agora não", "q1"))
+      expect((await status()).email_status).toBe("declined")
+      expect(textOf(f.sent[3])).toBe("Aqui está o material")
+    })
+
+    it("unclear answers: asked again once, then taken as no", async () => {
+      await setup()
+      await hook(dm("u1", "ana@mail.com", "d1"))
+      await hook(dm("u1", "hmm depende", "d2"))
+      expect(textOf(f.sent[3])).toBe("Posso te enviar novidades por e-mail?")
+      await hook(dm("u1", "sei lá", "d3"))
+      expect((await status()).email_status).toBe("declined")
+      expect(textOf(f.sent[4])).toBe("Aqui está o material")
+    })
+  })
+
+  it("the database keeps the e-mail status: a new address resets an agreement, an unsubscribe stays", async () => {
+    const [c] = await db.query<{ id: string }>(`insert into contacts (ig_account_id, igsid) values ($1, 'z1') returning id`, [accountId])
+    const [fld] = await db.query<{ id: string }>(`insert into custom_fields (ig_account_id, key, label, type) values ($1, 'email', 'E-mail', 'email') returning id`, [accountId])
+    const st = async () => (await db.query<{ email: string | null; email_status: string }>(`select email, email_status from contacts where id = $1`, [c.id]))[0]
+    expect(await st()).toEqual({ email: null, email_status: "none" })
+    await db.query(`insert into contact_field_values (contact_id, field_id, value) values ($1, $2, 'a@x.com')`, [c.id, fld.id])
+    expect(await st()).toEqual({ email: "a@x.com", email_status: "captured" })
+    await db.query(`update contacts set email_status = 'opted_in' where id = $1`, [c.id])
+    await db.query(`update contact_field_values set value = 'a@x.com' where contact_id = $1`, [c.id])
+    expect((await st()).email_status).toBe("opted_in")
+    await db.query(`update contact_field_values set value = 'b@x.com' where contact_id = $1`, [c.id])
+    expect(await st()).toEqual({ email: "b@x.com", email_status: "captured" })
+    await db.query(`update contacts set email_status = 'unsubscribed' where id = $1`, [c.id])
+    await db.query(`update contact_field_values set value = 'c@x.com' where contact_id = $1`, [c.id])
+    expect(await st()).toEqual({ email: "c@x.com", email_status: "unsubscribed" })
+  })
+
   it("data the contact already gave is not asked again", async () => {
     expect((await saveAutomation(db, userId, null, wizard(accountId), true, "pt")).ok).toBe(true)
     await hook(comment("c1", "guia"))

@@ -13,7 +13,7 @@ import { channelFor, matchedKeyword, recordOrigin } from "../contact-origin"
 import { decrypt } from "../crypto"
 import { isOn } from "../switches"
 import { IgError, type IgRecipient, type InstagramClient } from "../instagram"
-import { matchesKeyword } from "@/lib/keywords"
+import { matchesKeyword, normalizeKeyword } from "@/lib/keywords"
 import type { AiClient } from "../ai/openrouter"
 import { answerDm, onEcho } from "../ai/dm"
 import { queueCommentReply } from "../ai/comments"
@@ -84,7 +84,7 @@ type Run = {
   current_node: string | null
   status: string
   attempts?: number
-  vars: { loops?: Record<string, number>; lead_asks?: number; extra?: string; extra_asks?: number; skipped?: string[] }
+  vars: { loops?: Record<string, number>; lead_asks?: number; extra?: string; extra_asks?: number; skipped?: string[]; consent?: boolean; consent_asks?: number }
 }
 type Trigger = {
   id: string
@@ -509,7 +509,7 @@ async function advance(ctx: Ctx, startId: string, expectedNode: string | null) {
       const missing = await missingLead(db, ctx.contact.id, node.fields)
       if (!missing.length) {
         // name, phone and e-mail are there: the other questions come next, one at a time
-        if (await askNextExtra(ctx, node, [])) return
+        if (await askNext(ctx, node, [])) return
         id = node.next
         continue
       }
@@ -601,6 +601,10 @@ async function continueCollect(deps: EngineDeps, account: Account, contact: Cont
   if (!claimed) return true
   const token = decrypt(account.access_token_enc, deps.encKey)
   const ctx: Ctx = { ...deps, account, token, graph: v.graph, contact, run: claimed }
+  if (claimed.vars.consent) {
+    await continueConsent(ctx, node, text)
+    return true
+  }
   if (claimed.vars.extra) {
     await continueExtra(ctx, node, text)
     return true
@@ -609,7 +613,7 @@ async function continueCollect(deps: EngineDeps, account: Account, contact: Cont
   const missing = await missingLead(db, contact.id, node.fields)
   if (!missing.length) {
     if (node.fields.length) await event(db, claimed, "lead_captured")
-    if (await askNextExtra(ctx, node, [])) return true
+    if (await askNext(ctx, node, [])) return true
     await advance(ctx, node.next, node.id)
     return true
   }
@@ -627,6 +631,57 @@ async function continueCollect(deps: EngineDeps, account: Account, contact: Cont
   const vars = { ...claimed.vars, lead_asks: asks + 1 }
   await db.query(`update flow_runs set status = 'waiting', waiting_for = 'input', vars = $2 where id = $1`, [claimed.id, JSON.stringify(vars)])
   return true
+}
+
+/** After name/phone/e-mail: the e-mail consent question first, then the other questions. */
+async function askNext(ctx: Ctx, node: CollectNode, skipped: string[]): Promise<boolean> {
+  if (await askConsent(ctx, node, 1)) return true
+  return askNextExtra(ctx, node, skipped)
+}
+
+/** Asks "can I e-mail you?" once, only when we hold an address that has not been answered about. */
+async function askConsent(ctx: Ctx, node: CollectNode, asks: number): Promise<boolean> {
+  if (!node.email_consent || !node.fields.includes("email")) return false
+  const [c] = await ctx.db.query<{ email: string | null; email_status: string }>(`select email, email_status from contacts where id = $1`, [ctx.contact.id])
+  if (!c?.email || c.email_status !== "captured") return false
+  const q: SendMessageNode = {
+    id: node.id,
+    type: "send_message",
+    text: node.email_consent.ask,
+    quick_replies: [
+      { id: "yes", title: node.email_consent.yes.slice(0, LIMITS.quickReplyTitle) },
+      { id: "no", title: node.email_consent.no.slice(0, LIMITS.quickReplyTitle) },
+    ],
+    input: true,
+  }
+  if (!(await send(ctx, q))) return true
+  const vars = { ...ctx.run.vars, consent: true, consent_asks: asks }
+  await ctx.db.query(`update flow_runs set status = 'waiting', waiting_for = 'input', vars = $2 where id = $1`, [ctx.run.id, JSON.stringify(vars)])
+  return true
+}
+
+/** The answer to the consent question: yes, no, or unclear (asked again, then taken as no). */
+async function continueConsent(ctx: Ctx, node: CollectNode, text: string) {
+  const { db } = ctx
+  const c = node.email_consent
+  const k = normalizeKeyword(text)
+  const yes = !!c && (k === normalizeKeyword(c.yes) || ["sim", "s", "yes", "y", "si", "pode", "claro", "quero"].includes(k))
+  const no = !!c && (k === normalizeKeyword(c.no) || ["nao", "n", "no", "agora nao", "nao quero"].includes(k))
+  const asks = Number(ctx.run.vars.consent_asks ?? 1)
+  if (!yes && !no && c && asks < 2) {
+    const vars = { ...ctx.run.vars, consent_asks: asks + 1 }
+    ctx.run.vars = vars
+    if (!(await send(ctx, { id: node.id, type: "send_message", text: c.ask, quick_replies: [{ id: "yes", title: c.yes }, { id: "no", title: c.no }], input: true }))) return
+    await db.query(`update flow_runs set status = 'waiting', waiting_for = 'input', vars = $2 where id = $1`, [ctx.run.id, JSON.stringify(vars)])
+    return
+  }
+  // only an explicit yes counts as agreement; anything else is a no
+  await db.query(`update contacts set email_status = $2, email_status_at = now() where id = $1 and email_status = 'captured'`, [ctx.contact.id, yes ? "opted_in" : "declined"])
+  const vars = { ...ctx.run.vars, consent: undefined, consent_asks: undefined }
+  await db.query(`update flow_runs set vars = $2 where id = $1`, [ctx.run.id, JSON.stringify(vars)])
+  ctx.run.vars = vars
+  if (await askNextExtra(ctx, node, ctx.run.vars.skipped ?? [])) return
+  await advance(ctx, node.next, node.id)
 }
 
 /** The next question about another field the contact has not answered, or null. */

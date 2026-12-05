@@ -50,11 +50,13 @@ async function Ficha({ params }: { params: PageProps<"/[lang]/contacts/[id]">["p
   const db = await getDb()
   const contact = await getConversationContact(user.id, id, db)
   if (!contact) notFound()
-  const [state, ficha, acc] = await Promise.all([
+  const [state, ficha, em, acc] = await Promise.all([
     contactState(db, contact.id, contact.account_id),
     contactFicha(db, contact.id),
+    db.query<{ email: string | null; email_status: string }>(`select email, email_status from contacts where id = $1`, [contact.id]),
     db.query<{ platform: string }>(`select case when platform = 'instagram_fb' then 'instagram' else platform end platform from ig_accounts where id = $1`, [contact.account_id]),
   ])
+  const email = em[0]
   const platform = (acc[0]?.platform ?? "instagram") as AvatarChannel
   const name = state.fields.find((f) => f.key === "nome")?.value || contact.name || (contact.username ? `@${contact.username}` : `ID ${contact.igsid}`)
   const when = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
@@ -85,6 +87,12 @@ async function Ficha({ params }: { params: PageProps<"/[lang]/contacts/[id]">["p
               <dd>{ficha.stage ? <span className="rounded-full bg-[#E6EBFE] px-2.5 py-0.5 text-xs font-medium text-[#1F34B0]">{ficha.stage.name}</span> : <span className="text-muted-foreground">{t.fic_noStage}</span>}</dd>
             </div>
           </dl>
+          {email?.email && (
+            <p className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="min-w-0 truncate">{email.email}</span>
+              <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">{(t as Record<string, string>)[`fic_em_${email.email_status}`]}</span>
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">{fmt(t.fic_msgs, { n: ficha.messages.total, in: ficha.messages.inbound })}</p>
           <Link href={`/inbox?c=${contact.id}`} className="inline-flex w-fit items-center gap-1.5 rounded-full bg-foreground px-4 py-2 text-sm font-semibold text-background hover:opacity-90">
             <MessageCircleIcon className="size-4" aria-hidden /> {t.fic_openChat}
