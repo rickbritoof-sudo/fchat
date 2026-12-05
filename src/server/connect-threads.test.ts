@@ -33,7 +33,7 @@ describe("connect Threads", () => {
   it("builds the login URL with the publishing scopes and the state", () => {
     const u = new URL(threadsAuthorizeUrl("111", "https://x/cb", "STATE"))
     expect(u.host).toBe("threads.net")
-    expect(u.searchParams.get("scope")).toBe("threads_basic,threads_content_publish,threads_read_replies,threads_manage_replies")
+    expect(u.searchParams.get("scope")).toBe("threads_basic,threads_content_publish,threads_read_replies,threads_manage_replies,threads_manage_insights")
     expect(u.searchParams.get("state")).toBe("STATE")
   })
 

@@ -74,3 +74,29 @@ describe("loadMetrics", () => {
     expect(r.a).toMatchObject({ problem: "unavailable", metrics: { likes: 3 } })
   })
 })
+
+describe("Threads feed", () => {
+  it("lists posts without reposts and reads views, likes, replies and shares", async () => {
+    const { threadsFeedClient, httpThreads } = await import("./threads")
+    const calls: string[] = []
+    const t = httpThreads((async (u: URL) => {
+      calls.push(String(u))
+      if (String(u).includes("/insights"))
+        return json({ data: [{ name: "views", values: [{ value: 90 }] }, { name: "likes", values: [{ value: 5 }] }, { name: "replies", values: [{ value: 2 }] }, { name: "reposts", values: [{ value: 1 }] }, { name: "quotes", values: [{ value: 1 }] }] })
+      return json({
+        data: [
+          { id: "t1", media_type: "IMAGE", media_url: "https://x/i.jpg", text: "oi", timestamp: "2026-12-01T10:00:00+0000", permalink: "https://threads.net/t1" },
+          { id: "t2", media_type: "REPOST_FACADE", timestamp: "2026-12-01T10:00:00+0000" },
+        ],
+        paging: { cursors: { after: "c2" }, next: "https://next" },
+      })
+    }) as unknown as typeof fetch)
+    const c = threadsFeedClient(t)
+    const page = await c.listMedia("tok", "u")
+    expect(page.data.map((p) => p.id)).toEqual(["t1"])
+    expect(page.after).toBe("c2")
+    const m = await c.mediaInsights!("tok", page.data[0])
+    expect(m).toMatchObject({ views: 90, likes: 5, comments: 2, shares: 2, reach: null })
+    expect(calls[1]).toContain("t1/insights")
+  })
+})

@@ -4,7 +4,7 @@
 import type { Db } from "./db"
 import { decrypt } from "./crypto"
 import { secrets } from "./config"
-import { clientFor } from "./channels"
+import { feedClientFor } from "./channels"
 import { IgError, type IgMediaItem, type PostMetrics } from "./instagram"
 import { loadMetrics, type MetricsProblem } from "./post-insights"
 import { postStats, type PostStat } from "./post-stats"
@@ -35,7 +35,7 @@ export async function loadFeed(db: Db, userId: string, accountId: string, after?
   let page = cache.get(key)
   if (!page || Date.now() - page.at > TTL) {
     try {
-      const client = clientFor(acc.platform)
+      const client = feedClientFor(acc.platform)
       const token = decrypt(acc.access_token_enc, await secrets.tokenEncKey())
       const r = await client.listMedia(token, acc.ig_user_id, after)
       const shown: IgMediaItem[] = r.data.filter((m) => m.media_product_type !== "STORY" && m.media_product_type !== "AD")
