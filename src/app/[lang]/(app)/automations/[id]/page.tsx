@@ -13,6 +13,8 @@ import { requireUser } from "@/server/session"
 import { getT, pageTitle } from "@/server/i18n"
 import { fmt, quote } from "@/lib/i18n/locale"
 import type { Graph, SendMessageNode } from "@/server/engine/graph"
+import { FlowCanvas } from "@/components/flow/flow-canvas"
+import { layoutGraph } from "@/lib/flow/layout"
 import { StatusToggle } from "../status-toggle"
 import { DeleteAutomationButton } from "../delete-button"
 
@@ -61,6 +63,36 @@ async function Detail({ params }: { params: PageProps<"/[lang]/automations/[id]"
           ]}
         />
       </section>
+      {graph && (
+        <section aria-labelledby="fluxo" className="grid gap-3">
+          <div>
+            <h2 id="fluxo" className="text-lg">
+              {t.flowTitle}
+            </h2>
+            <p className="text-sm text-muted-foreground">{t.flowHint}</p>
+          </div>
+          <FlowCanvas
+            view={layoutGraph(graph)}
+            labels={{
+              trigger: t.flowTrigger,
+              triggerText: fmt(t.triggerOn, {
+                words: a.keywords?.length ? a.keywords.map((k) => quote(locale, k)).join(", ") : t.anyComment,
+                scope: scopeText(a.post_scope, a.media_ids, locale),
+              }),
+              end: t.flowEnd,
+              followCheck: t.flowFollow,
+              collect: t.flowCollect,
+              yes: t.flowYes,
+              no: t.flowNo,
+              limit: t.flowLimit,
+              loop: t.flowLoop,
+              nodeNames: NODE_LABEL,
+              buttonTeam: t.flowTeam,
+              fields: { name: t.flowName, phone: t.flowPhone, email: t.flowEmail },
+            }}
+          />
+        </section>
+      )}
       <section aria-labelledby="mensajes" className="grid gap-3">
         <h2 id="mensajes" className="text-lg">
           {t.messages}
