@@ -1,7 +1,7 @@
 // Publishing on Threads (graph.threads.net), same two steps as Instagram: create a media
 // container, wait until Meta finished it, publish it. The client has the InstagramPublisher
 // shape so the publish flow in posts-publish.ts is the same for both.
-//   container  POST /{threads-user-id}/threads  media_type=TEXT|IMAGE (|VIDEO, phase 3), text, image_url, reply_to_id
+//   container  POST /{threads-user-id}/threads  media_type=TEXT|IMAGE|VIDEO, text, image_url, reply_to_id
 //   status     GET  /{container-id}?fields=status,error_message   IN_PROGRESS | FINISHED | ERROR | EXPIRED | PUBLISHED
 //   publish    POST /{threads-user-id}/threads_publish  creation_id
 //   link       GET  /{media-id}?fields=permalink
@@ -17,7 +17,8 @@ import type { InstagramPublisher } from "./instagram-publish"
 export const canPublishToThreads = (scopes: string[] | null | undefined) => (scopes ?? []).includes(THREADS_PUBLISH_SCOPE)
 
 export const THREADS_IMAGE_EXT = ["jpg", "jpeg", "png"]
-export const THREADS_TYPES = ["text", "image"] as const
+export const THREADS_VIDEO_EXT = ["mp4", "mov"]
+export const THREADS_TYPES = ["text", "image", "video"] as const
 
 export function httpThreadsPublisher(fetchImpl: typeof fetch = fetch): InstagramPublisher {
   const base = "https://graph.threads.net/v1.0"

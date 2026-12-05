@@ -46,7 +46,7 @@ function fakeThreads() {
   return { pub, calls, state }
 }
 
-describe("posts panel, Threads phase 2 (text and image)", () => {
+describe("posts panel, Threads (text, image, video)", () => {
   let db: Db
   let userId: string
   let th: string
@@ -96,7 +96,9 @@ describe("posts panel, Threads phase 2 (text and image)", () => {
 
   it("drafts are checked by account kind: text and image only, 500 characters, jpg or png", async () => {
     expect((await call("POST", `/accounts/${th}/posts`, { type: "reel", mediaUrls: [MP4] })).status).toBe(422)
-    expect((await call("POST", `/accounts/${th}/posts`, { type: "video", mediaUrls: [MP4] })).status).toBe(422) // phase 3
+    expect((await call("POST", `/accounts/${th}/posts`, { type: "video", mediaUrls: [MP4] })).status).toBe(200)
+    expect((await call("POST", `/accounts/${th}/posts`, { type: "video", mediaUrls: ["https://cdn.example.com/v.avi"] })).status).toBe(422)
+    expect((await call("POST", `/accounts/${th}/posts`, { type: "video", mediaUrls: [JPG] })).status).toBe(422)
     expect((await call("POST", `/accounts/${th}/posts`, { type: "carousel", mediaUrls: [JPG, JPG] })).status).toBe(422)
     expect((await call("POST", `/accounts/${th}/posts`, { type: "text" })).status).toBe(422)
     expect((await call("POST", `/accounts/${th}/posts`, { type: "text", caption: "x".repeat(501) })).status).toBe(422)
@@ -126,6 +128,39 @@ describe("posts panel, Threads phase 2 (text and image)", () => {
     expect(r.status).toBe(200)
     expect(f.calls.filter((c) => c.startsWith("container:"))).toEqual([`container:th-1:{"media_type":"IMAGE","image_url":"${JPG}","text":"Foto"}`])
     expect(f.calls).toContain("publish:th-1:c1")
+  })
+
+  it("video post: container with video_url, waits for Meta to process it, publishes only when FINISHED", async () => {
+    f.state.status = [{ status_code: "IN_PROGRESS" }]
+    const id = await approved({ type: "video", mediaUrls: [MP4], caption: "Vídeo", firstComment: "Link aqui" })
+    const first = await publish(id)
+    expect(first.status).toBe(202) // still processing: nothing published, container kept
+    expect(f.calls.some((c) => c.startsWith("publish:"))).toBe(false)
+    expect((await row(id)).status).toBe("approved")
+    const r = await publish(id)
+    expect(r.status).toBe(200)
+    expect(f.calls.filter((c) => c.startsWith("container:"))).toEqual([`container:th-1:{"media_type":"VIDEO","video_url":"${MP4}","text":"Vídeo"}`])
+    expect(f.calls.slice(-2)).toEqual(["publish:th-1:c1", "reply:t1:Link aqui"])
+    expect(await row(id)).toMatchObject({ status: "published", media_id: "t1", container_id: null })
+  })
+
+  it("a video Meta cannot process fails the post, keeps the draft, and nothing is published", async () => {
+    f.state.status = [{ status_code: "ERROR", status: "unsupported codec" }]
+    const id = await approved({ type: "video", mediaUrls: [MP4] })
+    const r = await publish(id)
+    expect(r.status).toBe(502)
+    expect(f.calls.some((c) => c.startsWith("publish:"))).toBe(false)
+    expect(await row(id)).toMatchObject({ status: "failed" })
+    expect((await row(id)).error).toContain("unsupported codec")
+  })
+
+  it("video switch off or no permission: nothing is sent", async () => {
+    const id = await approved({ type: "video", mediaUrls: [MP4] })
+    await setSwitch(db, actor, th, "publishing", false)
+    expect(b(await publish(id)).error.code).toBe("publishing_disabled")
+    const id2 = await approved({ type: "video", mediaUrls: [MP4] }, thNoPerm)
+    expect(b(await publish(id2, thNoPerm)).error.code).toBe("missing_permission")
+    expect(f.calls).toEqual([])
   })
 
   it("nothing publishes without the owner's approval", async () => {
