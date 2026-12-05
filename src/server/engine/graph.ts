@@ -12,8 +12,12 @@ export type GraphButton =
   | { id: string; type: "url"; title: string; url: string }
   | { id: string; type: "profile"; title: string }
 
+/** Where the editor drew the node. The engine ignores it. */
+export type NodePos = { x: number; y: number }
+
 export type SendMessageNode = {
   id: string
+  pos?: NodePos
   type: "send_message"
   private_reply?: boolean
   text: string
@@ -28,7 +32,7 @@ export type SendMessageNode = {
   handoff?: boolean
 }
 
-export type CheckFollowNode = { id: string; type: "check_follow"; yes: string; no: string }
+export type CheckFollowNode = { id: string; pos?: NodePos; type: "check_follow"; yes: string; no: string }
 
 /**
  * Asks for data and waits for the person's text answer. Whatever it finds (name, phone,
@@ -38,6 +42,7 @@ export type CheckFollowNode = { id: string; type: "check_follow"; yes: string; n
  */
 export type CollectNode = {
   id: string
+  pos?: NodePos
   type: "collect"
   text: string
   fields: LeadField[]
@@ -65,7 +70,7 @@ export const CONDITION_KINDS = ["has_field", "has_tag", "origin", "office_hours"
 export const ORIGIN_CHANNELS = ["instagram_comment", "instagram_dm", "instagram_story", "facebook_comment", "facebook_dm", "whatsapp", "threads", "manual"] as const
 
 /** If/else: goes to `yes` when the condition is true, to `no` otherwise. */
-export type ConditionNode = { id: string; type: "condition"; condition: Condition; yes: string; no: string }
+export type ConditionNode = { id: string; pos?: NodePos; type: "condition"; condition: Condition; yes: string; no: string }
 
 export type GraphNode = SendMessageNode | CheckFollowNode | CollectNode | ConditionNode
 

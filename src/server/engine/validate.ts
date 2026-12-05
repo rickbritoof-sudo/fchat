@@ -2,10 +2,11 @@
 // save drafts freely, and this runs when someone asks to turn the automation on.
 // Pure: no database, no React.
 
+import { LIMITS, isValidUrl } from "@/lib/message"
 import { CONDITION_KINDS, END_NODE, ORIGIN_CHANNELS, type Condition, type Graph } from "./graph"
 
 export type GraphIssue = {
-  code: "no_start" | "empty" | "duplicate_id" | "missing_target" | "loop_without_wait" | "bad_condition" | "unreachable" | "empty_text"
+  code: "no_start" | "empty" | "duplicate_id" | "missing_target" | "loop_without_wait" | "bad_condition" | "unreachable" | "empty_text" | "bad_button"
   node?: string
   /** unreachable is only a warning: the node is never used but does no harm */
   level: "error" | "warning"
@@ -50,6 +51,13 @@ export function validateGraph(g: Graph): GraphIssue[] {
     if (n.type === "condition") {
       const p = conditionProblem(n.condition)
       if (p) issues.push({ code: "bad_condition", node: n.id, level: "error", detail: p })
+    }
+    if (n.type === "send_message") {
+      for (const b of n.buttons ?? []) {
+        if (!b.title.trim()) issues.push({ code: "bad_button", node: n.id, level: "error", detail: "title" })
+        else if (b.type === "url" && !isValidUrl(b.url)) issues.push({ code: "bad_button", node: n.id, level: "error", detail: "url" })
+      }
+      if ((n.buttons?.length ?? 0) > LIMITS.buttons) issues.push({ code: "bad_button", node: n.id, level: "error", detail: "count" })
     }
     if ((n.type === "send_message" || n.type === "collect") && !n.text.trim()) issues.push({ code: "empty_text", node: n.id, level: "error" })
   }

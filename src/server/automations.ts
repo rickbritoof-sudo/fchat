@@ -7,7 +7,7 @@ import { validateWizard, type Wizard, type WizardIssue } from "@/lib/wizard"
 import { fmt, quote, type Locale } from "@/lib/i18n/locale"
 import { getMessages } from "@/lib/i18n"
 import { matchesKeyword } from "@/lib/keywords"
-import { compileWizard, wizardFromGraph } from "./engine/compile"
+import { compileWizard, wizardFromGraph, type CompiledTrigger } from "./engine/compile"
 import type { Graph } from "./engine/graph"
 
 export type SaveResult =
@@ -15,6 +15,40 @@ export type SaveResult =
   | { ok: false; issues: WizardIssue[] }
 
 const isUnique = (e: unknown, name: string) => (e as { code?: string; constraint?: string; message?: string })?.code === "23505" && String((e as { message?: string }).message ?? "").includes(name)
+
+/** New immutable graph version + the trigger for it, and the automation goes live. Used by the form and the visual editor. */
+export async function publishGraph(q: Db, automationId: string, accountId: string, graph: Graph, trigger: CompiledTrigger) {
+  const [{ v }] = await q.query<{ v: number }>(`select coalesce(max(version), 0) + 1 v from automation_versions where automation_id = $1`, [automationId])
+  const [ver] = await q.query<{ id: string }>(
+    `insert into automation_versions (automation_id, version, graph) values ($1, $2, $3) returning id`,
+    [automationId, v, JSON.stringify(graph)],
+  )
+  await q.query(`update automations set live_version_id = $2, status = 'live' where id = $1`, [automationId, ver.id])
+  // still waiting for the "next post" with the same scope: keep the post already assigned
+  const [prev] = await q.query<{ post_scope: string; media_id: string | null; armed_at: Date | null }>(
+    `select post_scope, media_id, armed_at from triggers where automation_id = $1 order by created_at limit 1`,
+    [automationId],
+  )
+  await q.query(`delete from triggers where automation_id = $1`, [automationId])
+  const keepNext = trigger.post_scope === "next" && prev?.post_scope === "next"
+  await q.query(
+    `insert into triggers (automation_id, ig_account_id, type, post_scope, media_id, media_ids, keywords_include,
+       keywords_exclude, match, public_replies, is_active, armed_at)
+     values ($1, $2, 'comment', $3, $4, $5, $6, $7, $8, $9, true, $10)`,
+    [
+      automationId,
+      accountId,
+      trigger.post_scope,
+      keepNext ? prev.media_id : null,
+      trigger.media_ids,
+      trigger.keywords_include,
+      trigger.keywords_exclude,
+      trigger.match,
+      trigger.public_replies,
+      trigger.post_scope === "next" ? (keepNext && prev.armed_at ? prev.armed_at : new Date()) : null,
+    ],
+  )
+}
 
 export async function saveAutomation(db: Db, userId: string, id: string | null, w: Wizard, publish: boolean, locale: Locale = "es"): Promise<SaveResult> {
   const t = getMessages(locale).wizard
@@ -28,6 +62,11 @@ export async function saveAutomation(db: Db, userId: string, id: string | null, 
     const savedId = await db.tx(async (q) => {
       let aid = id
       if (aid) {
+        const [flow] = await q.query<{ kind: string }>(
+          `select a.kind from automations a join ig_accounts acc on acc.id = a.ig_account_id where a.id = $2 and acc.user_id = $1`,
+          [userId, aid],
+        )
+        if (flow?.kind === "flow") throw new Error("VISUAL_ONLY")
         const [own] = await q.query(
           `update automations a set name = $3, wizard = $4, ig_account_id = $5
            from ig_accounts acc where a.id = $2 and acc.id = a.ig_account_id and acc.user_id = $1 returning a.id`,
@@ -44,41 +83,13 @@ export async function saveAutomation(db: Db, userId: string, id: string | null, 
       }
       if (publish) {
         const { graph, trigger } = compileWizard(w, locale)
-        const [{ v }] = await q.query<{ v: number }>(`select coalesce(max(version), 0) + 1 v from automation_versions where automation_id = $1`, [aid])
-        const [ver] = await q.query<{ id: string }>(
-          `insert into automation_versions (automation_id, version, graph) values ($1, $2, $3) returning id`,
-          [aid, v, JSON.stringify(graph)],
-        )
-        await q.query(`update automations set live_version_id = $2, status = 'live' where id = $1`, [aid, ver.id])
-        // still waiting for the "next post" with the same scope: keep the post already assigned
-        const [prev] = await q.query<{ post_scope: string; media_id: string | null; armed_at: Date | null }>(
-          `select post_scope, media_id, armed_at from triggers where automation_id = $1 order by created_at limit 1`,
-          [aid],
-        )
-        await q.query(`delete from triggers where automation_id = $1`, [aid])
-        const keepNext = trigger.post_scope === "next" && prev?.post_scope === "next"
-        await q.query(
-          `insert into triggers (automation_id, ig_account_id, type, post_scope, media_id, media_ids, keywords_include,
-             keywords_exclude, match, public_replies, is_active, armed_at)
-           values ($1, $2, 'comment', $3, $4, $5, $6, $7, $8, $9, true, $10)`,
-          [
-            aid,
-            w.accountId,
-            trigger.post_scope,
-            keepNext ? prev.media_id : null,
-            trigger.media_ids,
-            trigger.keywords_include,
-            trigger.keywords_exclude,
-            trigger.match,
-            trigger.public_replies,
-            trigger.post_scope === "next" ? (keepNext && prev.armed_at ? prev.armed_at : new Date()) : null,
-          ],
-        )
+        await publishGraph(q, aid!, w.accountId, graph, trigger)
       }
       return aid!
     })
     return { ok: true, id: savedId, warnings: publish ? await conflicts(db, savedId, locale) : [] }
   } catch (e) {
+    if ((e as Error).message === "VISUAL_ONLY") return { ok: false, issues: [{ field: "name", message: t.errVisualOnly }] }
     if ((e as Error).message === "NOT_FOUND") return { ok: false, issues: [{ field: "name", message: t.errNotFound }] }
     if (isUnique(e, "one_armed_next_post")) {
       return {
