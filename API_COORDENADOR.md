@@ -29,6 +29,7 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `POST /agents/{id}/link` e `/unlink` | **feito** (fase B) |
 | `POST /agents/{id}/triggers`, `PATCH` e `DELETE /agents/{id}/triggers/{triggerId}` | **feito** (fase C2) |
 | `POST /automations`, `PATCH /automations/{id}`, `POST /automations/{id}/activate`, `/pause`, `/test` | **feito** (fase C3) |
+| `GET /automations/{id}/flow`, `POST /automations/{id}/flow`, `POST /automations/{id}/flow/activate` | **feito** (fluxo visual com condições) |
 | `POST /contacts/{id}/send`, `POST /comments/{id}/reply` | **feito** (fase D) |
 | `GET /crm/pipeline`, `GET /contacts/{id}/timeline`, `GET /activity` | **feito** (fase E, leitura) |
 | `POST /contacts/{id}/card`, `POST /contacts/{id}/tags` | **feito** (fase E, escrita aprovada pelo dono em 04/12) |
@@ -284,6 +285,41 @@ name, isThis } | null, messages, publicReply, missingToActivate }`. `reasons`: `
 `excluded_keyword`, `other_post`, `post_required`, `next_post_only`. `wouldAnswer` segue a
 mesma prioridade do motor (post antes de global, palavra antes de "qualquer comentário", a mais
 antiga antes), contando só as automações ativas da mesma conta.
+
+## Fluxo visual das automações (condições e ramificações)
+
+O editor visual do Plugchat desenha o fluxo como um grafo `{ start, nodes }`. O Coordenador lê e
+edita o mesmo grafo, **sempre em rascunho**; ativar continua exigindo o sim do dono.
+
+### `GET /automations/{id}/flow`
+Aceito com chave só leitura. `{ automationId, accountId, name, status, mode: form|visual, hasDraft,
+graph, trigger, canActivate, issues: [{ level: error|warning, code, nodeId, detail }] }`. O `graph` é
+o rascunho; sem rascunho, o que está no ar; sem nenhum, o que o formulário montaria.
+
+### `POST /automations/{id}/flow`
+Corpo `{ graph }` e nada mais. Grava só o rascunho (`draft_graph`): o que está no ar não muda e nada
+é enviado. Um rascunho pela metade pode ser salvo; a resposta mostra `issues` e `canActivate`.
+Salvar passa a automação para `mode: visual`: o formulário e `PATCH /automations/{id}` deixam de
+poder editá-la até o dono voltar ao formulário no painel (isso descarta o rascunho). Numa
+automação ativa a resposta traz `pendingChanges: true`. Textos que prometem resultado, diagnosticam
+ou dão ordem à IA: `422 forbidden_content`. Forma inválida: `422 validation`.
+
+Tipos de nó (cada um com `id` único de até 40 caracteres `[A-Za-z0-9_-]` e `pos: {x, y}` opcional; o
+nó `"end"` é o fim, não precisa existir):
+- `send_message`: `text` (até 640), `buttons` (até 3: `{ id, type: postback|url|profile, title (até 20), next?, url? }`; o `next` de um `postback` é para onde vai quando a pessoa toca), `next` (só vale sem botões de resposta), `handoff: true` passa a conversa para a equipe depois de enviar, `private_reply: true` só no primeiro nó (resposta privada ao comentário).
+- `check_follow`: `{ yes, no }` pelo "a pessoa segue a conta?".
+- `condition`: `{ condition, yes, no }`. `condition` é um de `{ kind: "has_field", field: name|phone|email }`, `{ kind: "has_tag", tag }`, `{ kind: "origin", channels: [instagram_comment|instagram_dm|instagram_story|facebook_comment|facebook_dm|whatsapp|threads|manual] }`, `{ kind: "office_hours", days: [0-6], start: "HH:MM", end: "HH:MM" }` (fuso do dono). Tudo dentro da conta da automação.
+- `collect`: `{ text, fields, retry_text, labels, max_asks, next }` pede dados e espera a resposta.
+
+Regras para ativar (erros em `issues`): `start` existe, todo destino existe (ou é `"end"`), sem texto
+vazio, botões com título e link válidos, condição completa e nenhum laço só de condições/checagens.
+Nó que ninguém alcança é só aviso.
+
+### `POST /automations/{id}/flow/activate`
+Corpo `{ confirmedByOwner: true }` (e `acceptConflicts: true` se o dono aceitar o aviso de conflito,
+como em `/activate`). Valida, publica uma versão nova com o gatilho do formulário e liga. Sem
+rascunho: `409 no_draft`. Com erro: `422 incomplete` com `issues`. Conversas em andamento terminam
+na versão antiga. `POST /automations/{id}/activate` numa automação visual faz o mesmo.
 
 ## Fase D — envio (escrita, sempre com o sim do dono)
 

@@ -32,6 +32,7 @@ import { publishNow } from "./posts-publish"
 import type { FacebookPublisher } from "./facebook-publish"
 import { accountPostRead, accountPostsRead, approvePostApi, cancelScheduleApi, createPostApi, schedulePostApi, deletePostApi, switchesPatchApi, switchesRead } from "./coordinator-posts"
 import { activityRead, contactTimelineRead, pipelineRead } from "./coordinator-crm"
+import { flowActivateApi, flowReadApi, flowSaveApi } from "./coordinator-flow"
 import { changeTagsApi, moveCardApi } from "./coordinator-crm-write"
 import { activateAutomationApi, createAutomationApi, pauseAutomationApi, testAutomationApi, updateAutomationApi } from "./coordinator-automations"
 import type { Db } from "./db"
@@ -253,6 +254,9 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   // phase C3 (automations: born drafts; activating needs the owner's yes; test sends nothing): see coordinator-automations.ts
   if (post && a === "automations" && !b) return createAutomationApi(db, actor, req.body)
   if (req.method === "PATCH" && a === "automations" && b && !c) return updateAutomationApi(db, actor, b, req.body)
+  if (get && a === "automations" && b && c === "flow" && req.path.length === 3) return flowReadApi(db, userId, b)
+  if (post && a === "automations" && b && c === "flow" && req.path.length === 3) return flowSaveApi(db, actor, b, req.body)
+  if (post && a === "automations" && b && c === "flow" && req.path[3] === "activate" && req.path.length === 4) return flowActivateApi(db, actor, b, req.body)
   if (post && a === "automations" && b && c === "activate" && req.path.length === 3) return activateAutomationApi(db, actor, b, req.body)
   if (post && a === "automations" && b && c === "pause" && req.path.length === 3) return pauseAutomationApi(db, actor, b)
   if (post && a === "automations" && b && c === "test" && req.path.length === 3) return testAutomationApi(db, userId, b, req.body)

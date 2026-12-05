@@ -20,6 +20,8 @@ import { findConflicts, loadWizard, saveAutomation, setAutomationLive } from "./
 import { compileWizard } from "./engine/compile"
 import { textMatches, triggerRank } from "./engine/engine"
 import { automationDetailRead } from "./coordinator-read"
+import { loadFlow } from "./flow-draft"
+import { flowActivateApi } from "./coordinator-flow"
 import { audit, fail, isRes, needsOwner, object, type Actor, type Res } from "./coordinator-agents"
 
 const UUID = /^[0-9a-f-]{36}$/i
@@ -143,7 +145,7 @@ async function accountOf(db: Db, userId: string, raw: unknown): Promise<{ id: st
   return { id: acc.id }
 }
 
-async function automationOr(db: Db, userId: string, id: string): Promise<{ wizard: Wizard; status: string; liveVersion: boolean } | Res> {
+async function automationOr(db: Db, userId: string, id: string): Promise<{ wizard: Wizard; status: string; kind: string; liveVersion: boolean } | Res> {
   if (!UUID.test(id)) return fail(404, "not_found", "automation not found")
   const w = await loadWizard(db, userId, id)
   if (!w) {
@@ -211,6 +213,8 @@ export async function updateAutomationApi(db: Db, a: Actor, id: string, raw: unk
 export async function activateAutomationApi(db: Db, a: Actor, id: string, raw: unknown): Promise<Res> {
   const cur = await automationOr(db, a.userId, id)
   if (isRes(cur)) return cur
+  // drawn in the visual editor: the flow has its own activation, same rules
+  if (cur.kind === "flow") return flowActivateApi(db, a, id, raw)
   const b = object(raw) ?? {}
   if (b.confirmedByOwner !== true) return needsOwner(["activating an automation (it starts sending DMs)"])
   const issues = issuesOf(cur.wizard)
@@ -249,6 +253,11 @@ export async function testAutomationApi(db: Db, userId: string, id: string, raw:
   const postId = typeof b.postId === "string" ? b.postId : null
   const w = cur.wizard
   const { trigger } = compileWizard(w, "pt")
+  // drawn in the visual editor: show the draft's (else the live) messages, by step; nothing is sent
+  const flow = cur.kind === "flow" ? await loadFlow(db, userId, id, "pt") : null
+  const flowMessages = flow
+    ? flow.graph.nodes.flatMap((n) => (n.type === "send_message" ? [{ nodeId: n.id, text: n.text, buttons: (n.buttons ?? []).map((x) => x.title) }] : []))
+    : null
   const reasons: string[] = []
   if (!textMatches(trigger, b.commentText)) {
     reasons.push(trigger.keywords_exclude.some((k) => matchesKeyword(String(b.commentText), k)) ? "excluded_keyword" : "no_keyword")
@@ -284,7 +293,7 @@ export async function testAutomationApi(db: Db, userId: string, id: string, raw:
       fires,
       reasons,
       wouldAnswer: winner ? { automationId: winner.automation_id, name: winner.name, isThis: winner.self } : null,
-      messages: fires ? previewMessages(w, "pt") : [],
+      messages: fires ? (flowMessages ?? previewMessages(w, "pt")) : [],
       publicReply: fires && w.publicReplies.on ? w.publicReplies.texts : [],
       missingToActivate: issuesOf(w),
     },
