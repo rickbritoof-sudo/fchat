@@ -27,7 +27,13 @@ export type FlowLabels = {
 
 type Data = { node: GraphNode | null; kind: "trigger" | "end" | "node"; labels: FlowLabels }
 
-const cardBase = "w-[260px] rounded-md bg-card p-4 text-sm shadow-card ring-1 ring-black/5"
+const cardBase = "w-[260px] rounded-2xl bg-card p-4 text-sm shadow-card"
+
+// Icon in a pastel circle, color by step kind (see DESIGN.md): trigger blue, condition yellow, action green
+const TONE = { trigger: "bg-[#E6EBFE] text-[#1F34B0]", condition: "bg-[#FBF0C4] text-[#6B5200]", action: "bg-[#DDF3E8] text-[#0F5C38]" }
+function Step({ tone, children }: { tone: keyof typeof TONE; children: React.ReactNode }) {
+  return <span className={`grid size-7 shrink-0 place-items-center rounded-full [&_svg]:size-4 ${TONE[tone]}`}>{children}</span>
+}
 
 function FlowNode({ data }: NodeProps<Node<Data>>) {
   const { node, kind, labels } = data
@@ -48,10 +54,13 @@ function FlowNode({ data }: NodeProps<Node<Data>>) {
   )
   if (kind === "trigger") {
     return (
-      <div className={`${cardBase} bg-foreground text-background`}>
+      <div className={cardBase}>
         {handles}
-        <div className="flex items-center gap-2 text-xs font-medium opacity-70">
-          <ZapIcon className="size-4" aria-hidden /> {labels.trigger}
+        <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+          <Step tone="trigger">
+            <ZapIcon aria-hidden />
+          </Step>{" "}
+          {labels.trigger}
         </div>
         <p className="mt-2 font-medium">{labels.triggerText}</p>
       </div>
@@ -59,7 +68,7 @@ function FlowNode({ data }: NodeProps<Node<Data>>) {
   }
   if (kind === "end") {
     return (
-      <div className="flex w-[140px] items-center justify-center gap-2 rounded-full bg-card px-4 py-2 text-xs font-medium text-muted-foreground shadow-card ring-1 ring-black/5">
+      <div className="flex w-[140px] items-center justify-center gap-2 rounded-full bg-card px-4 py-2 text-xs font-medium text-muted-foreground shadow-card">
         {handles}
         <FlagIcon className="size-4" aria-hidden /> {labels.end}
       </div>
@@ -71,10 +80,13 @@ function FlowNode({ data }: NodeProps<Node<Data>>) {
       <div className={`${cardBase} text-center`}>
         {handles}
         <div className="flex items-center justify-center gap-2 font-medium">
-          <UserCheckIcon className="size-4" aria-hidden /> {labels.followCheck}
+          <Step tone="condition">
+            <UserCheckIcon aria-hidden />
+          </Step>{" "}
+          {labels.followCheck}
         </div>
         <div className="mt-3 flex justify-center gap-2 text-xs font-medium">
-          <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-800">{labels.yes}</span>
+          <span className="rounded-full bg-[#DDF3E8] px-3 py-1 text-[#0F5C38]">{labels.yes}</span>
           <span className="rounded-full bg-muted px-3 py-1">{labels.no}</span>
         </div>
       </div>
@@ -85,7 +97,10 @@ function FlowNode({ data }: NodeProps<Node<Data>>) {
       <div className={cardBase}>
         {handles}
         <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-          <ListChecksIcon className="size-4" aria-hidden /> {labels.collect}
+          <Step tone="action">
+            <ListChecksIcon aria-hidden />
+          </Step>{" "}
+          {labels.collect}
         </div>
         <p className="mt-2 line-clamp-3 whitespace-pre-wrap">{node.text}</p>
         <div className="mt-2 flex flex-wrap gap-1.5">
@@ -102,7 +117,10 @@ function FlowNode({ data }: NodeProps<Node<Data>>) {
     <div className={cardBase}>
       {handles}
       <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-        <MessageCircleIcon className="size-4" aria-hidden /> {labels.nodeNames[node.id] ?? node.id}
+        <Step tone="action">
+          <MessageCircleIcon aria-hidden />
+        </Step>{" "}
+        {labels.nodeNames[node.id] ?? node.id}
       </div>
       <p className="mt-2 line-clamp-4 whitespace-pre-wrap">{node.text}</p>
       {node.buttons?.length ? (
@@ -154,7 +172,7 @@ export function FlowCanvas({ view, labels, height = 520 }: { view: FlowView; lab
   }, [view, labels])
 
   return (
-    <div className="overflow-hidden rounded-lg bg-muted/60" style={{ height }}>
+    <div className="overflow-hidden rounded-2xl bg-muted/60" style={{ height }}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -166,7 +184,7 @@ export function FlowCanvas({ view, labels, height = 520 }: { view: FlowView; lab
         elementsSelectable={false}
         proOptions={{ hideAttribution: true }}
       >
-        <Background gap={22} size={1} color="#cbd5e1" />
+        <Background gap={22} size={1} color="#d3d3ce" />
       </ReactFlow>
     </div>
   )
