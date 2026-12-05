@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { Suspense } from "react"
-import { ImageIcon } from "lucide-react"
+import { ImageIcon, MessageCircleIcon, UsersIcon } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Banner, EmptyState } from "@/components/mc/feedback"
 import { Page, PageHeader } from "@/components/mc/page-header"
@@ -12,13 +12,14 @@ import { getT, pageTitle } from "@/server/i18n"
 import { requireUser } from "@/server/session"
 import { listPosts, POST_STATUSES, postView, previewCaption, type PostStatus, type PostView } from "@/server/social-posts"
 import { COORDINATOR_TZ } from "@/server/coordinator"
+import { loadFeed } from "@/server/post-feed"
 import { canPublishToPage } from "@/server/facebook-publish"
 import { getSwitches, SWITCH_MODULES } from "@/server/switches"
 import { ApproveButton, CancelScheduleButton, DeleteButton, ScheduleForm, PublishButton, NewDraftForm, Switches } from "./posts-client"
 
 export const generateMetadata = pageTitle((t) => t.posts.title)
 
-type Params = { a?: string; s?: string }
+type Params = { a?: string; s?: string; v?: string; after?: string }
 
 const BADGE: Record<PostStatus, Status> = { draft: "draft", approved: "new", scheduled: "stopped", published: "live", failed: "error", publishing: "stopped" }
 
@@ -70,14 +71,16 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
   const noPermission = account.platform === "facebook" && !canPublishToPage(account.scopes)
   const sw = await getSwitches(db, account.id)
   const swState = Object.fromEntries(SWITCH_MODULES.map((m) => [m, sw[m].enabled])) as Record<(typeof SWITCH_MODULES)[number], boolean>
-  const link = (s: PostStatus | null) => `/posts?a=${account.id}${s ? `&s=${s}` : ""}`
+  const link = (s: PostStatus | null) => `/posts?a=${account.id}&v=panel${s ? `&s=${s}` : ""}`
+  const view = p.v === "panel" ? "panel" : "feed"
+  const feed = view === "feed" ? await loadFeed(db, user.id, account.id, p.after) : null
   const pill = (active: boolean) => cn("rounded-full border px-3 py-1 text-sm hover:bg-muted", active && "border-primary bg-primary text-primary-foreground hover:bg-primary-hover")
   return (
     <div className="grid gap-4">
       {accounts.length > 1 && (
         <nav className="flex flex-wrap gap-1" aria-label={t.posts.title}>
           {accounts.map((a) => (
-            <Link key={a.id} href={`/posts?a=${a.id}`} aria-current={a.id === account.id ? "page" : undefined} className={pill(a.id === account.id)}>
+            <Link key={a.id} href={`/posts?a=${a.id}${p.v === "panel" ? "&v=panel" : ""}`} aria-current={a.id === account.id ? "page" : undefined} className={pill(a.id === account.id)}>
               @{a.username} <span className="text-xs opacity-70">{a.platform === "facebook" ? "Facebook" : a.platform === "whatsapp" ? "WhatsApp" : "Instagram"}</span>
             </Link>
           ))}
@@ -96,6 +99,82 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
           {t.posts.noPublishPermissionHint}
         </Banner>
       )}
+      <nav className="inline-flex w-fit rounded-full bg-muted p-1" aria-label={t.posts.title}>
+        {(["feed", "panel"] as const).map((v) => (
+          <Link
+            key={v}
+            href={`/posts?a=${account.id}${v === "panel" ? "&v=panel" : ""}`}
+            aria-current={view === v ? "page" : undefined}
+            className={cn("rounded-full px-4 py-1.5 text-sm font-medium", view === v ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}
+          >
+            {v === "feed" ? t.posts.tabFeed : t.posts.tabPanel}
+          </Link>
+        ))}
+      </nav>
+      {view === "feed" && feed && (
+        <>
+          {!feed.ok ? (
+            <Banner tone="warning" title={t.posts.feedError}>
+              {feed.error === "account" ? t.posts.feedErrorAccount : feed.error}
+            </Banner>
+          ) : !feed.items.length ? (
+            <EmptyState icon={ImageIcon} illustration="person" title={t.posts.tabFeed} description={t.posts.feedEmpty} />
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">{t.posts.feedHint}</p>
+              <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+                {feed.items.map((it) => (
+                  <li key={it.id} className="grid content-start gap-2 rounded-2xl bg-card p-2 shadow-card">
+                    <div className="relative aspect-square overflow-hidden rounded-xl bg-muted">
+                      {it.thumbnail && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={it.thumbnail} alt="" className="size-full object-cover" loading="lazy" referrerPolicy="no-referrer" />
+                      )}
+                      <span className="absolute top-2 right-2 rounded-full bg-background/90 px-2 py-0.5 text-xs font-medium">{t.posts[`feedKind_${it.kind}`]}</span>
+                    </div>
+                    <div className="grid gap-1.5 px-1 pb-1">
+                      <p className="line-clamp-2 text-sm font-medium">{it.caption || t.posts.feedNoCaption}</p>
+                      <p className="text-xs text-muted-foreground">{new Date(it.timestamp).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</p>
+                      <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
+                        <span className="inline-flex items-center gap-1" title={t.posts.feedComments}>
+                          <MessageCircleIcon className="size-3.5" aria-hidden /> {it.stat.comments}
+                        </span>
+                        <span className="inline-flex items-center gap-1" title={t.posts.feedContacts}>
+                          <UsersIcon className="size-3.5" aria-hidden /> {it.stat.contacts}
+                        </span>
+                        <span className="rounded-full bg-[#DDF3E8] px-2 py-0.5 font-medium text-[#0F5C38]" title={t.posts.feedLeadsHint}>
+                          {fmt(t.posts.feedLeads, { n: it.stat.leads })}
+                        </span>
+                      </p>
+                      {it.stat.automations.length > 0 && (
+                        <p className="flex flex-wrap gap-1">
+                          {it.stat.automations.map((n) => (
+                            <span key={n} className="truncate rounded-full bg-[#E6EBFE] px-2 py-0.5 text-xs text-[#1F34B0]">
+                              {n}
+                            </span>
+                          ))}
+                        </p>
+                      )}
+                      {it.permalink && (
+                        <a href={it.permalink} target="_blank" rel="noreferrer" className="text-xs underline">
+                          {t.posts.viewOnInstagram}
+                        </a>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {feed.after && (
+                <Link href={`/posts?a=${account.id}&after=${encodeURIComponent(feed.after)}`} className="w-fit rounded-full bg-muted px-4 py-2 text-sm font-medium hover:bg-accent">
+                  {t.posts.feedMore}
+                </Link>
+              )}
+            </>
+          )}
+        </>
+      )}
+      {view === "panel" && (
+        <>
       <Switches accountId={account.id} state={swState} isPage={account.platform === "facebook"} />
       <div>
         <NewDraftForm accountId={account.id} platform={account.platform} />
@@ -148,6 +227,8 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
               </li>
             ))}
           </ul>
+        </>
+      )}
         </>
       )}
     </div>
