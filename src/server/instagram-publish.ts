@@ -1,7 +1,7 @@
 // Instagram content publishing (Graph API), two steps: create a media container, then
 // publish it. Works for both kinds of Instagram account Plugchat connects:
 // "instagram_fb" (Facebook login, graph.facebook.com) and "instagram" (Instagram login,
-// graph.instagram.com). The Facebook Page kind has its own flow (phase 5).
+// graph.instagram.com). The Facebook Page kind has its own flow (facebook-publish.ts).
 
 import { env } from "./env"
 import { IgError } from "./instagram"
@@ -57,5 +57,5 @@ export function httpPublisher(platform: string, apiVersion: string, fetchImpl: t
 
 export const publisherFor = (platform: string): InstagramPublisher => httpPublisher(platform, env.apiVersion())
 
-/** Platforms this publisher serves (the Facebook Page kind comes in phase 5). */
-export const publishesVia = (platform: string) => platform === "instagram" || platform === "instagram_fb"
+/** Account kinds that publish posts: Instagram here, Facebook Pages in facebook-publish.ts. */
+export const publishesVia = (platform: string): boolean => platform === "instagram" || platform === "instagram_fb" || platform === "facebook"

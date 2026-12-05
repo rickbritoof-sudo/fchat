@@ -46,22 +46,35 @@ function cleanHashtags(raw: unknown): string | WriteError {
   return tags.join(" ")
 }
 
-export function validatePost(raw: unknown, now = new Date()): { ok: true; value: PostInput } | WriteError {
+/** Kinds of post each kind of account takes. A text post exists only on Facebook Pages; a carousel only on Instagram. */
+export const TYPES_BY_PLATFORM: Record<"instagram" | "facebook", readonly string[]> = {
+  instagram: ["image", "video", "reel", "carousel"],
+  facebook: ["text", "image", "video", "reel"],
+}
+const FB_CAPTION_MAX = 63206 // a Page post's text limit
+const FB_IMAGE_EXT = ["jpg", "jpeg", "png", "gif"]
+
+export function validatePost(raw: unknown, now = new Date(), platform: string = "instagram"): { ok: true; value: PostInput } | WriteError {
+  const fb = platform === "facebook"
   const b = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null
   if (!b) return bad("the body is a JSON object")
   if (typeof b.type !== "string" || !(POST_TYPES as readonly string[]).includes(b.type)) return bad(`type is one of ${POST_TYPES.join(", ")}`)
   const type = b.type
+  if (!TYPES_BY_PLATFORM[fb ? "facebook" : "instagram"].includes(type)) return bad(`a ${fb ? "Facebook Page" : "Instagram"} account takes: ${TYPES_BY_PLATFORM[fb ? "facebook" : "instagram"].join(", ")}`)
+  const captionMax = fb ? FB_CAPTION_MAX : CAPTION_MAX
   const urls = Array.isArray(b.mediaUrls) ? b.mediaUrls : typeof b.mediaUrl === "string" ? [b.mediaUrl] : null
-  if (!urls || !urls.length) return bad("mediaUrls is required: public https links of the image or video (files are never uploaded here)")
+  if (type === "text") {
+    if (urls && urls.length) return bad("a text post has no media")
+  } else if (!urls || !urls.length) return bad("mediaUrls is required: public https links of the image or video (files are never uploaded here)")
   const need = type === "carousel" ? null : 1
-  if (need && urls.length !== need) return bad(`a ${type} has exactly one media link`)
-  if (type === "carousel" && (urls.length < CAROUSEL_MIN || urls.length > CAROUSEL_MAX)) return bad(`a carousel has ${CAROUSEL_MIN} to ${CAROUSEL_MAX} items`)
+  if (need && urls && urls.length !== need) return bad(`a ${type} has exactly one media link`)
+  if (type === "carousel" && urls && (urls.length < CAROUSEL_MIN || urls.length > CAROUSEL_MAX)) return bad(`a carousel has ${CAROUSEL_MIN} to ${CAROUSEL_MAX} items`)
   const clean: string[] = []
-  for (const [i, raw1] of urls.entries()) {
+  for (const [i, raw1] of (urls ?? []).entries()) {
     const u = publicUrl(raw1)
     if (!u) return bad(`media ${i + 1} is not a public https link`)
     const ext = extOf(u)
-    const allowed = type === "image" ? IMAGE_EXT : type === "video" || type === "reel" ? VIDEO_EXT : [...IMAGE_EXT, ...VIDEO_EXT]
+    const allowed = type === "image" ? (fb ? FB_IMAGE_EXT : IMAGE_EXT) : type === "video" || type === "reel" ? VIDEO_EXT : [...IMAGE_EXT, ...VIDEO_EXT]
     if (ext && !allowed.includes(ext)) return bad(`media ${i + 1}: .${ext} is not accepted for a ${type} (use ${allowed.join(", ")})`)
     clean.push(u.toString())
   }
@@ -69,7 +82,8 @@ export function validatePost(raw: unknown, now = new Date()): { ok: true; value:
   if (typeof caption !== "string") return bad("caption is a text")
   const hashtags = cleanHashtags(b.hashtags)
   if (typeof hashtags !== "string") return hashtags
-  if ([caption.trim(), hashtags].filter(Boolean).join("\n\n").length > CAPTION_MAX) return bad(`caption and hashtags together are at most ${CAPTION_MAX} characters`)
+  if (type === "text" && !caption.trim() && !hashtags) return bad("a text post needs a caption (the text of the post)")
+  if ([caption.trim(), hashtags].filter(Boolean).join("\n\n").length > captionMax) return bad(`caption and hashtags together are at most ${captionMax} characters`)
   if ((caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).length + (hashtags ? hashtags.split(" ").length : 0) > HASHTAGS_MAX) return bad(`at most ${HASHTAGS_MAX} hashtags in total`)
   let firstComment: string | null = null
   if (b.firstComment != null && b.firstComment !== "") {
@@ -93,7 +107,9 @@ const auditView = (p: PostRow) => ({ status: p.status, type: p.type, media: p.me
  * approves and the schedule step runs (phase 4).
  */
 export async function createDraft(db: Db, actor: Actor, accountId: string, raw: unknown, o: { createdBy: "panel" | "coordinator"; now?: Date }) {
-  const v = validatePost(raw, o.now)
+  const [acc] = await db.query<{ platform: string }>(`select platform from ig_accounts where id = $1 and user_id = $2`, [accountId, actor.userId])
+  if (!acc) return bad("account not found", "not_found", 404)
+  const v = validatePost(raw, o.now, acc.platform)
   if (!v.ok) return v
   const i = v.value
   const [row] = await db.query<{ id: string }>(

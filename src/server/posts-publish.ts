@@ -12,6 +12,7 @@ import { decrypt } from "./crypto"
 import { audit, type Actor } from "./coordinator-agents"
 import { IgError } from "./instagram"
 import { publishesVia, RATE_LIMIT_CODES, type InstagramPublisher } from "./instagram-publish"
+import { canPublishToPage, FB_DAILY_API_POSTS, facebookPublisher, type FacebookPublisher } from "./facebook-publish"
 import { publishGate } from "./switches"
 import { getPost, postView, previewCaption, type PostRow } from "./social-posts"
 
@@ -19,6 +20,8 @@ export type PublishDeps = {
   db: Db
   encKey: string
   publisherFor: (platform: string) => InstagramPublisher
+  /** Facebook Page publisher (tests pass a fake). */
+  facebookPublisher?: FacebookPublisher
   /** Longest wait for Meta to process media inside one call. Tests shorten it. */
   waitMs?: number
   pollMs?: number
@@ -70,6 +73,48 @@ async function buildContainer(d: PublishDeps, pub: InstagramPublisher, token: st
   return (await pub.createContainer(token, igUserId, { media_type: "CAROUSEL", children: children.join(","), ...(caption ? { caption } : {}) })).id
 }
 
+export const MISSING_PERMISSION = "this Page has no permission to publish: the owner reconnects it in Conectar cuentas and keeps pages_manage_posts ticked (nothing was sent)"
+
+async function waitReel(d: PublishDeps, fb: FacebookPublisher, token: string, videoId: string) {
+  const sleep = d.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)))
+  const deadline = Date.now() + (d.waitMs ?? 40_000)
+  for (;;) {
+    const s = await fb.reelStatus(token, videoId)
+    if (s.status === "ready") return
+    if (s.status === "error") throw new MetaRejected(`Facebook could not process the Reel${s.detail ? `: ${s.detail}` : ""}`)
+    if (Date.now() >= deadline) throw new Processing()
+    await sleep(d.pollMs ?? 4000)
+  }
+}
+
+/** The Page flows (see facebook-publish.ts). A Reel keeps "fb:<video id>[:done]" in container_id to resume without redoing a phase. */
+async function sendToPage(d: PublishDeps, fb: FacebookPublisher, token: string, pageId: string, p: PostRow, caption: string, saved: string | null): Promise<{ mediaId: string; permalink: string | null }> {
+  const [url] = p.media_urls
+  let mediaId: string
+  if (p.type === "text") mediaId = (await fb.publishText(token, pageId, caption)).id
+  else if (p.type === "image") {
+    const r = await fb.publishPhoto(token, pageId, url, caption)
+    mediaId = r.postId ?? r.id
+  } else if (p.type === "video") mediaId = (await fb.publishVideo(token, pageId, url, caption)).id
+  else if (p.type === "reel") {
+    let ref = saved?.startsWith("fb:") ? saved : null
+    if (!ref || !ref.endsWith(":done")) {
+      let videoId = ref ? ref.slice(3) : null
+      if (!videoId) {
+        videoId = (await fb.reelStart(token, pageId)).videoId
+        await d.db.query(`update social_posts set container_id = $2 where id = $1`, [p.id, `fb:${videoId}`])
+      }
+      await fb.reelUpload(token, videoId, url)
+      await fb.reelFinish(token, pageId, videoId, caption)
+      ref = `fb:${videoId}:done`
+      await d.db.query(`update social_posts set container_id = $2 where id = $1`, [p.id, ref])
+    }
+    mediaId = ref.slice(3, -":done".length)
+    await waitReel(d, fb, token, mediaId) // never reports a Reel that is still processing as published
+  } else throw new MetaRejected(`a Facebook Page does not publish a ${p.type} post`)
+  return { mediaId, permalink: await fb.permalink(token, mediaId) }
+}
+
 const attempt = (db: Db, postId: string, ok: boolean, error?: string) => db.query(`insert into social_post_attempts (post_id, ok, error) values ($1, $2, $3)`, [postId, ok, error ?? null])
 
 /**
@@ -78,8 +123,8 @@ const attempt = (db: Db, postId: string, ok: boolean, error?: string) => db.quer
  */
 export async function publishNow(d: PublishDeps, actor: Actor, accountId: string, postId: string): Promise<PublishResult> {
   const { db } = d
-  const [acc] = await db.query<{ id: string; platform: string; ig_user_id: string; status: string; access_token_enc: Uint8Array }>(
-    `select id, platform, ig_user_id, status, access_token_enc from ig_accounts where id = $1 and user_id = $2`,
+  const [acc] = await db.query<{ id: string; platform: string; ig_user_id: string; status: string; access_token_enc: Uint8Array; scopes: string[] }>(
+    `select id, platform, ig_user_id, status, access_token_enc, scopes from ig_accounts where id = $1 and user_id = $2`,
     [accountId, actor.userId],
   )
   if (!acc) return fail(404, "not_found", "account not found")
@@ -93,18 +138,28 @@ export async function publishNow(d: PublishDeps, actor: Actor, accountId: string
   // the switches, before any call to Meta
   const gate = await publishGate(db, acc.id, "post")
   if (gate) return fail(422, gate.code, gate.message)
-  if (!publishesVia(acc.platform)) return fail(422, "unsupported_platform", "this account kind does not publish posts yet (Facebook Pages come in a later phase)")
+  if (!publishesVia(acc.platform)) return fail(422, "unsupported_platform", "this account kind does not publish posts")
+  const page = acc.platform === "facebook"
+  // a Page without the publishing permission is shown as such and nothing is sent
+  if (page && !canPublishToPage(acc.scopes)) return fail(422, "missing_permission", MISSING_PERMISSION)
   if (acc.status !== "ok") return fail(409, "account_not_ok", `the account is ${acc.status}; reconnect it in the dashboard`)
 
-  const pub = d.publisherFor(acc.platform)
   const token = decrypt(acc.access_token_enc, d.encKey)
+  const pub = page ? null : d.publisherFor(acc.platform)
+  const fbPub = page ? (d.facebookPublisher ?? facebookPublisher()) : null
 
   // Meta's own publishing limit: stop before sending, keep the post as it is
-  try {
-    const q = await pub.quota(token, acc.ig_user_id)
-    if (q && q.used >= q.total) return fail(429, "rate_limited", `Instagram's publishing limit for this account is used up (${q.used}/${q.total}); try again later`, { "Retry-After": String(q.windowSeconds) })
-  } catch {
-    /* the limit lookup is advisory: the publish call below still reports a limit */
+  if (page) {
+    // 30 API-published posts per Page in 24 hours: we count ours
+    const [{ n }] = await db.query<{ n: number }>(`select count(*)::int n from social_posts where ig_account_id = $1 and status = 'published' and published_at > now() - interval '24 hours'`, [acc.id])
+    if (n >= FB_DAILY_API_POSTS) return fail(429, "rate_limited", `Facebook allows ${FB_DAILY_API_POSTS} API-published posts per Page in 24 hours (${n} used); try again later`, { "Retry-After": "3600" })
+  } else {
+    try {
+      const q = await pub!.quota(token, acc.ig_user_id)
+      if (q && q.used >= q.total) return fail(429, "rate_limited", `Instagram's publishing limit for this account is used up (${q.used}/${q.total}); try again later`, { "Retry-After": String(q.windowSeconds) })
+    } catch {
+      /* the limit lookup is advisory: the publish call below still reports a limit */
+    }
   }
 
   const before = p.status
@@ -121,13 +176,23 @@ export async function publishNow(d: PublishDeps, actor: Actor, accountId: string
   const caption = previewCaption({ caption: p.caption, hashtags: p.hashtags })
   let containerId = p.container_id
   try {
-    if (!containerId) {
-      containerId = await buildContainer(d, pub, token, acc.ig_user_id, p, caption)
-      await db.query(`update social_posts set container_id = $2 where id = $1`, [p.id, containerId])
+    let mediaId: string
+    let permalink: string | null
+    let comment: (text: string) => Promise<unknown>
+    if (page) {
+      const r = await sendToPage(d, fbPub!, token, acc.ig_user_id, p, caption, containerId)
+      ;({ mediaId, permalink } = r)
+      comment = (text) => fbPub!.comment(token, mediaId, text)
+    } else {
+      if (!containerId) {
+        containerId = await buildContainer(d, pub!, token, acc.ig_user_id, p, caption)
+        await db.query(`update social_posts set container_id = $2 where id = $1`, [p.id, containerId])
+      }
+      await waitFinished(d, pub!, token, containerId) // never publishes a container still processing
+      mediaId = (await pub!.publish(token, acc.ig_user_id, containerId)).id
+      permalink = await pub!.permalink(token, mediaId).catch(() => null)
+      comment = (text) => pub!.comment(token, mediaId, text)
     }
-    await waitFinished(d, pub, token, containerId) // never publishes a container still processing
-    const { id: mediaId } = await pub.publish(token, acc.ig_user_id, containerId)
-    const permalink = await pub.permalink(token, mediaId).catch(() => null)
     await db.query(
       `update social_posts set status = 'published', media_id = $2, permalink = $3, published_at = now(), container_id = null, error = null, updated_at = now() where id = $1`,
       [p.id, mediaId, permalink],
@@ -135,7 +200,7 @@ export async function publishNow(d: PublishDeps, actor: Actor, accountId: string
     await attempt(db, p.id, true)
     // the owner's exact first comment, once; its failure never undoes the post
     if (p.first_comment) {
-      await pub.comment(token, mediaId, p.first_comment).catch(async (e) => attempt(db, p.id, true, `first comment not posted: ${clean(e instanceof Error ? e.message : String(e))}`))
+      await comment(p.first_comment).catch(async (e) => attempt(db, p.id, true, `first comment not posted: ${clean(e instanceof Error ? e.message : String(e))}`))
     }
     const done = (await getPost(db, actor.userId, acc.id, p.id))!
     await audit(db, actor, { action: "post.publish", targetType: "post", targetId: p.id, before: { status: before }, after: { status: "published", mediaId }, confirmed: true })

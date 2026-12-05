@@ -117,7 +117,7 @@ export function DeleteButton({ accountId, postId }: { accountId: string; postId:
   )
 }
 
-export function NewDraftForm({ accountId }: { accountId: string }) {
+export function NewDraftForm({ accountId, platform }: { accountId: string; platform: string }) {
   const { t } = useT()
   const { pending, run } = useAction()
   const [open, setOpen] = useState(false)
@@ -143,7 +143,7 @@ export function NewDraftForm({ accountId }: { accountId: string }) {
       <label className="grid gap-1 text-sm">
         {t.posts.fieldType}
         <select className="h-9 rounded-md border bg-background px-2" value={f.type} onChange={set("type")}>
-          {(["image", "video", "reel", "carousel"] as const).map((x) => (
+          {((platform === "facebook" ? ["text", "image", "video", "reel"] : ["image", "video", "reel", "carousel"]) as ("text" | "image" | "video" | "reel" | "carousel")[]).map((x) => (
             <option key={x} value={x}>
               {t.posts[`type_${x}`]}
             </option>
@@ -152,7 +152,7 @@ export function NewDraftForm({ accountId }: { accountId: string }) {
       </label>
       <label className="grid gap-1 text-sm">
         {t.posts.fieldMedia}
-        <Textarea value={f.mediaUrls} onChange={set("mediaUrls")} rows={3} placeholder="https://…/foto.jpg" required />
+        <Textarea value={f.mediaUrls} onChange={set("mediaUrls")} rows={3} placeholder="https://…/foto.jpg" required={f.type !== "text"} disabled={f.type === "text"} />
         <span className="text-xs text-muted-foreground">{t.posts.fieldMediaHint}</span>
       </label>
       <label className="grid gap-1 text-sm">

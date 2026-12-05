@@ -19,6 +19,7 @@ export const FB_SCOPES = [
   "pages_read_engagement",
   "pages_manage_engagement",
   "pages_messaging",
+  "pages_manage_posts", // publish posts, photos, videos and Reels on the Page
 ]
 
 export const FB_WEBHOOK_FIELDS = ["feed", "messages", "messaging_postbacks", "message_echoes"]
@@ -29,6 +30,8 @@ export const FB_TOKEN_SECONDS = 10 * 365 * 86400
 export function httpFacebook(apiVersion: string, fetchImpl: typeof fetch = fetch): InstagramClient & {
   listPages(userToken: string): Promise<FbPage[]>
   longLivedUserToken(appId: string, appSecret: string, shortToken: string): Promise<string>
+  /** The permissions the person really granted (they can untick some), not the ones we asked for. */
+  grantedPermissions(userToken: string): Promise<string[]>
 } {
   const base = `https://graph.facebook.com/${apiVersion}`
 
@@ -100,6 +103,10 @@ export function httpFacebook(apiVersion: string, fetchImpl: typeof fetch = fetch
     listPages: async (userToken) => {
       const r = await call<{ data?: FbPage[] }>(userToken, "GET", "me/accounts", { fields: "id,name,access_token,picture", limit: "100" })
       return r.data ?? []
+    },
+    grantedPermissions: async (userToken) => {
+      const r = await call<{ data?: { permission: string; status: string }[] }>(userToken, "GET", "me/permissions")
+      return (r.data ?? []).filter((p) => p.status === "granted").map((p) => p.permission)
     },
     longLivedUserToken: async (appId, appSecret, shortToken) => {
       const url = new URL(`${base}/oauth/access_token`)

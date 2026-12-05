@@ -6,7 +6,7 @@ import type { Db } from "./db"
 
 export const POST_STATUSES = ["draft", "approved", "scheduled", "published", "failed", "publishing"] as const
 export type PostStatus = (typeof POST_STATUSES)[number]
-export const POST_TYPES = ["image", "video", "reel", "carousel"] as const
+export const POST_TYPES = ["image", "video", "reel", "carousel", "text"] as const
 
 export type PostRow = {
   id: string
