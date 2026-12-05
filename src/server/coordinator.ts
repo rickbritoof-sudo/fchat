@@ -30,7 +30,7 @@ import { replyCommentApi, sendDmApi } from "./coordinator-send"
 import { publisherFor as realPublisher, type InstagramPublisher } from "./instagram-publish"
 import { publishNow } from "./posts-publish"
 import type { FacebookPublisher } from "./facebook-publish"
-import { accountPostRead, accountPostsRead, approvePostApi, cancelScheduleApi, createPostApi, schedulePostApi, deletePostApi, switchesPatchApi, switchesRead, threadsRepliesRead, threadsTriggersRead, threadsTriggerWrite } from "./coordinator-posts"
+import { accountPostRead, accountPostsRead, approvePostApi, cancelScheduleApi, createPostApi, schedulePostApi, deletePostApi, switchesPatchApi, switchesRead, threadsRepliesRead, threadsTriggersRead, threadsTriggerWrite, threadsAutoReplyApi } from "./coordinator-posts"
 import { activityRead, contactTimelineRead, pipelineRead } from "./coordinator-crm"
 import { flowActivateApi, flowReadApi, flowSaveApi } from "./coordinator-flow"
 import { changeTagsApi, moveCardApi } from "./coordinator-crm-write"
@@ -192,6 +192,11 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (get && a === "accounts" && b && c === "posts" && req.path.length === 3) return accountPostsRead(db, userId, b, req.query)
   if (get && a === "accounts" && b && c === "posts" && req.path.length === 4) return accountPostRead(db, userId, b, req.path[3])
   if (get && a === "accounts" && b && c === "threads" && req.path[3] === "replies" && req.path.length === 4) return threadsRepliesRead(db, userId, b, req.query)
+  if (a === "accounts" && b && c === "threads" && req.path[3] === "auto-reply") {
+    if (get && req.path.length === 4) return threadsAutoReplyApi(db, actor, b, "read", undefined)
+    if (post && req.path.length === 5 && req.path[4] === "approve") return threadsAutoReplyApi(db, actor, b, "approve", req.body)
+    if (post && req.path.length === 5 && req.path[4] === "disable") return threadsAutoReplyApi(db, actor, b, "disable", req.body)
+  }
   if (a === "accounts" && b && c === "threads" && req.path[3] === "triggers") {
     const tid = req.path[4]
     const act = req.path[5]

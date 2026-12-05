@@ -21,6 +21,8 @@ import type { InstagramPublisher } from "./instagram-publish"
 export const REPLIES_PER_HOUR = 60
 export const MAX_REPLY_AGE_HOURS = 24
 export const REPLIES_PER_CYCLE = 10
+/** The reason kept on a reply no trigger took (the auto-reply of phase 6c picks these up). */
+export const NO_TRIGGER = "no trigger matched"
 
 export type WriteError = { ok: false; status: number; code: string; message: string }
 const bad = (message: string, code = "validation", status = 422): WriteError => ({ ok: false, status, code, message })
@@ -79,7 +81,7 @@ export function validateTrigger(raw: unknown, base?: TriggerRow): { ok: true; va
   if (!name || name.length > 80) return bad("name is a text of 1 to 80 characters")
   const inc = words(pick("keywordsInclude", base?.keywords_include ?? []), "keywordsInclude")
   if (!Array.isArray(inc)) return inc
-  if (inc.length === 0) return bad("keywordsInclude needs at least one word (answering every comment is phase 6c)")
+  if (inc.length === 0) return bad("keywordsInclude needs at least one word")
   const exc = words(pick("keywordsExclude", base?.keywords_exclude ?? []), "keywordsExclude")
   if (!Array.isArray(exc)) return exc
   const scope = pick("postScope", base?.post_scope ?? "all")
@@ -209,7 +211,7 @@ export async function runThreadsTriggers(d: TriggerDeps): Promise<number> {
     for (const r of pending) {
       const t = triggers.find((x) => triggerMatches(x, r.text, r.root_post_id))
       if (!t || !r.username) {
-        await db.query(`update threads_replies set status = 'ignored', error = $2 where id = $1 and status = 'new'`, [r.id, r.username ? "no trigger matched" : "no username"])
+        await db.query(`update threads_replies set status = 'ignored', error = $2 where id = $1 and status = 'new'`, [r.id, r.username ? NO_TRIGGER : "no username"])
         continue
       }
       // hourly cap: the reply waits (stays 'new') for the next cycle

@@ -11,6 +11,7 @@ import { secrets } from "./config"
 import { httpThreads } from "./threads"
 import { pollThreadsReplies } from "./threads-replies"
 import { runThreadsTriggers } from "./threads-triggers"
+import { runThreadsAutoReplies } from "./threads-auto"
 import { httpInstagram } from "./instagram"
 import { httpFacebook } from "./facebook"
 import { httpInstagramFb } from "./instagram-fb"
@@ -107,6 +108,8 @@ export async function runCycle(opts: { expire?: boolean; refresh?: boolean } = {
   await pollThreadsReplies({ db: d.db, encKey: d.encKey, log }).catch((e) => log("threads replies failed", String(e)))
   // keyword triggers answer those replies in public (owner-approved triggers only, automation switch on)
   await runThreadsTriggers({ db: d.db, encKey: d.encKey, log }).catch((e) => log("threads triggers failed", String(e)))
+  // answer-any-reply (owner-approved per account): what no trigger took gets a short human answer after a few minutes
+  await runThreadsAutoReplies({ db: d.db, ai: d.ai, encKey: d.encKey, log }).catch((e) => log("threads auto replies failed", String(e)))
   const expired = opts.expire ? await expireStaleRuns(d.db) : 0
   if (opts.refresh) {
     await refreshTokens()

@@ -6,6 +6,7 @@ import { getActionT } from "@/server/i18n"
 import { requireUser } from "@/server/session"
 import { getDb } from "@/server/db"
 import type { Actor } from "@/server/coordinator-agents"
+import { approveAutoReply, disableAutoReply } from "@/server/threads-auto"
 import { approveTrigger, createTrigger, deleteTrigger, disableTrigger } from "@/server/threads-triggers"
 import { connectWhatsAppNumber, disconnectWhatsAppNumber } from "@/server/whatsapp/numbers"
 
@@ -120,4 +121,14 @@ export async function disableThreadsTriggerAction(accountId: string, triggerId: 
 export async function deleteThreadsTriggerAction(accountId: string, triggerId: string): Promise<ThreadsTriggerResult> {
   const { db, actor, id } = await ownerOf(accountId)
   return id ? trgDone(await deleteTrigger(db, actor, id, String(triggerId).slice(0, 40))) : { ok: false, error: "not found" }
+}
+
+/** The owner clicking "turn on" is the owner's yes to answering every reply of this profile in public. */
+export async function approveThreadsAutoReplyAction(accountId: string): Promise<ThreadsTriggerResult> {
+  const { db, actor, id } = await ownerOf(accountId)
+  return id ? trgDone(await approveAutoReply(db, actor, id)) : { ok: false, error: "not found" }
+}
+export async function disableThreadsAutoReplyAction(accountId: string): Promise<ThreadsTriggerResult> {
+  const { db, actor, id } = await ownerOf(accountId)
+  return id ? trgDone(await disableAutoReply(db, actor, id)) : { ok: false, error: "not found" }
 }
