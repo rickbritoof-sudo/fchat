@@ -127,6 +127,12 @@ export async function publishFlow(db: Db, userId: string, id: string, locale: Lo
   return { ok: true }
 }
 
+/** The trigger this automation would go live with (the form's), for the conflict check before activating. */
+export async function flowTrigger(db: Db, userId: string, id: string, locale: Locale): Promise<CompiledTrigger | null> {
+  const a = await row(db, userId, id)
+  return a ? compileWizard(wizardOf(a), locale).trigger : null
+}
+
 /** Back to the form: the drawing is discarded; what is live keeps running until the form publishes again. */
 export async function resetToForm(db: Db, userId: string, id: string): Promise<boolean> {
   const rows = await db.query(
