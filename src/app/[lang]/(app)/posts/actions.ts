@@ -5,9 +5,12 @@ import { getDb } from "@/server/db"
 import { requireUser } from "@/server/session"
 import type { Actor } from "@/server/coordinator-agents"
 import { approvePost, createDraft, deletePost } from "@/server/posts-write"
+import { publisherFor } from "@/server/instagram-publish"
+import { publishNow } from "@/server/posts-publish"
+import { secrets } from "@/server/config"
 import { setSwitch, SWITCH_MODULES, type SwitchModule } from "@/server/switches"
 
-export type Result = { ok: true } | { ok: false; error: string }
+export type Result = { ok: true; processing?: boolean } | { ok: false; error: string }
 
 /** The owner on the page. Only the owner's own accounts are reachable. */
 async function owner(accountId: string) {
@@ -51,4 +54,17 @@ export async function setSwitchAction(accountId: string, module: string, enabled
   await setSwitch(db, actor, id, module as SwitchModule, Boolean(enabled))
   refresh()
   return { ok: true }
+}
+
+/**
+ * The owner clicking "Publish now" on a post the owner approved. The same rules as the API:
+ * switches first, then Meta. Nothing is sent if publishing is off.
+ */
+export async function publishPostAction(accountId: string, postId: string): Promise<Result> {
+  const { db, actor, accountId: id } = await owner(accountId)
+  if (!id) return NOT_FOUND
+  const r = await publishNow({ db, encKey: await secrets.tokenEncKey(), publisherFor }, actor, id, String(postId).slice(0, 40))
+  refresh()
+  if (r.body.ok) return { ok: true, processing: "processing" in r.body }
+  return { ok: false, error: r.body.error.message }
 }

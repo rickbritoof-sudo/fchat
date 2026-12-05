@@ -13,13 +13,13 @@ import { requireUser } from "@/server/session"
 import { listPosts, POST_STATUSES, postView, previewCaption, type PostStatus, type PostView } from "@/server/social-posts"
 import { COORDINATOR_TZ } from "@/server/coordinator"
 import { getSwitches, SWITCH_MODULES } from "@/server/switches"
-import { ApproveButton, DeleteButton, NewDraftForm, Switches } from "./posts-client"
+import { ApproveButton, DeleteButton, PublishButton, NewDraftForm, Switches } from "./posts-client"
 
 export const generateMetadata = pageTitle((t) => t.posts.title)
 
 type Params = { a?: string; s?: string }
 
-const BADGE: Record<PostStatus, Status> = { draft: "draft", approved: "new", scheduled: "stopped", published: "live", failed: "error" }
+const BADGE: Record<PostStatus, Status> = { draft: "draft", approved: "new", scheduled: "stopped", published: "live", failed: "error", publishing: "stopped" }
 
 const when = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: COORDINATOR_TZ, dateStyle: "short", timeStyle: "short" })
 
@@ -121,6 +121,7 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
                 {post.status !== "published" && (
                   <div className="flex gap-2">
                     {post.status === "draft" && <ApproveButton accountId={account.id} postId={post.id} />}
+                    {(post.status === "approved" || post.status === "failed") && post.approvedAt && <PublishButton accountId={account.id} postId={post.id} />}
                     <DeleteButton accountId={account.id} postId={post.id} />
                   </div>
                 )}

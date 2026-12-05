@@ -34,7 +34,8 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `POST /contacts/{id}/card`, `POST /contacts/{id}/tags` | **feito** (fase E, escrita aprovada pelo dono em 04/12) |
 | `GET /accounts/{id}/posts`, `GET /accounts/{id}/posts/{postId}` | **feito** (painel de posts, fase 1, só leitura) |
 | `POST /accounts/{id}/posts`, `POST .../posts/{postId}/approve`, `DELETE .../posts/{postId}`, `GET` e `PATCH /accounts/{id}/switches` | **feito** (painel de posts, fase 2) |
-| `POST .../posts/{postId}/publish`, `/schedule`, `/cancel-schedule` | fases 3 e 4 (ainda não existem) |
+| `POST /accounts/{id}/posts/{postId}/publish` | **feito** (painel de posts, fase 3, Instagram) |
+| `POST .../posts/{postId}/schedule`, `/cancel-schedule` | fase 4 (ainda não existem) |
 | `POST /crm/sync` | não aprovado agora (só quando houver CRM externo) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
@@ -399,6 +400,19 @@ Interruptores por conta (`account_switches`; 1 conta nunca afeta outra):
 - `ads`: desligado, o Coordenador não cria nem altera anúncio da conta de anúncios vinculada a essa conta (`403 ads_disabled`). Conta de anúncios sem vínculo não tem interruptor para ler.
 - `publishing` (mestre): desligado, nada é publicado por nenhum módulo, mesmo aprovado. Em anúncios vale para ligar e para subir orçamento (`422 publishing_disabled`; aprovação pendente fica `blocked`).
 - Padrão sem registro: `automation` e `ads` ligados (comportamento de hoje); `posts` e `publishing` **desligados**. O mestre foi ligado pela migration só nas contas cujo anúncio vinculado já ligou algo ou mudou orçamento. Publicar exige mestre ligado **e** aprovação do item; `posts` também precisa estar ligado para posts. Com o mestre desligado, rascunhos continuam permitidos.
+
+### Fase 3: publicar agora (Instagram)
+**`POST /accounts/{accountId}/posts/{postId}/publish`** (chave de escrita). Ordem fixa, sem pular passo:
+1. o post é do dono, dessa conta, e **o dono já aprovou** (`approved_at`); senão `422 not_approved`.
+2. interruptores da conta, **antes de qualquer chamada à Meta**: mestre desligado → `422 publishing_disabled`; módulo posts desligado → `422 posts_disabled`. Nada é enviado e o rascunho fica.
+3. conta tem de ser Instagram (`instagram` ou `instagram_fb`; Página do Facebook → `422 unsupported_platform`, fase 5) e `status ok` (senão `409 account_not_ok`).
+4. limite de publicação da Meta (`content_publishing_limit`): estourado → `429 rate_limited` com `Retry-After`, post mantido.
+5. o post é "reservado" (`publishing`): duas chamadas nunca enviam o mesmo post (`409 publishing_in_progress`; reserva parada há mais de 10 min pode ser retomada).
+6. container → espera a Meta terminar de processar → `media_publish` → permalink → primeiro comentário (texto exato aprovado).
+Tipos: imagem (`image_url`); vídeo e Reel viram `media_type=REELS` com `video_url` (a Meta não aceita mais VIDEO no feed); carrossel: um container filho por item (`is_carousel_item`), espera todos, depois o pai `CAROUSEL`.
+Respostas: `200 { ok, published: true, post }` (com `mediaId`, `permalink`, `publishedAt`); `202 { ok, processing: true }` se a Meta ainda processa (nada publicado; o container fica guardado e a próxima chamada continua dele, sem criar outro); `429` limite da Meta (código 4, 9, 17, 32, 613), post mantido; `409 meta_login_expired` login vencido; `502 meta_error` rejeição da Meta: post vira `failed` com o motivo da Meta (sem token), conteúdo preservado, e o dono pode publicar de novo. Cada tentativa vai em `attemptsLog` e a auditoria registra `post.publish` / `post.publish_failed`. Comentário que falha não desfaz o post (fica no `attemptsLog`). Post já publicado → `409 already_published`.
+No painel, o botão "Publicar agora" aparece em post aprovado (ou falho) e segue as mesmas regras.
+O status `publishing` é novo (migration 0030): `GET .../posts?status=publishing`.
 
 ## Meta Ads — leitura e criação pausada
 

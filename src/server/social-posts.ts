@@ -4,7 +4,7 @@
 
 import type { Db } from "./db"
 
-export const POST_STATUSES = ["draft", "approved", "scheduled", "published", "failed"] as const
+export const POST_STATUSES = ["draft", "approved", "scheduled", "published", "failed", "publishing"] as const
 export type PostStatus = (typeof POST_STATUSES)[number]
 export const POST_TYPES = ["image", "video", "reel", "carousel"] as const
 
@@ -21,6 +21,8 @@ export type PostRow = {
   approved_by: string | null
   approved_at: Date | null
   attempts: number
+  container_id: string | null
+  updated_at: Date
   error: string | null
   media_id: string | null
   permalink: string | null
@@ -63,7 +65,7 @@ export function previewCaption(p: { caption: string; hashtags: string }): string
 }
 
 const COLS = `id, ig_account_id, type, media_urls, caption, hashtags, first_comment, status, scheduled_at, approved_by, approved_at,
-  attempts, error, media_id, permalink, published_at, created_by, created_at`
+  attempts, container_id, updated_at, error, media_id, permalink, published_at, created_by, created_at`
 
 export type PostCursor = { t: string; id: string }
 export const encodeCursor = (c: PostCursor) => Buffer.from(JSON.stringify(c)).toString("base64url")
