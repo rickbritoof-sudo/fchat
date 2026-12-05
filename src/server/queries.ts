@@ -10,7 +10,7 @@ export type AccountRow = {
   token_expires_at: Date
   webhooks_subscribed: boolean
   created_at: Date
-  platform: "instagram" | "facebook" | "whatsapp"
+  platform: "instagram" | "facebook" | "whatsapp" | "threads"
   /** Which AI agent answers it (null = no AI). */
   ai_agent_id: string | null
 }

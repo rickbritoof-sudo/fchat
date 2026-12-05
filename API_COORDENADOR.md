@@ -474,6 +474,17 @@ Uma Página conectada é uma conta (`platform: facebook`) e usa os **mesmos endp
 - Limite da Meta: 30 posts por API por Página em 24 h; contamos os nossos e respondemos `429` com `Retry-After` antes de enviar.
 - Primeiro comentário, falha com motivo da Meta, tentativas, auditoria, interruptores e agendamento (worker) funcionam como no Instagram.
 
+## Threads no painel de posts
+
+Plano em fases (um PR por fase, cada uma com aprovação do dono): 1 conectar a conta, 2 publicar texto e imagem, 3 vídeo, 4 vários destinos por rascunho, 5 agendamento, 6 automação no Threads (gatilhos, responder comentários, link, lead; só com o que a API do Threads oferecer).
+
+### Fase 1: conectar a conta Threads
+- Conectar contas > cartão "Threads": o dono cola o ID e a chave secreta do **app do Threads** (Meta > Casos de uso > API do Threads > Configurações; não são os do Facebook/Instagram; ou `THREADS_APP_ID`/`THREADS_APP_SECRET`), e a URL de redirecionamento é `/api/threads/callback`.
+- Login em `/api/threads/connect` (escopos `threads_basic`, `threads_content_publish`). A conta vira uma linha em `ig_accounts` com `platform = 'threads'` (`ig_user_id` = id do Threads), token de 60 dias cifrado, `webhooks_subscribed = false` (o Threads não tem webhook nesta fase). O worker renova o token (`th_refresh_token`) quando faltam menos de 15 dias.
+- A tela mostra o que falta (`threads_content_publish` ausente, acesso vencido), nunca o token.
+- Já funcionam por conta, sem mudança: `GET /accounts` (traz `platform: "threads"`) e os interruptores `automation`, `posts`, `ads`, `publishing`. Publicar no Threads ainda não existe (fase 2): nenhum endpoint de post aceita a conta Threads até lá.
+- Limites da Meta registrados em `src/server/threads.ts` (`THREADS_LIMITS`): texto 500 caracteres, 250 posts/24 h, imagem 8 MB, vídeo 5 min e 1 GB, carrossel 20 itens.
+
 ## Meta Ads — leitura e criação pausada
 
 O dono conecta em **Anúncios** (`ads_read` para ler; `ads_management` para o Coordenador criar

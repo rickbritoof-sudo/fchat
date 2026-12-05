@@ -8,6 +8,7 @@ import { getDb } from "./db"
 import { decrypt, encrypt } from "./crypto"
 import { env } from "./env"
 import { secrets } from "./config"
+import { httpThreads } from "./threads"
 import { httpInstagram } from "./instagram"
 import { httpFacebook } from "./facebook"
 import { httpInstagramFb } from "./instagram-fb"
@@ -52,6 +53,25 @@ async function refreshTokens() {
   }
 }
 
+/** Threads tokens last 60 days and are renewed like the Instagram ones (a token must still be valid to be renewed). */
+async function refreshThreadsTokens() {
+  const d = await deps()
+  const th = httpThreads()
+  const due = await d.db.query<{ id: string; username: string; access_token_enc: Uint8Array }>(
+    `select id, username, access_token_enc from ig_accounts
+     where status = 'ok' and platform = 'threads' and token_expires_at < now() + interval '15 days'`,
+  )
+  for (const a of due) {
+    try {
+      const r = await th.refreshToken(decrypt(a.access_token_enc, d.encKey))
+      await d.db.query(`update ig_accounts set access_token_enc = $2, token_expires_at = now() + make_interval(secs => $3) where id = $1`, [a.id, encrypt(r.access_token, d.encKey), r.expires_in])
+      log("threads token renewed", a.username)
+    } catch (e) {
+      log("could not renew the threads token", { account: a.username, error: String(e) })
+    }
+  }
+}
+
 /** Owner user, account from IG_ACCESS_TOKEN and sample automation. Once per process. */
 export function bootstrap(): Promise<void> {
   g.__boot ??= (async () => {
@@ -82,7 +102,10 @@ export async function runCycle(opts: { expire?: boolean; refresh?: boolean } = {
   // posts the owner approved and scheduled, when their time comes and the account's switches allow it
   await runScheduledPosts({ db: d.db, encKey: d.encKey, publisherFor, facebookPublisher: facebookPublisher(), waitMs: 15_000 }).catch((e) => log("scheduled posts failed", String(e)))
   const expired = opts.expire ? await expireStaleRuns(d.db) : 0
-  if (opts.refresh) await refreshTokens()
+  if (opts.refresh) {
+    await refreshTokens()
+    await refreshThreadsTokens()
+  }
   return { processed, expired }
 }
 
