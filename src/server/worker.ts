@@ -20,6 +20,7 @@ import { runFollowups } from "./ai/followup"
 import { runCommentReplies } from "./ai/comments"
 import { runLearning } from "./ai/learning"
 import { publisherFor } from "./instagram-publish"
+import { facebookPublisher } from "./facebook-publish"
 import { runScheduledPosts } from "./posts-schedule"
 
 type WorkerState = { started: boolean; busy: boolean; lastExpire: number; lastRefresh: number }
@@ -77,7 +78,7 @@ export async function runCycle(opts: { expire?: boolean; refresh?: boolean } = {
   // agents set to learn by themselves read the closed conversations (once a day)
   await runLearning(d)
   // posts the owner approved and scheduled, when their time comes and the account's switches allow it
-  await runScheduledPosts({ db: d.db, encKey: d.encKey, publisherFor, waitMs: 15_000 }).catch((e) => log("scheduled posts failed", String(e)))
+  await runScheduledPosts({ db: d.db, encKey: d.encKey, publisherFor, facebookPublisher: facebookPublisher(), waitMs: 15_000 }).catch((e) => log("scheduled posts failed", String(e)))
   const expired = opts.expire ? await expireStaleRuns(d.db) : 0
   if (opts.refresh) await refreshTokens()
   return { processed, expired }

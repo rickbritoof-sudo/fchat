@@ -223,7 +223,7 @@ describe("posts panel, phase 3 (publish now)", () => {
     expect(f.calls).toEqual([])
   })
 
-  it("read key 403, other account's post 404, Facebook Page account not supported yet", async () => {
+  it("read key 403, other account's post 404, Facebook Page without permission", async () => {
     await on("posts", "publishing")
     const id = await approved()
     const k = await createKey(db, userId, { name: "leitura", scope: "read" })
@@ -231,13 +231,14 @@ describe("posts panel, phase 3 (publish now)", () => {
     expect((await publish(id, accA, `Bearer ${k.value}`)).status).toBe(403)
     const accB = await account("ig-b")
     expect((await publish(id, accB)).status).toBe(404)
+    // a Facebook Page without the publishing permission: nothing is sent (the Page flow is tested in posts-facebook.test.ts)
     const page = await account("pg-1", "facebook")
     await setSwitch(db, actor, page, "posts", true)
     await setSwitch(db, actor, page, "publishing", true)
     const pid = await approved(page)
     const r = await publish(pid, page)
     expect(r.status).toBe(422)
-    expect(b(r).error.code).toBe("unsupported_platform")
+    expect(b(r).error.code).toBe("missing_permission")
     expect(f.calls).toEqual([])
   })
 })

@@ -36,6 +36,9 @@ export async function GET(req: NextRequest) {
     const pages = await fb.listPages(longUser)
     if (!pages.length) return back("error=fbnopages")
 
+    // what the person really granted (the permissions can be unticked): the panel only publishes with it
+    const granted = await fb.grantedPermissions(longUser).catch(() => FB_SCOPES.filter((x) => x !== "pages_manage_posts"))
+
     const db = await getDb()
     const key = await secrets.tokenEncKey()
     let subscribed = 0
@@ -48,7 +51,7 @@ export async function GET(req: NextRequest) {
            access_token_enc = excluded.access_token_enc, token_expires_at = excluded.token_expires_at,
            scopes = excluded.scopes, status = 'ok'
          where ig_accounts.user_id = excluded.user_id and ig_accounts.platform = 'facebook'`,
-        [user.id, p.id, p.name, p.picture?.data?.url ?? null, encrypt(p.access_token, key), FB_TOKEN_SECONDS, FB_SCOPES],
+        [user.id, p.id, p.name, p.picture?.data?.url ?? null, encrypt(p.access_token, key), FB_TOKEN_SECONDS, granted],
       )
       try {
         await fb.subscribe(p.access_token, p.id, FB_WEBHOOK_FIELDS)

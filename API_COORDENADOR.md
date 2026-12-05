@@ -426,6 +426,15 @@ Quem publica na hora é o ciclo do worker (`runCycle`; `/api/cron` e o webhook o
 No painel: post aprovado ganha campo de data/hora (Brasília) + "Agendar"; post agendado ganha "Cancelar agendamento".
 Atenção: com cron externo de 10 em 10 minutos (cron-job.org), a publicação pode sair até ~10 min depois da hora marcada (nunca antes).
 
+### Fase 5: Páginas do Facebook
+Uma Página conectada é uma conta (`platform: facebook`) e usa os **mesmos endpoints** de posts, aprovação, interruptores, `publish` e `schedule`, sempre com o `accountId` da Página. Isolamento igual: posts da Página nunca aparecem em outra conta.
+- Login: o da Página (`/api/facebook/connect` + `callback`), com o token da Página (não expira). Não é o login unificado do Instagram.
+- Permissões: `pages_manage_posts` e `pages_read_engagement`. O que vale é o que a pessoa **de fato concedeu** (o callback grava `/me/permissions`, não o que pedimos). Sem elas a Página aparece como "sem permissão de publicação" no painel e `publish`/`schedule` respondem `422 missing_permission` sem enviar nada.
+- Tipos aceitos na Página: `text` (só texto, legenda obrigatória, sem mídia), `image` (jpg, png, gif), `video`, `reel`. Carrossel não existe na Página; `text` não existe no Instagram (`422 validation`). Texto até 63206 caracteres.
+- Fluxo de publicação por tipo: texto `POST /{page}/feed`; imagem `POST /{page}/photos` (`url`, `caption`); vídeo `POST /{page}/videos` (`file_url`, `description`); Reel `POST /{page}/video_reels` em 3 fases (`start` → upload por `file_url` em rupload.facebook.com → `finish` com `video_state=PUBLISHED`) e depois consulta `status` até `ready`. Reel ainda processando → `202` e a próxima chamada continua da fase em que parou (`container_id` guarda `fb:<video>[:done]`).
+- Limite da Meta: 30 posts por API por Página em 24 h; contamos os nossos e respondemos `429` com `Retry-After` antes de enviar.
+- Primeiro comentário, falha com motivo da Meta, tentativas, auditoria, interruptores e agendamento (worker) funcionam como no Instagram.
+
 ## Meta Ads — leitura e criação pausada
 
 O dono conecta em **Anúncios** (`ads_read` para ler; `ads_management` para o Coordenador criar
