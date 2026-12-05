@@ -3,13 +3,17 @@
 // the user's accounts at once, which is what a clinic with one Instagram and one page expects.
 
 import type { Db } from "./db"
-import { accountFields, fieldKey, MAX_FIELD_VALUE, seedDefaultFields, tagName, type FieldDef } from "./ai/contact-data"
+import { accountFields, fieldKey, matchOption, MAX_FIELD_VALUE, seedDefaultFields, tagName, type FieldDef } from "./ai/contact-data"
+import { isTagColor, type TagColor } from "../lib/tag-colors"
 
-export type TagSummary = { name: string; contacts: number; byAi: number }
+export type TagSummary = { name: string; contacts: number; byAi: number; color: string | null }
+
+export const FIELD_TYPES = ["text", "number", "date", "boolean", "email", "url", "phone", "choice"] as const
+export type FieldType = (typeof FIELD_TYPES)[number]
 
 export async function listUserTags(db: Db, userId: string): Promise<TagSummary[]> {
   return db.query<TagSummary>(
-    `select t.name, count(distinct ct.contact_id)::int contacts, count(distinct ct.contact_id) filter (where ct.by_ai)::int "byAi"
+    `select t.name, count(distinct ct.contact_id)::int contacts, count(distinct ct.contact_id) filter (where ct.by_ai)::int "byAi", min(t.color) color
      from tags t join ig_accounts a on a.id = t.ig_account_id
      left join contact_tags ct on ct.tag_id = t.id
      where a.user_id = $1 group by t.name order by count(distinct ct.contact_id) desc, t.name`,
@@ -22,7 +26,7 @@ export async function listUserFields(db: Db, userId: string): Promise<(FieldDef 
   const accounts = await db.query<{ id: string }>(`select id from ig_accounts where user_id = $1`, [userId])
   for (const a of accounts) await accountFields(db, a.id)
   return db.query<FieldDef & { filled: number }>(
-    `select f.key, min(f.label) label, min(f.type) type, count(v.contact_id)::int filled
+    `select f.key, min(f.label) label, min(f.type) type, (array_agg(f.options))[1] options, count(v.contact_id)::int filled
      from custom_fields f join ig_accounts a on a.id = f.ig_account_id
      left join contact_field_values v on v.field_id = f.id
      where a.user_id = $1 group by f.key order by min(f.created_at), f.key`,
@@ -30,9 +34,26 @@ export async function listUserFields(db: Db, userId: string): Promise<(FieldDef 
   )
 }
 
-export type FieldError = "bad_label" | "exists"
+export type FieldError = "bad_label" | "exists" | "bad_options"
 
-export async function createUserField(db: Db, userId: string, label: string): Promise<FieldError | null> {
+/** Options of a "choice" field: 2 to 12 distinct entries of up to 40 characters. */
+export function cleanOptions(raw: string[]): string[] | null {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const o of raw) {
+    const v = o.replace(/\s+/g, " ").trim().slice(0, 40)
+    if (v && !seen.has(v.toLowerCase())) {
+      seen.add(v.toLowerCase())
+      out.push(v)
+    }
+  }
+  return out.length >= 2 && out.length <= 12 ? out : null
+}
+
+export async function createUserField(db: Db, userId: string, label: string, type: FieldType = "text", rawOptions: string[] = []): Promise<FieldError | null> {
+  if (!(FIELD_TYPES as readonly string[]).includes(type)) type = "text"
+  const options = type === "choice" ? cleanOptions(rawOptions) : null
+  if (type === "choice" && !options) return "bad_options"
   const l = label.trim().slice(0, 60)
   const key = fieldKey(l)?.slice(0, 40)
   if (!l || !key) return "bad_label"
@@ -44,7 +65,7 @@ export async function createUserField(db: Db, userId: string, label: string): Pr
   if (dup) return "exists"
   for (const a of accounts) {
     await seedDefaultFields(db, a.id)
-    await db.query(`insert into custom_fields (ig_account_id, key, label) values ($1, $2, $3) on conflict do nothing`, [a.id, key, l])
+    await db.query(`insert into custom_fields (ig_account_id, key, label, type, options) values ($1, $2, $3, $4, $5::jsonb) on conflict do nothing`, [a.id, key, l, type, options ? JSON.stringify(options) : null])
   }
   return null
 }
@@ -93,6 +114,12 @@ export async function renameUserTag(db: Db, userId: string, from: string, to: st
   })
 }
 
+/** Sets (or clears, with null) the color of a tag, in all of the user's accounts. */
+export async function setUserTagColor(db: Db, userId: string, name: string, color: TagColor | null) {
+  if (color !== null && !isTagColor(color)) return
+  await db.query(`update tags t set color = $3 from ig_accounts a where a.id = t.ig_account_id and a.user_id = $1 and t.name = $2`, [userId, name, color])
+}
+
 export async function deleteUserTag(db: Db, userId: string, name: string) {
   await db.query(`delete from tags t using ig_accounts a where a.id = t.ig_account_id and a.user_id = $1 and t.name = $2`, [userId, name])
 }
@@ -113,9 +140,17 @@ export async function setContactField(db: Db, userId: string, contactId: string,
   const accountId = await contactAccount(db, userId, contactId)
   if (!accountId) return false
   await accountFields(db, accountId)
-  const [f] = await db.query<{ id: string }>(`select id from custom_fields where ig_account_id = $1 and key = $2`, [accountId, key])
+  const [f] = await db.query<{ id: string; type: string; options: string[] | null }>(
+    `select id, type, options from custom_fields where ig_account_id = $1 and key = $2`,
+    [accountId, key],
+  )
   if (!f) return false
-  const v = value.replace(/\s+/g, " ").trim().slice(0, MAX_FIELD_VALUE)
+  let v = value.replace(/\s+/g, " ").trim().slice(0, MAX_FIELD_VALUE)
+  if (v && f.type === "choice") {
+    const o = matchOption(f.options, v)
+    if (!o) return false
+    v = o
+  }
   if (!v) {
     await db.query(`delete from contact_field_values where contact_id = $1 and field_id = $2`, [contactId, f.id])
     return true
