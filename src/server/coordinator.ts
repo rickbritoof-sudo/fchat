@@ -76,6 +76,8 @@ export type CoordinatorDeps = {
   publisherFor?: (platform: string) => InstagramPublisher
   /** Facebook Page publisher for POST .../publish (tests pass a fake). */
   facebookPublisher?: FacebookPublisher
+  /** Threads publisher for POST .../publish (tests pass a fake). */
+  threadsPublisher?: InstagramPublisher
   /** Shorter waits for Meta processing in tests. */
   publishWait?: { waitMs: number; pollMs: number; sleep: (ms: number) => Promise<void> }
   /** Meta Ads client, read only (tests pass a fake). */
@@ -197,7 +199,7 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
     // the account must be the owner's; publishNow checks approval and the switches before any call to Meta
     const acc = await accountOr(db, userId, b)
     if ("body" in acc) return acc as CoordinatorResponse
-    return publishNow({ db, encKey: deps.encKey, publisherFor: deps.publisherFor ?? realPublisher, facebookPublisher: deps.facebookPublisher, now: deps.now, ...deps.publishWait }, actor, acc.id, req.path[3]) as Promise<CoordinatorResponse>
+    return publishNow({ db, encKey: deps.encKey, publisherFor: deps.publisherFor ?? realPublisher, facebookPublisher: deps.facebookPublisher, threadsPublisher: deps.threadsPublisher, now: deps.now, ...deps.publishWait }, actor, acc.id, req.path[3]) as Promise<CoordinatorResponse>
   }
   if (post && a === "accounts" && b && c === "posts" && req.path[4] === "schedule" && req.path.length === 5) return schedulePostApi(db, actor, b, req.path[3], req.body, deps.now?.())
   if (post && a === "accounts" && b && c === "posts" && req.path[4] === "cancel-schedule" && req.path.length === 5) return cancelScheduleApi(db, actor, b, req.path[3])

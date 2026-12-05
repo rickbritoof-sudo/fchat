@@ -485,6 +485,15 @@ Plano em fases (um PR por fase, cada uma com aprovação do dono): 1 conectar a 
 - Já funcionam por conta, sem mudança: `GET /accounts` (traz `platform: "threads"`) e os interruptores `automation`, `posts`, `ads`, `publishing`. Publicar no Threads ainda não existe (fase 2): nenhum endpoint de post aceita a conta Threads até lá.
 - Limites da Meta registrados em `src/server/threads.ts` (`THREADS_LIMITS`): texto 500 caracteres, 250 posts/24 h, imagem 8 MB, vídeo 5 min e 1 GB, carrossel 20 itens.
 
+### Fase 2: publicar texto e imagem no Threads
+- Mesmos endpoints dos outros destinos, com o `accountId` da conta Threads: `POST /accounts/{accountId}/posts` (rascunho), `.../approve` (`confirmedByOwner:true`), `.../publish`, `GET/DELETE`. Chave read-only → 403 em escrita.
+- Tipos aceitos na conta Threads: `text` e `image` (jpg/png, link público https). Vídeo é a fase 3; `reel`, `video` e `carousel` dão 422. Texto + hashtags até 500 caracteres; `firstComment` (até 500) sai como resposta ao próprio post.
+- Fluxo (igual ao Instagram): contêiner `POST /{user-id}/threads` → espera `status = FINISHED` (`GET /{container-id}?fields=status,error_message`) → `POST /{user-id}/threads_publish` → `permalink`. Ainda processando: 202 e a próxima chamada continua do mesmo contêiner. Token vai no cabeçalho `Authorization`, nunca na URL.
+- Antes de qualquer chamada à Meta: aprovação do dono deste post, interruptores `publishing` e `posts` da conta (`422 publishing_disabled` / `posts_disabled`), permissão `threads_content_publish` (`422 missing_permission`), limite de publicação da Meta (`threads_publishing_limit`, `429 rate_limited` com `Retry-After`).
+- Falha da Meta: o post vira `failed` com o motivo e o rascunho fica; token vencido → `409 meta_login_expired`.
+- `GET /accounts` agora devolve `platform: "threads"` para essas contas.
+- Agendar em Threads ainda não existe (fase 5): `schedule` responde 422 `unsupported_platform`.
+
 ## Meta Ads — leitura e criação pausada
 
 O dono conecta em **Anúncios** (`ads_read` para ler; `ads_management` para o Coordenador criar

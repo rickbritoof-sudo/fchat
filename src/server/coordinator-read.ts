@@ -34,7 +34,7 @@ function intParam(v: string | null, def: number, min: number, max: number) {
   return v !== null && Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : def
 }
 
-const platformOf = (p: string) => (p === "facebook" ? "facebook" : "instagram")
+const platformOf = (p: string) => (p === "facebook" ? "facebook" : p === "threads" ? "threads" : "instagram")
 
 /**
  * The account a request is about. Given: it must be the owner's. Not given: allowed only
