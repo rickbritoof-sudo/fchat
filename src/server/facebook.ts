@@ -57,6 +57,10 @@ export function httpFacebook(apiVersion: string, fetchImpl: typeof fetch = fetch
     sendMessage: (token, pageId, recipient, message) =>
       call(token, "POST", `${pageId}/messages`, undefined, { recipient, message, messaging_type: "RESPONSE" }),
     replyToComment: (token, commentId, text) => call(token, "POST", `${commentId}/comments`, undefined, { message: text }),
+    // Like a comment as the Page: POST /{comment-id}/likes (pages_manage_engagement).
+    likeComment: async (token, commentId) => {
+      await call(token, "POST", `${commentId}/likes`)
+    },
     getProfile: async (token, psid) => {
       const p = await call<{ first_name?: string; last_name?: string; name?: string }>(token, "GET", psid, {
         fields: "first_name,last_name",

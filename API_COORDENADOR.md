@@ -391,7 +391,7 @@ Nasce sempre `draft`. Mídia só por link público https (jpg/jpeg para imagem; 
 
 **`DELETE /accounts/{accountId}/posts/{postId}`** apaga rascunho, aprovado, agendado ou falho. Publicado → `422 invalid_state` (continua na rede).
 
-**`GET /accounts/{accountId}/switches`** → `{ accountId, switches: { automation, posts, ads, publishing }, explicit: {…}, defaults: {…} }`. `explicit` diz se alguém já ligou/desligou ou se é o padrão.
+**`GET /accounts/{accountId}/switches`** → `{ accountId, switches: { automation, posts, ads, publishing, like_comments }, explicit: {…}, defaults: {…} }`. `explicit` diz se alguém já ligou/desligou ou se é o padrão.
 **`PATCH /accounts/{accountId}/switches`** `{ module, enabled, confirmedByOwner: true }` → mesma resposta do GET. Sem confirmação → 422.
 
 Interruptores por conta (`account_switches`; 1 conta nunca afeta outra):
@@ -400,6 +400,7 @@ Interruptores por conta (`account_switches`; 1 conta nunca afeta outra):
 - `ads`: desligado, o Coordenador não cria nem altera anúncio da conta de anúncios vinculada a essa conta (`403 ads_disabled`). Conta de anúncios sem vínculo não tem interruptor para ler.
 - `publishing` (mestre): desligado, nada é publicado por nenhum módulo, mesmo aprovado. Em anúncios vale para ligar e para subir orçamento (`422 publishing_disabled`; aprovação pendente fica `blocked`).
 - Padrão sem registro: `automation` e `ads` ligados (comportamento de hoje); `posts` e `publishing` **desligados**. O mestre foi ligado pela migration só nas contas cujo anúncio vinculado já ligou algo ou mudou orçamento. Publicar exige mestre ligado **e** aprovação do item; `posts` também precisa estar ligado para posts. Com o mestre desligado, rascunhos continuam permitidos.
+- `like_comments`: só em Páginas do Facebook. Desligado por padrão. Ligado (e com `automation` ligado), a Página curte cada comentário novo, no máximo 60 por hora; falha de curtida é registrada e não impede resposta pública nem DM.
 
 ### Fase 3: publicar agora (Instagram)
 **`POST /accounts/{accountId}/posts/{postId}/publish`** (chave de escrita). Ordem fixa, sem pular passo:

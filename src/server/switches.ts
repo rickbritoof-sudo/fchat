@@ -3,6 +3,7 @@
 //   automation  comment/DM automations fire (off: they still exist, they just do not fire)
 //   posts       approved posts may be published or scheduled
 //   ads         the Coordinator may operate this account's ads
+//   like_comments  like public comments on a Facebook Page (opt-in, hourly cap)
 //   publishing  master switch: nothing is published (post, Reel or ad) while it is off
 // Publishing needs the master switch ON and the owner's approval of that item.
 // A switch is never inferred: with no row, posts and publishing are OFF.
@@ -10,11 +11,11 @@
 import type { Db } from "./db"
 import { audit, type Actor } from "./coordinator-agents"
 
-export const SWITCH_MODULES = ["automation", "posts", "ads", "publishing"] as const
+export const SWITCH_MODULES = ["automation", "posts", "ads", "publishing", "like_comments"] as const
 export type SwitchModule = (typeof SWITCH_MODULES)[number]
 
 /** What a missing row means. Automation and ads keep today's behavior; the rest is opt-in. */
-export const SWITCH_DEFAULT: Record<SwitchModule, boolean> = { automation: true, ads: true, posts: false, publishing: false }
+export const SWITCH_DEFAULT: Record<SwitchModule, boolean> = { automation: true, ads: true, posts: false, publishing: false, like_comments: false }
 
 export type SwitchState = { enabled: boolean; set: boolean }
 

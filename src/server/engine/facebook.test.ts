@@ -5,7 +5,7 @@ import { encrypt } from "../crypto"
 import type { IgMessage, IgRecipient, InstagramClient } from "../instagram"
 import { commentToDmGraph } from "./graph"
 import { ingest, toIngestItems } from "./ingest"
-import { processPending, type EngineDeps } from "./engine"
+import { LIKES_PER_HOUR, processPending, type EngineDeps } from "./engine"
 
 // Facebook Pages run on the same engine as Instagram. These tests cover what changes:
 // the feed webhook shape, the Page client, and the commenter id that is not the Messenger id.
@@ -18,6 +18,8 @@ type Sent = { recipient: IgRecipient; message: IgMessage }
 function fakeClient(name: string) {
   const sent: Sent[] = []
   const replies: { commentId: string; text: string }[] = []
+  const likes: string[] = []
+  let failLikes = false
   let n = 0
   const client: InstagramClient = {
     async sendMessage(_t, _p, recipient, message) {
@@ -27,6 +29,10 @@ function fakeClient(name: string) {
     async replyToComment(_t, commentId, text) {
       replies.push({ commentId, text })
       return { id: `r${replies.length}` }
+    },
+    async likeComment(_t, commentId) {
+      if (failLikes) throw new Error("(#200) permission")
+      likes.push(commentId)
     },
     async getProfile() {
       return { name: "Alguien", is_user_follow_business: true }
@@ -45,7 +51,7 @@ function fakeClient(name: string) {
       return { access_token: t, expires_in: 1 }
     },
   }
-  return { client, sent, replies }
+  return { client, sent, replies, likes, failLikes: (v: boolean) => (failLikes = v) }
 }
 
 async function setup(db: Db) {
@@ -196,5 +202,58 @@ describe("facebook pages", () => {
     const contacts = await db.query<{ igsid: string }>(`select igsid from contacts order by igsid`)
     expect(contacts.map((c) => c.igsid)).toEqual(["PSID-777", "PSID-888"])
     expect(fb.sent).toHaveLength(2)
+  })
+
+  describe("like comments", () => {
+    const setSwitch = (module: string, enabled: boolean) =>
+      db.query(`insert into account_switches (ig_account_id, module, enabled) select id, $1, $2 from ig_accounts on conflict (ig_account_id, module) do update set enabled = excluded.enabled`, [module, enabled])
+
+    it("is off by default: nothing is liked", async () => {
+      await setup(db)
+      await hook(feedComment("c1", "quero o link"))
+      expect(fb.likes).toEqual([])
+    })
+
+    it("liked once when on, also for a comment no automation takes", async () => {
+      await setup(db)
+      await setSwitch("like_comments", true)
+      await hook(feedComment("c1", "quero o link"))
+      await hook(feedComment("c2", "bom dia"))
+      await hook(feedComment("c1", "quero o link")) // repeated webhook
+      expect(fb.likes).toEqual(["c1", "c2"])
+      const [r] = await db.query<{ n: number }>(`select count(liked_at)::int n from comment_events`)
+      expect(r.n).toBe(2)
+    })
+
+    it("does not like when automation is off", async () => {
+      await setup(db)
+      await setSwitch("like_comments", true)
+      await setSwitch("automation", false)
+      await hook(feedComment("c1", "oi"))
+      expect(fb.likes).toEqual([])
+    })
+
+    it("a failed like is recorded and the public reply and DM still go out", async () => {
+      await setup(db)
+      await setSwitch("like_comments", true)
+      fb.failLikes(true)
+      await hook(feedComment("c1", "quero o link"))
+      const [r] = await db.query<{ like_error: string; liked_at: string | null }>(`select like_error, liked_at from comment_events`)
+      expect(r.like_error).toContain("permission")
+      expect(r.liked_at).toBeNull()
+      expect(fb.replies.length).toBe(1)
+      expect(fb.sent.length).toBe(1)
+    })
+
+    it("stops at the hourly cap", async () => {
+      await setup(db)
+      await setSwitch("like_comments", true)
+      await db.query(
+        `insert into comment_events (ig_account_id, comment_id, media_id, igsid, text, commented_at, liked_at)
+         select a.id, 'old' || g, 'm', 'u' || g, 'x', now(), now() from ig_accounts a, generate_series(1, ${LIKES_PER_HOUR}) g`,
+      )
+      await hook(feedComment("c1", "oi"))
+      expect(fb.likes).toEqual([])
+    })
   })
 })
