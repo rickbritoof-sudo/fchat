@@ -152,7 +152,7 @@ export async function seedDefaultFields(db: Db, accountId: string) {
 
 export type ContactState = {
   fields: (FieldDef & { value: string | null; byAi: boolean })[]
-  tags: { name: string; byAi: boolean }[]
+  tags: { name: string; byAi: boolean; color: string | null }[]
   summary: string | null
   /** All tag names of the account, so the AI reuses them. */
   accountTags: string[]
@@ -165,8 +165,8 @@ export async function contactState(db: Db, contactId: string, accountId: string)
       `select f.key, v.value, v.by_ai from contact_field_values v join custom_fields f on f.id = v.field_id where v.contact_id = $1`,
       [contactId],
     ),
-    db.query<{ name: string; by_ai: boolean }>(
-      `select t.name, ct.by_ai from contact_tags ct join tags t on t.id = ct.tag_id where ct.contact_id = $1 order by ct.created_at`,
+    db.query<{ name: string; by_ai: boolean; color: string | null }>(
+      `select t.name, ct.by_ai, t.color from contact_tags ct join tags t on t.id = ct.tag_id where ct.contact_id = $1 order by ct.created_at`,
       [contactId],
     ),
     db.query<{ name: string }>(
@@ -179,7 +179,7 @@ export async function contactState(db: Db, contactId: string, accountId: string)
   const byKey = new Map(values.map((v) => [v.key, v]))
   return {
     fields: defs.map((d) => ({ ...d, value: byKey.get(d.key)?.value ?? null, byAi: byKey.get(d.key)?.by_ai ?? false })),
-    tags: tags.map((t) => ({ name: t.name, byAi: t.by_ai })),
+    tags: tags.map((t) => ({ name: t.name, byAi: t.by_ai, color: t.color })),
     summary: c?.ai_summary ?? null,
     accountTags: accTags.map((t) => t.name),
   }
