@@ -14,6 +14,7 @@ import { validateGraph, hasErrors, type GraphIssue } from "./engine/validate"
 import type { Graph } from "./engine/graph"
 import { findConflicts } from "./automations"
 import { flowTrigger, loadFlow, publishFlow, saveFlowDraft } from "./flow-draft"
+import { flowSteps, stuckPeople } from "./flow-steps"
 import { audit, fail, isRes, needsOwner, object, type Actor, type Res } from "./coordinator-agents"
 
 const UUID = /^[0-9a-f-]{36}$/i
@@ -111,4 +112,43 @@ export async function flowActivateApi(db: Db, a: Actor, id: string, raw: unknown
   await audit(db, a, { action: "automation.flow_activate", targetType: "automation", targetId: id, before: { status: f.status }, after: { status: "live", conflicts }, confirmed: true })
   const fresh = (await loadFlow(db, a.userId, id, "pt"))!
   return { status: 200, body: flowBody(fresh, { conflicts }) }
+}
+
+/**
+ * GET /automations/{id}/steps: where people stop. Per step: how many reached it, are waiting, did not
+ * answer for `stuckHours` (default 24), ended without finishing. Read only. Counts from the day the
+ * history started being kept.
+ */
+export async function flowStepsReadApi(db: Db, userId: string, id: string, query: URLSearchParams): Promise<Res> {
+  const f = await owned(db, userId, id)
+  if (isRes(f)) return f
+  const s = await flowSteps(db, userId, id, Number(query.get("stuckHours") ?? undefined))
+  if (!s) return fail(404, "not_found", "automation not found")
+  const first = s.steps.length ? Math.max(...s.steps.map((x) => x.reached)) : 0
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      automationId: id,
+      stuckHours: s.stuckHours,
+      runs: s.runs,
+      completed: s.done,
+      steps: s.steps
+        .sort((a, b) => b.reached - a.reached)
+        .map((x) => ({ nodeId: x.nodeId, reached: x.reached, waiting: x.waiting, stuck: x.stuck, dropped: x.dropped, reachedPct: first ? Math.round((x.reached / first) * 100) : 0 })),
+    },
+  }
+}
+
+/** GET /automations/{id}/steps/stuck?nodeId=&stuckHours=&limit=: who is waiting longer than `stuckHours`, oldest first. */
+export async function flowStuckReadApi(db: Db, userId: string, id: string, query: URLSearchParams): Promise<Res> {
+  const f = await owned(db, userId, id)
+  if (isRes(f)) return f
+  const people = await stuckPeople(db, userId, id, {
+    nodeId: query.get("nodeId") || undefined,
+    stuckHours: Number(query.get("stuckHours") ?? undefined),
+    limit: Number(query.get("limit") ?? 50),
+  })
+  if (!people) return fail(404, "not_found", "automation not found")
+  return { status: 200, body: { ok: true, automationId: id, count: people.length, people } }
 }

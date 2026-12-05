@@ -30,6 +30,7 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `POST /agents/{id}/triggers`, `PATCH` e `DELETE /agents/{id}/triggers/{triggerId}` | **feito** (fase C2) |
 | `POST /automations`, `PATCH /automations/{id}`, `POST /automations/{id}/activate`, `/pause`, `/test` | **feito** (fase C3) |
 | `GET /automations/{id}/flow`, `POST /automations/{id}/flow`, `POST /automations/{id}/flow/activate` | **feito** (fluxo visual com condições) |
+| `GET /automations/{id}/steps`, `GET /automations/{id}/steps/stuck` | **feito** (onde as pessoas param) |
 | `POST /contacts/{id}/send`, `POST /comments/{id}/reply` | **feito** (fase D) |
 | `GET /crm/pipeline`, `GET /contacts/{id}/timeline`, `GET /activity` | **feito** (fase E, leitura) |
 | `POST /contacts/{id}/card`, `POST /contacts/{id}/tags` | **feito** (fase E, escrita aprovada pelo dono em 04/12) |
@@ -298,6 +299,15 @@ edita o mesmo grafo, **sempre em rascunho**; ativar continua exigindo o sim do d
 Aceito com chave só leitura. `{ automationId, accountId, name, status, mode: form|visual, hasDraft,
 graph, trigger, canActivate, issues: [{ level: error|warning, code, nodeId, detail }] }`. O `graph` é
 o rascunho; sem rascunho, o que está no ar; sem nenhum, o que o formulário montaria.
+
+### `GET /automations/{id}/steps` e `GET /automations/{id}/steps/stuck`
+Onde as pessoas param no fluxo. Só leitura, aceito com chave só leitura. Contam só conversas desde que
+o histórico por etapa passou a ser guardado (as antigas não têm detalhe).
+- `steps?stuckHours=24`: `{ stuckHours, runs, completed, steps: [{ nodeId, reached, waiting, stuck, dropped, reachedPct }] }`.
+  `reached` chegaram na etapa; `waiting` esperando há menos de `stuckHours`; `stuck` esperando há mais (não responderam);
+  `dropped` terminaram nela sem concluir (falha, expirou, cancelada); `reachedPct` em relação à etapa mais alcançada.
+- `steps/stuck?nodeId=&stuckHours=24&limit=50` (limite 200): `{ count, people: [{ contactId, name, username, nodeId, since, hours }] }`, da mais antiga para a mais recente.
+O conector MCP já lê essas rotas pela ferramenta de leitura genérica (`path: automations/{id}/steps`).
 
 ### `POST /automations/{id}/flow`
 Corpo `{ graph }` e nada mais. Grava só o rascunho (`draft_graph`): o que está no ar não muda e nada

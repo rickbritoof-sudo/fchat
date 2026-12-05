@@ -33,7 +33,7 @@ import { publishNow } from "./posts-publish"
 import type { FacebookPublisher } from "./facebook-publish"
 import { accountPostRead, accountPostsRead, approvePostApi, cancelScheduleApi, createPostApi, schedulePostApi, deletePostApi, switchesPatchApi, switchesRead, threadsRepliesRead, threadsTriggersRead, threadsTriggerWrite, threadsAutoReplyApi } from "./coordinator-posts"
 import { activityRead, contactTimelineRead, pipelineRead } from "./coordinator-crm"
-import { flowActivateApi, flowReadApi, flowSaveApi } from "./coordinator-flow"
+import { flowActivateApi, flowReadApi, flowSaveApi, flowStepsReadApi, flowStuckReadApi } from "./coordinator-flow"
 import { changeTagsApi, moveCardApi } from "./coordinator-crm-write"
 import { inboxStateApi } from "./coordinator-inbox"
 import { catalogFieldApi, catalogRead, catalogSegmentApi, catalogTagApi, contactFieldApi } from "./coordinator-catalog"
@@ -286,6 +286,8 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (post && a === "automations" && !b) return createAutomationApi(db, actor, req.body)
   if (req.method === "PATCH" && a === "automations" && b && !c) return updateAutomationApi(db, actor, b, req.body)
   if (get && a === "automations" && b && c === "flow" && req.path.length === 3) return flowReadApi(db, userId, b)
+  if (get && a === "automations" && b && c === "steps" && req.path.length === 3) return flowStepsReadApi(db, userId, b, req.query)
+  if (get && a === "automations" && b && c === "steps" && req.path[3] === "stuck" && req.path.length === 4) return flowStuckReadApi(db, userId, b, req.query)
   if (post && a === "automations" && b && c === "flow" && req.path.length === 3) return flowSaveApi(db, actor, b, req.body)
   if (post && a === "automations" && b && c === "flow" && req.path[3] === "activate" && req.path.length === 4) return flowActivateApi(db, actor, b, req.body)
   if (post && a === "automations" && b && c === "activate" && req.path.length === 3) return activateAutomationApi(db, actor, b, req.body)
