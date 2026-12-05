@@ -6,7 +6,7 @@
 import "@xyflow/react/dist/style.css"
 import { Background, Handle, Position, ReactFlow, MarkerType, type Edge, type Node, type NodeProps } from "@xyflow/react"
 import { useMemo } from "react"
-import { FlagIcon, MessageCircleIcon, ListChecksIcon, UserCheckIcon, ZapIcon } from "lucide-react"
+import { FlagIcon, GitBranchIcon, MessageCircleIcon, ListChecksIcon, UserCheckIcon, ZapIcon } from "lucide-react"
 import type { GraphNode } from "@/server/engine/graph"
 import type { FlowView } from "@/lib/flow/layout"
 
@@ -23,6 +23,9 @@ export type FlowLabels = {
   nodeNames: Record<string, string>
   buttonTeam: string
   fields: Record<string, string>
+  /** "Condition" node: the name of each kind, and the channels by their code. */
+  conditionKinds: Record<string, string>
+  channels: Record<string, string>
 }
 
 type Data = { node: GraphNode | null; kind: "trigger" | "end" | "node"; labels: FlowLabels }
@@ -40,7 +43,7 @@ function FlowNode({ data }: NodeProps<Node<Data>>) {
   const handles = (
     <>
       <Handle type="target" position={Position.Left} className="!size-1.5 !border-0 !bg-transparent" />
-      {node?.type === "check_follow" ? (
+      {node?.type === "check_follow" || node?.type === "condition" ? (
         <>
           <Handle id="yes" type="source" position={Position.Right} style={{ top: "30%" }} className="!size-1.5 !border-0 !bg-transparent" />
           <Handle id="no" type="source" position={Position.Right} style={{ top: "75%" }} className="!size-1.5 !border-0 !bg-transparent" />
@@ -87,6 +90,24 @@ function FlowNode({ data }: NodeProps<Node<Data>>) {
         </div>
         <div className="mt-3 flex justify-center gap-2 text-xs font-medium">
           <span className="rounded-full bg-[#DDF3E8] px-3 py-1 text-[#0F5C38]">{labels.yes}</span>
+          <span className="rounded-full bg-muted px-3 py-1">{labels.no}</span>
+        </div>
+      </div>
+    )
+  }
+  if (node.type === "condition") {
+    const c = node.condition
+    const value =
+      c.kind === "has_field" ? (labels.fields[c.field] ?? c.field) : c.kind === "has_tag" ? c.tag : c.kind === "origin" ? c.channels.map((x) => labels.channels[x] ?? x).join(", ") : `${c.start}–${c.end}`
+    return (
+      <div className={cardBase}>
+        {handles}
+        <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+          <GitBranchIcon className="size-4" aria-hidden /> {labels.conditionKinds[c.kind] ?? c.kind}
+        </div>
+        <p className="mt-2 font-medium">{value}</p>
+        <div className="mt-3 flex gap-2 text-xs font-medium">
+          <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-800">{labels.yes}</span>
           <span className="rounded-full bg-muted px-3 py-1">{labels.no}</span>
         </div>
       </div>

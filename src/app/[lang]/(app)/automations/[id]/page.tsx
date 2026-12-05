@@ -89,6 +89,17 @@ async function Detail({ params }: { params: PageProps<"/[lang]/automations/[id]"
               nodeNames: NODE_LABEL,
               buttonTeam: t.flowTeam,
               fields: { name: t.flowName, phone: t.flowPhone, email: t.flowEmail },
+              conditionKinds: { has_field: t.condHasField, has_tag: t.condHasTag, origin: t.condOrigin, office_hours: t.condHours },
+              channels: {
+                instagram_comment: t.chInstagramComment,
+                instagram_dm: t.chInstagramDm,
+                instagram_story: t.chInstagramStory,
+                facebook_comment: t.chFacebookComment,
+                facebook_dm: t.chFacebookDm,
+                whatsapp: "WhatsApp",
+                threads: "Threads",
+                manual: t.chManual,
+              },
             }}
           />
         </section>

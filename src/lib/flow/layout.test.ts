@@ -36,4 +36,15 @@ describe("layoutGraph", () => {
     const w = layoutGraph({ ...g, nodes: [...g.nodes, { id: "orphan", type: "send_message", text: "x" }] })
     expect(w.nodes.some((n) => n.id === "orphan")).toBe(false)
   })
+  it("draws yes and no from a condition", () => {
+    const w = layoutGraph({
+      start: "c",
+      nodes: [
+        { id: "c", type: "condition", condition: { kind: "has_tag", tag: "cliente" }, yes: "a", no: "b" },
+        { id: "a", type: "send_message", text: "a" },
+        { id: "b", type: "send_message", text: "b" },
+      ],
+    })
+    expect(w.edges.filter((e) => e.from === "c").map((e) => [e.kind, e.to]).sort()).toEqual([["no", "b"], ["yes", "a"]])
+  })
 })
