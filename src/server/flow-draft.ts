@@ -10,6 +10,7 @@ import { hasErrors, validateGraph, type GraphIssue } from "./engine/validate"
 import { publishGraph } from "./automations"
 import { defaultWizard, validateWizard, type Wizard } from "@/lib/wizard"
 import type { Locale } from "@/lib/i18n/locale"
+import { getMessages } from "@/lib/i18n"
 
 export type FlowLoad = {
   id: string
@@ -141,4 +142,48 @@ export async function resetToForm(db: Db, userId: string, id: string): Promise<b
     [userId, id],
   )
   return rows.length > 0
+}
+
+export type CreateFlowResult = { ok: true; id: string } | { ok: false; error: "name" | "account" }
+
+/** A new automation born in the visual editor: a draft with the trigger of the form's defaults and one first message. */
+export async function createFlowAutomation(db: Db, userId: string, input: { name: string; accountId: string }, locale: Locale): Promise<CreateFlowResult> {
+  const name = input.name.trim().slice(0, 80)
+  if (!name) return { ok: false, error: "name" }
+  const [acc] = await db.query(`select id from ig_accounts where id = $1 and user_id = $2`, [input.accountId, userId])
+  if (!acc) return { ok: false, error: "account" }
+  const w: Wizard = { ...defaultWizard(input.accountId, locale), name }
+  const graph: Graph = {
+    start: "open",
+    nodes: [{ id: "open", type: "send_message", private_reply: true, text: w.opening.text, step: "dm_sent", pos: { x: 0, y: 0 } }],
+  }
+  const [a] = await db.query<{ id: string }>(
+    `insert into automations (ig_account_id, name, kind, template, status, wizard, draft_graph) values ($1, $2, 'flow', 'comment_dm', 'draft', $3, $4) returning id`,
+    [input.accountId, name, JSON.stringify(w), JSON.stringify(graph)],
+  )
+  return { ok: true, id: a.id }
+}
+
+export type TriggerResult = { ok: true } | { ok: false; issues: { field: string; message: string }[] }
+
+/** Saves only the trigger (name, posts, words, public replies) of an automation drawn in the editor. The messages stay as drawn. */
+export async function saveFlowTrigger(db: Db, userId: string, id: string, w: Wizard, locale: Locale): Promise<TriggerResult> {
+  const a = await row(db, userId, id)
+  if (!a || a.kind !== "flow") return { ok: false, issues: [{ field: "name", message: getMessages(locale).flow.notFound }] }
+  const cur = wizardOf(a)
+  const next: Wizard = {
+    ...cur,
+    name: w.name,
+    scope: w.scope,
+    posts: w.posts,
+    match: w.match,
+    include: w.include,
+    exclude: w.exclude,
+    publicReplies: w.publicReplies,
+    accountId: a.ig_account_id,
+  }
+  const issues = validateWizard(next, locale).filter((i) => TRIGGER_FIELDS.includes(i.field))
+  if (issues.length) return { ok: false, issues }
+  await db.query(`update automations set name = $2, wizard = $3, updated_at = now() where id = $1`, [id, next.name.trim(), JSON.stringify(next)])
+  return { ok: true }
 }

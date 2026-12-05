@@ -4,7 +4,7 @@ import { openDb, type Db } from "./db"
 import { encrypt } from "./crypto"
 import { defaultWizard, type Wizard } from "@/lib/wizard"
 import { saveAutomation } from "./automations"
-import { loadFlow, publishFlow, resetToForm, saveFlowDraft } from "./flow-draft"
+import { createFlowAutomation, loadFlow, publishFlow, resetToForm, saveFlowDraft, saveFlowTrigger } from "./flow-draft"
 import { cleanGraph } from "./engine/clean"
 import type { Graph } from "./engine/graph"
 
@@ -156,5 +156,31 @@ describe("visual editor server side", () => {
     expect(n.evil).toBeUndefined()
     expect(cleanGraph({ start: "a", nodes: [{ id: "a", type: "rm_rf" }] })).toBeNull()
     expect(cleanGraph({ start: "", nodes: [] })).toBeNull()
+  })
+
+  it("a new automation born in the visual editor is a draft with one first message", async () => {
+    const r = await createFlowAutomation(db, userId, { name: "Nova", accountId }, "pt")
+    if (!r.ok) throw new Error("create")
+    const f = (await loadFlow(db, userId, r.id, "pt"))!
+    expect(f).toMatchObject({ kind: "flow", status: "draft", hasDraft: true })
+    expect(f.graph.nodes).toHaveLength(1)
+    expect(f.graph.nodes[0]).toMatchObject({ id: "open", private_reply: true })
+    expect(await createFlowAutomation(db, userId, { name: " ", accountId }, "pt")).toEqual({ ok: false, error: "name" })
+    expect(await createFlowAutomation(db, other, { name: "x", accountId }, "pt")).toEqual({ ok: false, error: "account" })
+  })
+
+  it("the trigger of a visual automation is saved apart from its drawn messages", async () => {
+    const r = await createFlowAutomation(db, userId, { name: "Nova", accountId }, "pt")
+    if (!r.ok) throw new Error("create")
+    const w = { ...wiz(), name: "Nova 2", scope: "any" as const, include: ["preço"] }
+    expect(await saveFlowTrigger(db, userId, r.id, w, "pt")).toEqual({ ok: true })
+    const [a] = await db.query<{ name: string; graph: Graph }>(`select name, draft_graph graph from automations where id = $1`, [r.id])
+    expect(a.name).toBe("Nova 2")
+    expect(a.graph.nodes).toHaveLength(1)
+    // a half-filled trigger is refused with the form's own messages
+    const bad = await saveFlowTrigger(db, userId, r.id, { ...w, scope: "specific", posts: [] }, "pt")
+    expect(bad.ok).toBe(false)
+    // an automation from the form is not edited this way
+    expect((await saveFlowTrigger(db, userId, id, w, "pt")).ok).toBe(false)
   })
 })

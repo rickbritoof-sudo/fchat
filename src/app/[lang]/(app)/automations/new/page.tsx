@@ -11,6 +11,8 @@ import { requireUser } from "@/server/session"
 import { getT, pageTitle } from "@/server/i18n"
 import type { Messages } from "@/lib/i18n"
 import { WizardForm } from "../wizard-form"
+import { VisualStart } from "./visual-start"
+import { ModeSwitch } from "@/components/flow/mode-switch"
 
 export const generateMetadata = pageTitle((t) => t.automations.newTitle)
 
@@ -40,7 +42,18 @@ async function Form({ searchParams }: { searchParams: PageProps<"/[lang]/automat
       />
     )
   }
-  return <WizardForm id={null} initial={fromTemplate(defaultWizard(accounts[0].id, locale), sp.plantilla, t)} status="draft" accounts={accounts.map((a) => ({ id: a.id, username: a.username }))} />
+  const list = accounts.map((a) => ({ id: a.id, username: a.username }))
+  const visual = sp.modo === "visual"
+  return (
+    <div className="grid gap-4">
+      <ModeSwitch current={visual ? "visual" : "form"} t={all.flow} hrefs={{ form: "/automations/new", visual: "/automations/new?modo=visual" }} />
+      {visual ? (
+        <VisualStart accounts={list} />
+      ) : (
+        <WizardForm id={null} initial={fromTemplate(defaultWizard(accounts[0].id, locale), sp.plantilla, t)} status="draft" accounts={list} />
+      )}
+    </div>
+  )
 }
 
 export default function NewAutomationPage({ searchParams }: PageProps<"/[lang]/automations/new">) {
