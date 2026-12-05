@@ -147,12 +147,62 @@ async function processEvent(baseDeps: EngineDeps, ev: { id: string; field: strin
   }
   const deps = forAccount(baseDeps, account)
   const token = decrypt(account.access_token_enc, deps.encKey)
-  if (ev.field === "comments") return onComment(deps, account, token, ev.payload as CommentValue)
+  if (ev.field === "comments") {
+    const c = ev.payload as CommentValue
+    await onComment(deps, account, token, c)
+    // an Instagram comment carries the person's IGSID, which can be asked for the photo; a Page comment's id cannot
+    if (c.from?.id && account.platform !== "facebook") await refreshProfilePic(deps, account, token, c.from.id)
+    return
+  }
   if (ev.field === "echo") return onEcho(deps.db, account, ev.payload as Parameters<typeof onEcho>[2])
   const m = ev.payload as MessagingEvent
-  if (m.postback) return onTap(deps, account, token, m.sender.id, m.postback.payload, m.postback.title)
-  if (m.message?.quick_reply) return onTap(deps, account, token, m.sender.id, m.message.quick_reply.payload, m.message.text)
-  if (m.message) return onInboundText(deps, account, m)
+  const done = async (p: Promise<unknown>) => {
+    await p
+    await refreshProfilePic(deps, account, token, m.sender.id)
+  }
+  if (m.postback) return done(onTap(deps, account, token, m.sender.id, m.postback.payload, m.postback.title))
+  if (m.message?.quick_reply) return done(onTap(deps, account, token, m.sender.id, m.message.quick_reply.payload, m.message.text))
+  if (m.message) return done(onInboundText(deps, account, m))
+}
+
+const PIC_MAX_AGE = "3 days"
+
+/**
+ * Fetches the contact's profile photo when we have none or it is old (Meta's links expire).
+ * Best effort: the attempt is stamped first, so a failing call is not repeated on every message.
+ */
+async function refreshProfilePic(deps: EngineDeps, account: Account, token: string, igsid: string): Promise<void> {
+  try {
+    const getPic = deps.ig.getProfilePic
+    if (!getPic) return
+    const [c] = await deps.db.query<{ id: string }>(
+      `select id from contacts where ig_account_id = $1 and igsid = $2 and (profile_pic_at is null or profile_pic_at < now() - $3::interval)`,
+      [account.id, igsid, PIC_MAX_AGE],
+    )
+    if (!c) return
+    await deps.db.query(`update contacts set profile_pic_at = now() where id = $1`, [c.id])
+    const url = await getPic.call(deps.ig, token, igsid)
+    if (url) await deps.db.query(`update contacts set profile_pic_url = $2 where id = $1`, [c.id, url.slice(0, 2000)])
+  } catch (e) {
+    deps.log?.("profile photo failed", { contact: igsid, error: String(e) })
+  }
+}
+
+/** Contacts that never had a photo fetched: a few per cycle, newest conversations first. */
+export async function backfillProfilePics(baseDeps: EngineDeps, limit = 12): Promise<number> {
+  const rows = await baseDeps.db.query<{ igsid: string } & Account>(
+    `select c.igsid, a.id, a.ig_user_id, a.username, a.access_token_enc, a.status, a.platform, a.user_id
+     from contacts c join ig_accounts a on a.id = c.ig_account_id
+     where c.profile_pic_at is null and a.status = 'ok' and a.platform in ('instagram', 'instagram_fb')
+     order by c.last_message_at desc nulls last limit $1`,
+    [limit],
+  )
+  for (const r of rows) {
+    const account: Account = { id: r.id, ig_user_id: r.ig_user_id, username: r.username, access_token_enc: r.access_token_enc, status: r.status, platform: r.platform, user_id: r.user_id }
+    const deps = forAccount(baseDeps, account)
+    await refreshProfilePic(deps, account, decrypt(account.access_token_enc, deps.encKey), r.igsid)
+  }
+  return rows.length
 }
 
 // ─── comentarios ─────────────────────────────────────────────────────────

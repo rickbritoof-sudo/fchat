@@ -68,6 +68,7 @@ export function httpFacebook(apiVersion: string, fetchImpl: typeof fetch = fetch
       const name = [p.first_name, p.last_name].filter(Boolean).join(" ") || p.name
       return { name, is_user_follow_business: true }
     },
+    getProfilePic: async (token, psid) => (await call<{ profile_pic?: string }>(token, "GET", psid, { fields: "profile_pic" })).profile_pic ?? null,
     getMedia: async (token, postId) => {
       const r = await call<{ id: string; created_time: string; message?: string }>(token, "GET", postId, { fields: "id,created_time,message" })
       return { id: r.id, timestamp: r.created_time, caption: r.message }
