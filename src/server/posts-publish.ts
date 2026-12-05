@@ -51,7 +51,9 @@ export function containerFields(p: Pick<PostRow, "type" | "media_urls">, caption
   if (platform === "threads") {
     // Threads: text lives in "text"; a text post has no media
     const text: Record<string, string> = caption ? { text: caption } : {}
-    return p.type === "image" ? { media_type: "IMAGE", image_url: first, ...text } : { media_type: "TEXT", ...text }
+    if (p.type === "image") return { media_type: "IMAGE", image_url: first, ...text }
+    if (p.type === "video") return { media_type: "VIDEO", video_url: first, ...text }
+    return { media_type: "TEXT", ...text }
   }
   const cap: Record<string, string> = caption ? { caption } : {}
   if (p.type === "image") return { image_url: first, ...cap }

@@ -52,7 +52,7 @@ function cleanHashtags(raw: unknown): string | WriteError {
 export const TYPES_BY_PLATFORM: Record<"instagram" | "facebook" | "threads", readonly string[]> = {
   instagram: ["image", "video", "reel", "carousel"],
   facebook: ["text", "image", "video", "reel"],
-  threads: ["text", "image"], // video comes in phase 3
+  threads: ["text", "image", "video"],
 }
 const KIND_NAME = { instagram: "Instagram", facebook: "Facebook Page", threads: "Threads" } as const
 const THREADS_CAPTION_MAX = THREADS_LIMITS.textChars

@@ -143,7 +143,7 @@ export function NewDraftForm({ accountId, platform }: { accountId: string; platf
       <label className="grid gap-1 text-sm">
         {t.posts.fieldType}
         <select className="h-9 rounded-md border bg-background px-2" value={f.type} onChange={set("type")}>
-          {((platform === "facebook" ? ["text", "image", "video", "reel"] : platform === "threads" ? ["text", "image"] : ["image", "video", "reel", "carousel"]) as ("text" | "image" | "video" | "reel" | "carousel")[]).map((x) => (
+          {((platform === "facebook" ? ["text", "image", "video", "reel"] : platform === "threads" ? ["text", "image", "video"] : ["image", "video", "reel", "carousel"]) as ("text" | "image" | "video" | "reel" | "carousel")[]).map((x) => (
             <option key={x} value={x}>
               {t.posts[`type_${x}`]}
             </option>

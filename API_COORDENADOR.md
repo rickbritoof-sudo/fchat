@@ -487,12 +487,16 @@ Plano em fases (um PR por fase, cada uma com aprovação do dono): 1 conectar a 
 
 ### Fase 2: publicar texto e imagem no Threads
 - Mesmos endpoints dos outros destinos, com o `accountId` da conta Threads: `POST /accounts/{accountId}/posts` (rascunho), `.../approve` (`confirmedByOwner:true`), `.../publish`, `GET/DELETE`. Chave read-only → 403 em escrita.
-- Tipos aceitos na conta Threads: `text` e `image` (jpg/png, link público https). Vídeo é a fase 3; `reel`, `video` e `carousel` dão 422. Texto + hashtags até 500 caracteres; `firstComment` (até 500) sai como resposta ao próprio post.
+- Tipos aceitos na conta Threads: `text` e `image` (jpg/png, link público https) e, desde a fase 3, `video`; `reel` e `carousel` dão 422. Texto + hashtags até 500 caracteres; `firstComment` (até 500) sai como resposta ao próprio post.
 - Fluxo (igual ao Instagram): contêiner `POST /{user-id}/threads` → espera `status = FINISHED` (`GET /{container-id}?fields=status,error_message`) → `POST /{user-id}/threads_publish` → `permalink`. Ainda processando: 202 e a próxima chamada continua do mesmo contêiner. Token vai no cabeçalho `Authorization`, nunca na URL.
 - Antes de qualquer chamada à Meta: aprovação do dono deste post, interruptores `publishing` e `posts` da conta (`422 publishing_disabled` / `posts_disabled`), permissão `threads_content_publish` (`422 missing_permission`), limite de publicação da Meta (`threads_publishing_limit`, `429 rate_limited` com `Retry-After`).
 - Falha da Meta: o post vira `failed` com o motivo e o rascunho fica; token vencido → `409 meta_login_expired`.
 - `GET /accounts` agora devolve `platform: "threads"` para essas contas.
 - Agendar em Threads ainda não existe (fase 5): `schedule` responde 422 `unsupported_platform`.
+
+### Fase 3: vídeo no Threads
+- Conta Threads agora também aceita `type: "video"` (um link público https de `.mp4` ou `.mov`; `reel` e `carousel` seguem 422). Limites da Meta (em `THREADS_LIMITS`): até 5 minutos e 1 GB.
+- Mesmo fluxo da imagem, com `media_type=VIDEO` e `video_url`. Vídeo demora para processar: se passar da espera da chamada, `publish` responde **202** e a próxima chamada continua do mesmo contêiner (nunca cria outro nem publica antes de `FINISHED`). Se a Meta recusar o vídeo, o post vira `failed` com o motivo e o rascunho fica.
 
 ## Meta Ads — leitura e criação pausada
 
