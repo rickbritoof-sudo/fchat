@@ -29,7 +29,7 @@ import { createTriggerApi, deleteTriggerApi, updateTriggerApi } from "./coordina
 import { replyCommentApi, sendDmApi } from "./coordinator-send"
 import { publisherFor as realPublisher, type InstagramPublisher } from "./instagram-publish"
 import { publishNow } from "./posts-publish"
-import { accountPostRead, accountPostsRead, approvePostApi, createPostApi, deletePostApi, switchesPatchApi, switchesRead } from "./coordinator-posts"
+import { accountPostRead, accountPostsRead, approvePostApi, cancelScheduleApi, createPostApi, schedulePostApi, deletePostApi, switchesPatchApi, switchesRead } from "./coordinator-posts"
 import { activityRead, contactTimelineRead, pipelineRead } from "./coordinator-crm"
 import { changeTagsApi, moveCardApi } from "./coordinator-crm-write"
 import { activateAutomationApi, createAutomationApi, pauseAutomationApi, testAutomationApi, updateAutomationApi } from "./coordinator-automations"
@@ -195,6 +195,8 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
     if ("body" in acc) return acc as CoordinatorResponse
     return publishNow({ db, encKey: deps.encKey, publisherFor: deps.publisherFor ?? realPublisher, now: deps.now, ...deps.publishWait }, actor, acc.id, req.path[3]) as Promise<CoordinatorResponse>
   }
+  if (post && a === "accounts" && b && c === "posts" && req.path[4] === "schedule" && req.path.length === 5) return schedulePostApi(db, actor, b, req.path[3], req.body, deps.now?.())
+  if (post && a === "accounts" && b && c === "posts" && req.path[4] === "cancel-schedule" && req.path.length === 5) return cancelScheduleApi(db, actor, b, req.path[3])
   if (req.method === "DELETE" && a === "accounts" && b && c === "posts" && req.path.length === 4) return deletePostApi(db, actor, b, req.path[3])
   if (get && a === "accounts" && b && !c) return accountDetailRead(db, userId, b)
   if (get && a === "automations" && !b) return listAutomationsRead(db, userId, req.query)

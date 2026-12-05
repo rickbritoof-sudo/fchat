@@ -7,6 +7,7 @@ import type { Actor } from "@/server/coordinator-agents"
 import { approvePost, createDraft, deletePost } from "@/server/posts-write"
 import { publisherFor } from "@/server/instagram-publish"
 import { publishNow } from "@/server/posts-publish"
+import { cancelSchedule, schedulePost } from "@/server/posts-schedule"
 import { secrets } from "@/server/config"
 import { setSwitch, SWITCH_MODULES, type SwitchModule } from "@/server/switches"
 
@@ -67,4 +68,17 @@ export async function publishPostAction(accountId: string, postId: string): Prom
   refresh()
   if (r.body.ok) return { ok: true, processing: "processing" in r.body }
   return { ok: false, error: r.body.error.message }
+}
+
+/** The owner schedules a post they approved. Brasília time (what the page's date field means). */
+export async function schedulePostAction(accountId: string, postId: string, at: string): Promise<Result> {
+  const { db, actor, accountId: id } = await owner(accountId)
+  if (!id) return NOT_FOUND
+  return done(await schedulePost(db, actor, id, String(postId).slice(0, 40), String(at).slice(0, 40)))
+}
+
+export async function cancelScheduleAction(accountId: string, postId: string): Promise<Result> {
+  const { db, actor, accountId: id } = await owner(accountId)
+  if (!id) return NOT_FOUND
+  return done(await cancelSchedule(db, actor, id, String(postId).slice(0, 40)))
 }
