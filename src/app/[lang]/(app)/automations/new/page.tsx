@@ -29,6 +29,7 @@ async function Form({ searchParams }: { searchParams: PageProps<"/[lang]/automat
     return (
       <EmptyState
         icon={AtSignIcon}
+        illustration="chat"
         title={t.connectFirst}
         description={t.connectFirstText}
         action={

@@ -210,6 +210,7 @@ async function Activity() {
     return (
       <EmptyState
         icon={MessageCircleIcon}
+        illustration="chat"
         title={t.noCommentsTitle}
         description={t.noCommentsText}
       />

@@ -112,7 +112,7 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
       </nav>
       <p className="text-sm text-muted-foreground">{t.posts.previewHint}</p>
       {!posts.length ? (
-        <EmptyState icon={ImageIcon} title={t.posts.title} description={t.posts.empty} />
+        <EmptyState icon={ImageIcon} illustration="person" title={t.posts.title} description={t.posts.empty} />
       ) : (
         <>
           <p className="text-sm text-muted-foreground">{fmt(t.posts.total, { n: posts.length })}</p>

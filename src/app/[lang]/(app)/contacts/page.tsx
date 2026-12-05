@@ -118,7 +118,7 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
         q || tag || source ? (
           <EmptyState icon={SearchIcon} title={t.noResults} description={t.noResultsText} />
         ) : (
-          <EmptyState icon={UsersIcon} title={t.emptyTitle} description={t.emptyText} />
+          <EmptyState icon={UsersIcon} illustration="person" title={t.emptyTitle} description={t.emptyText} />
         )
       ) : (
         <div className="overflow-x-auto rounded-md bg-card shadow-card">
