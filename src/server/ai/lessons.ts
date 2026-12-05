@@ -22,6 +22,8 @@ export type Lesson = {
   /** Why it is a draft, was discarded or was switched off by the consolidation ("draft:", "blocked:", "consolidated:"). */
   reason: string
   undoneAt: Date | null
+  /** The skill this lesson belongs to (null = a loose lesson of the agent). */
+  skillId: string | null
 }
 
 /** Max lessons sent to the model; the most recent ones win. */
@@ -40,8 +42,9 @@ type Row = {
   auto_activated: boolean
   reason: string
   undone_at: Date | null
+  skill_id: string | null
 }
-const COLS = "id, kind, question, answer, enabled, source, created_at, risk, auto_activated, reason, undone_at"
+const COLS = "id, kind, question, answer, enabled, source, created_at, risk, auto_activated, reason, undone_at, skill_id"
 const toLesson = (r: Row): Lesson => ({
   id: r.id,
   kind: r.kind,
@@ -54,6 +57,7 @@ const toLesson = (r: Row): Lesson => ({
   autoActivated: r.auto_activated,
   reason: r.reason,
   undoneAt: r.undone_at,
+  skillId: r.skill_id,
 })
 
 /** The lessons of one agent (the first one when none is given). */

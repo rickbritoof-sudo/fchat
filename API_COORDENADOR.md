@@ -618,4 +618,4 @@ na web) ainda não funcionam: este conector usa chave no cabeçalho.
 
 ## Skills (em preparação)
 
-Fase 2: a tabela `ai_skills` (migração 0040) existe, mas ainda não há endpoint nem uso em runtime. Os endpoints `/agents/{id}/skills` chegam na fase 4.
+Fase 2: a tabela `ai_skills` (migração 0040). Fase 3: o runtime já usa as skills ligadas do agente (índice sempre, corpo só das que casam; no máximo 3 por turno). Ainda não há endpoint. Os endpoints `/agents/{id}/skills` chegam na fase 4.

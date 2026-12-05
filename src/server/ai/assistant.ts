@@ -6,6 +6,7 @@ import type { AiClient } from "./openrouter"
 import { buildMessages, type HistoryItem, type PromptConfig } from "./prompt"
 import { detectHandoff, parseModelAnswer, type HandoffReason } from "./rules"
 import { listLessons, MAX_LESSONS_IN_PROMPT } from "./lessons"
+import { listEnabledSkills, selectSkills } from "./skills"
 import { ownAgent } from "./agents"
 import { extractData, extractWhatsapp, validWhatsappNumber, type ContactData } from "./contact-data"
 import { DEFAULT_HANDOFF_MESSAGE, getApiKey, getAiSettings, monthSpend, recordUsage, type AiSettings } from "./settings"
@@ -65,11 +66,18 @@ export async function runTurn(
     return { kind: "unavailable", why: "budget" }
   }
 
-  const lessons = await listLessons(deps.db, opts.userId, { enabledOnly: true, limit: MAX_LESSONS_IN_PROMPT, agentId })
+  const allLessons = await listLessons(deps.db, opts.userId, { enabledOnly: true, limit: MAX_LESSONS_IN_PROMPT, agentId })
+  // progressive disclosure: only name + description of each skill, the body of the ones that match
+  const allSkills = agentId ? await listEnabledSkills(deps.db, agentId) : []
+  const loaded = selectSkills(allSkills, { source: opts.source, text: opts.text })
+  const loadedIds = new Set(loaded.map((k) => k.id))
+  // a lesson of a skill goes along only when that skill is loaded; loose lessons always do
+  const lessons = allLessons.filter((l) => !l.skillId || loadedIds.has(l.skillId))
+  const skills = allSkills.length ? { all: allSkills, loaded } : undefined
   const res = await deps.ai.chat({
     apiKey,
     models: [s.model, s.fallbackModel].filter((m) => m.trim()),
-    messages: buildMessages({ ...s, lessons, whatsapp: hasWhatsapp, contact: opts.contact, situation: opts.situation }, opts.history, opts.text),
+    messages: buildMessages({ ...s, lessons, whatsapp: hasWhatsapp, contact: opts.contact, situation: opts.situation, skills }, opts.history, opts.text),
     privacy: s.privacyStrict,
   })
   await recordUsage(deps.db, {
