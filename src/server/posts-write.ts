@@ -5,6 +5,8 @@
 // looking at the file (size, duration, resolution) is checked when publishing (phase 3).
 
 import type { Db } from "./db"
+import { randomUUID } from "node:crypto"
+import { isOn } from "./switches"
 import { audit, type Actor } from "./coordinator-agents"
 import { THREADS_LIMITS } from "./threads"
 import { THREADS_IMAGE_EXT } from "./threads-publish"
@@ -112,19 +114,19 @@ const auditView = (p: PostRow) => ({ status: p.status, type: p.type, media: p.me
  * Creates a draft. scheduledAt is only remembered; nothing is scheduled until the owner
  * approves and the schedule step runs (phase 4).
  */
-export async function createDraft(db: Db, actor: Actor, accountId: string, raw: unknown, o: { createdBy: "panel" | "coordinator"; now?: Date }) {
+export async function createDraft(db: Db, actor: Actor, accountId: string, raw: unknown, o: { createdBy: "panel" | "coordinator"; now?: Date; groupId?: string }) {
   const [acc] = await db.query<{ platform: string }>(`select platform from ig_accounts where id = $1 and user_id = $2`, [accountId, actor.userId])
   if (!acc) return bad("account not found", "not_found", 404)
   const v = validatePost(raw, o.now, acc.platform)
   if (!v.ok) return v
   const i = v.value
   const [row] = await db.query<{ id: string }>(
-    `insert into social_posts (user_id, ig_account_id, type, media_urls, caption, hashtags, first_comment, scheduled_at, created_by)
-     values ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9) returning id`,
-    [actor.userId, accountId, i.type, JSON.stringify(i.mediaUrls), i.caption, i.hashtags, i.firstComment, i.scheduledAt, o.createdBy],
+    `insert into social_posts (user_id, ig_account_id, type, media_urls, caption, hashtags, first_comment, scheduled_at, created_by, group_id)
+     values ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10) returning id`,
+    [actor.userId, accountId, i.type, JSON.stringify(i.mediaUrls), i.caption, i.hashtags, i.firstComment, i.scheduledAt, o.createdBy, o.groupId ?? null],
   )
   const p = (await getPost(db, actor.userId, accountId, row.id))!
-  await audit(db, actor, { action: "post.create", targetType: "post", targetId: p.id, after: { accountId, ...auditView(p) } })
+  await audit(db, actor, { action: "post.create", targetType: "post", targetId: p.id, after: { accountId, groupId: o.groupId ?? null, ...auditView(p) } })
   return { ok: true as const, post: postView(p) }
 }
 
@@ -152,4 +154,39 @@ export async function deletePost(db: Db, actor: Actor, accountId: string, postId
   await db.query(`delete from social_posts where id = $1 and user_id = $2 and ig_account_id = $3`, [postId, actor.userId, accountId])
   await audit(db, actor, { action: "post.delete", targetType: "post", targetId: postId, before: auditView(p) })
   return { ok: true as const }
+}
+
+export type DestinationResult = { accountId: string; platform: string | null; ok: boolean; error?: string }
+
+/**
+ * One draft for several destinations (the account in the path plus `destinations`). Each
+ * destination gets its own row, checked by the rules of its own kind of account, with its own
+ * approval, publish, status and error: publishing one never publishes another. A destination
+ * is accepted only when its own posts and publishing switches are on and it is the owner's.
+ * Everything is checked first: if one destination is refused nothing is created, and the
+ * answer says which one and why. Whether Instagram shares to Threads by itself is never
+ * assumed: Threads gets a post only when it is listed here.
+ */
+export async function createDraftGroup(db: Db, actor: Actor, accountId: string, destinationIds: unknown, raw: unknown, o: { createdBy: "panel" | "coordinator"; now?: Date }) {
+  if (!Array.isArray(destinationIds) || destinationIds.some((x) => typeof x !== "string")) return bad("destinations is a list of account ids")
+  const ids = [...new Set([accountId, ...(destinationIds as string[])])]
+  if (ids.length > 5) return bad("at most 5 destinations")
+  const results: DestinationResult[] = []
+  for (const id of ids) {
+    const [acc] = /^[0-9a-f-]{36}$/i.test(id) ? await db.query<{ platform: string }>(`select platform from ig_accounts where id = $1 and user_id = $2 and status <> 'disconnected'`, [id, actor.userId]) : []
+    if (!acc) { results.push({ accountId: id, platform: null, ok: false, error: "account not found" }); continue }
+    if (acc.platform === "whatsapp") { results.push({ accountId: id, platform: acc.platform, ok: false, error: "this account kind does not publish posts" }); continue }
+    if (!(await isOn(db, id, "posts")) || !(await isOn(db, id, "publishing"))) { results.push({ accountId: id, platform: acc.platform, ok: false, error: "destination_disabled: its posts and publishing switches must both be on" }); continue }
+    const v = validatePost(raw, o.now, acc.platform)
+    results.push(v.ok ? { accountId: id, platform: acc.platform, ok: true } : { accountId: id, platform: acc.platform, ok: false, error: v.message })
+  }
+  if (results.some((r) => !r.ok)) return { ...bad("a destination was refused, nothing was created", "validation", 422), destinations: results }
+  const groupId = randomUUID()
+  const posts = []
+  for (const id of ids) {
+    const r = await createDraft(db, actor, id, raw, { ...o, groupId })
+    if (!r.ok) return { ...r, destinations: results }
+    posts.push(r.post)
+  }
+  return { ok: true as const, groupId, posts }
 }

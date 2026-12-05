@@ -10,7 +10,7 @@ import { fmt } from "@/lib/i18n/locale"
 import { getDb } from "@/server/db"
 import { getT, pageTitle } from "@/server/i18n"
 import { requireUser } from "@/server/session"
-import { listPosts, POST_STATUSES, postView, previewCaption, type PostStatus, type PostView } from "@/server/social-posts"
+import { listPosts, listSiblings, POST_STATUSES, postView, previewCaption, type PostStatus, type PostView } from "@/server/social-posts"
 import { COORDINATOR_TZ } from "@/server/coordinator"
 import { loadFeed } from "@/server/post-feed"
 import { canPublishToPage } from "@/server/facebook-publish"
@@ -73,6 +73,14 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
   const threadsNoPermission = account.platform === "threads" && !canPublishToThreads(account.scopes)
   const sw = await getSwitches(db, account.id)
   const swState = Object.fromEntries(SWITCH_MODULES.map((m) => [m, sw[m].enabled])) as Record<(typeof SWITCH_MODULES)[number], boolean>
+  // other destinations the draft can also go to: the owner's accounts that publish and have both switches on
+  const destinations: { id: string; label: string }[] = []
+  for (const a of accounts) {
+    if (a.id === account.id || a.platform === "whatsapp") continue
+    const x = await getSwitches(db, a.id)
+    if (x.posts.enabled && x.publishing.enabled) destinations.push({ id: a.id, label: `@${a.username} · ${a.platform === "facebook" ? "Facebook" : a.platform === "threads" ? "Threads" : "Instagram"}` })
+  }
+  const siblingsOf = new Map(await Promise.all(posts.filter((p0) => p0.group_id).map(async (p0) => [p0.id, await listSiblings(db, user.id, p0)] as const)))
   const link = (s: PostStatus | null) => `/posts?a=${account.id}&v=panel${s ? `&s=${s}` : ""}`
   // the feed reads the account's own Meta media list; Threads has only the panel
   const view = p.v === "panel" || account.platform === "threads" ? "panel" : "feed"
@@ -193,7 +201,7 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
         <>
       <Switches accountId={account.id} state={swState} isPage={account.platform === "facebook"} />
       <div>
-        <NewDraftForm accountId={account.id} platform={account.platform} />
+        <NewDraftForm accountId={account.id} platform={account.platform} destinations={destinations} />
       </div>
       <nav className="flex flex-wrap gap-1" aria-label={t.posts.filterAll}>
         <Link href={link(null)} aria-current={!status ? "page" : undefined} className={pill(!status)}>
@@ -225,6 +233,20 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
                   {post.approvedBy && <p>{fmt(t.posts.approvedBy, { who: post.approvedBy === "panel" ? t.common.navPanel : post.approvedBy })}</p>}
                   {post.status === "failed" && post.error && <p className="text-destructive">{fmt(t.posts.failedWhy, { error: post.error })}</p>}
                   {post.status === "draft" && <p>{t.posts.approveHint}</p>}
+                  {(siblingsOf.get(post.id) ?? []).length > 0 && (
+                    <div className="grid gap-0.5">
+                      <p className="font-medium">{t.posts.siblingsTitle}</p>
+                      {(siblingsOf.get(post.id) ?? []).map((sb) => (
+                        <p key={sb.postId}>
+                          <Link href={`/posts?a=${sb.accountId}&v=panel`} className="underline">
+                            @{sb.username} · {sb.platform === "facebook" ? "Facebook" : sb.platform === "threads" ? "Threads" : "Instagram"}
+                          </Link>{" "}
+                          {t.posts[`status_${sb.status}`]}
+                          {sb.error ? ` · ${sb.error}` : ""}
+                        </p>
+                      ))}
+                    </div>
+                  )}
                   {post.permalink && (
                     <a href={post.permalink} target="_blank" rel="noreferrer" className="underline">
                       {t.posts.viewOnInstagram}

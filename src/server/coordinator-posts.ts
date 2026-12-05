@@ -3,7 +3,7 @@
 //   GET /accounts/{accountId}/posts/{postId}
 // Always for one account. A post of another account answers 404.
 // Phase 2 (writing, see posts-write.ts and switches.ts):
-//   POST   /accounts/{accountId}/posts                 create a draft (never published)
+//   POST   /accounts/{accountId}/posts                 create a draft (never published); with `destinations` (other account ids) one draft per destination
 //   POST   /accounts/{accountId}/posts/{postId}/approve  { confirmedByOwner: true }
 //   DELETE /accounts/{accountId}/posts/{postId}
 //   GET    /accounts/{accountId}/switches
@@ -13,9 +13,9 @@ import type { Db } from "./db"
 import { accountOr, type ReadResponse } from "./coordinator-read"
 import type { Actor } from "./coordinator-agents"
 import { cancelSchedule, schedulePost } from "./posts-schedule"
-import { approvePost, createDraft, deletePost } from "./posts-write"
+import { approvePost, createDraft, createDraftGroup, deletePost } from "./posts-write"
 import { getSwitches, setSwitch, SWITCH_DEFAULT, SWITCH_MODULES, type SwitchModule } from "./switches"
-import { decodeCursor, getPost, listAttempts, listPosts, POST_STATUSES, postView, previewCaption, type PostStatus } from "./social-posts"
+import { decodeCursor, getPost, listAttempts, listPosts, listSiblings, POST_STATUSES, postView, previewCaption, type PostStatus } from "./social-posts"
 
 const fail = (status: number, code: string, message: string): ReadResponse => ({ status, body: { ok: false, error: { code, message } } })
 const isFail = (x: unknown): x is ReadResponse => typeof x === "object" && x !== null && "status" in x && "body" in x
@@ -40,7 +40,7 @@ export async function accountPostRead(db: Db, userId: string, rawAccount: string
   const p = await getPost(db, userId, acc.id, postId)
   if (!p) return fail(404, "not_found", "post not found")
   const v = postView(p)
-  return { status: 200, body: { ok: true, post: { ...v, preview: { type: v.type, accountId: acc.id, caption: previewCaption(p), mediaUrls: v.mediaUrls }, attemptsLog: await listAttempts(db, p.id) } } }
+  return { status: 200, body: { ok: true, post: { ...v, preview: { type: v.type, accountId: acc.id, caption: previewCaption(p), mediaUrls: v.mediaUrls }, attemptsLog: await listAttempts(db, p.id), siblings: await listSiblings(db, userId, p) } } }
 }
 
 // ─── phase 2: writing ────────────────────────────────────────────────────
@@ -53,6 +53,14 @@ const fromWrite = (r: { ok: true; [k: string]: unknown } | { ok: false; status: 
 export async function createPostApi(db: Db, actor: Actor, rawAccount: string, body: unknown, now?: Date): Promise<ReadResponse> {
   const acc = await accountOr(db, actor.userId, rawAccount)
   if (isFail(acc)) return acc
+  const dest = obj(body)?.destinations
+  if (dest !== undefined && !(Array.isArray(dest) && dest.length === 0)) {
+    // several destinations: one draft per destination account, each with its own approval and publish
+    const r = await createDraftGroup(db, actor, acc.id, dest, body, { createdBy: "coordinator", now })
+    if (r.ok) return { status: 200, body: r }
+    const failed = fail(r.status, r.code, r.message)
+    return "destinations" in r ? { ...failed, body: { ...(failed.body as object), destinations: r.destinations } } : failed
+  }
   return fromWrite(await createDraft(db, actor, acc.id, body, { createdBy: "coordinator", now }))
 }
 

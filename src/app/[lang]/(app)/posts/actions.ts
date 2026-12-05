@@ -4,7 +4,7 @@ import { refresh } from "next/cache"
 import { getDb } from "@/server/db"
 import { requireUser } from "@/server/session"
 import type { Actor } from "@/server/coordinator-agents"
-import { approvePost, createDraft, deletePost } from "@/server/posts-write"
+import { approvePost, createDraft, createDraftGroup, deletePost } from "@/server/posts-write"
 import { publisherFor } from "@/server/instagram-publish"
 import { publishNow } from "@/server/posts-publish"
 import { cancelSchedule, schedulePost } from "@/server/posts-schedule"
@@ -28,11 +28,20 @@ const done = (r: { ok: true } | { ok: false; message: string }): Result => {
 }
 const NOT_FOUND: Result = { ok: false, error: "not found" }
 
-export async function createDraftAction(accountId: string, input: { type: string; mediaUrls: string; caption: string; hashtags: string; firstComment: string }): Promise<Result> {
+export async function createDraftAction(accountId: string, input: { type: string; mediaUrls: string; caption: string; hashtags: string; firstComment: string }, destinationIds: string[] = []): Promise<Result> {
   const { db, actor, accountId: id } = await owner(accountId)
   if (!id) return NOT_FOUND
   const mediaUrls = String(input.mediaUrls ?? "").split(/\s+/).filter(Boolean).slice(0, 20)
-  const r = await createDraft(db, actor, id, { type: input.type, mediaUrls, caption: String(input.caption ?? "").slice(0, 5000), hashtags: String(input.hashtags ?? "").slice(0, 2000), firstComment: String(input.firstComment ?? "").slice(0, 5000) }, { createdBy: "panel" })
+  const body = { type: input.type, mediaUrls, caption: String(input.caption ?? "").slice(0, 5000), hashtags: String(input.hashtags ?? "").slice(0, 2000), firstComment: String(input.firstComment ?? "").slice(0, 5000) }
+  const others = (Array.isArray(destinationIds) ? destinationIds : []).map((x) => String(x).slice(0, 40)).slice(0, 5)
+  if (others.length) {
+    // one draft per destination, each approved and published on its own
+    const g = await createDraftGroup(db, actor, id, others, body, { createdBy: "panel" })
+    if (g.ok) return done({ ok: true })
+    const why = "destinations" in g ? g.destinations.filter((d) => !d.ok).map((d) => `${d.platform ?? d.accountId}: ${d.error}`).join(" · ") : ""
+    return done({ ok: false, message: why || g.message })
+  }
+  const r = await createDraft(db, actor, id, body, { createdBy: "panel" })
   return done(r)
 }
 
