@@ -131,6 +131,16 @@ describe("engine", () => {
     expect(run).toMatchObject({ status: "waiting", current_node: "open", waiting_for: "button" })
   })
 
+  it("records each node the person enters, in order", async () => {
+    await setup(db)
+    await hook(commentHook("c1", "quiero el link"))
+    await hook(tapHook("u1", postbackPayload(ig.sent[0].message), "t1"))
+    const steps = await db.query<{ node_id: string }>(`select node_id from flow_run_steps order by id`)
+    expect(steps.length).toBeGreaterThanOrEqual(2)
+    expect(steps[0].node_id).toBe("open")
+    expect(new Set(steps.map((x) => x.node_id)).size).toBe(steps.length)
+  })
+
   it("automation switch off: the comment fires nothing, the automation stays saved; back on, it fires", async () => {
     const { accountId } = await setup(db)
     await db.query(`insert into account_switches (ig_account_id, module, enabled) values ($1, 'automation', false)`, [accountId])
