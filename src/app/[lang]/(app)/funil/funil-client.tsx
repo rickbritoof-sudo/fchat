@@ -40,10 +40,11 @@ function useRun() {
 
 const money = (cents: number) => (cents / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
+// Stage title as a pastel pill, like the board in the design system
 const kindColor: Record<Stage["kind"], string> = {
-  open: "border-t-primary",
-  won: "border-t-success",
-  lost: "border-t-destructive",
+  open: "bg-[#E6EBFE] text-[#1F34B0]",
+  won: "bg-[#DDF3E8] text-[#0F5C38]",
+  lost: "bg-[#FDE3E3] text-[#9B1C1C]",
 }
 
 export function Board({ stages, cards }: { stages: Stage[]; cards: BoardCard[] }) {
@@ -54,10 +55,10 @@ export function Board({ stages, cards }: { stages: Stage[]; cards: BoardCard[] }
         const mine = cards.filter((c) => c.stageId === s.id)
         const total = mine.reduce((n, c) => n + (c.valueCents ?? 0), 0)
         return (
-          <section key={s.id} aria-label={s.name} className={cn("flex w-72 shrink-0 flex-col gap-2 rounded-md border-t-4 bg-subtle p-2", kindColor[s.kind])}>
-            <header className="flex items-baseline justify-between gap-2 px-1">
-              <h2 className="truncate text-sm font-semibold">
-                {s.name} <span className="font-normal text-muted-foreground">{mine.length}</span>
+          <section key={s.id} aria-label={s.name} className="flex w-72 shrink-0 flex-col gap-3 rounded-2xl bg-muted/60 p-2">
+            <header className="flex items-center justify-between gap-2 px-1 pt-1">
+              <h2 className={cn("flex h-7 min-w-0 items-center gap-2 rounded-full px-3 text-xs font-semibold", kindColor[s.kind])}>
+                <span className="truncate">{s.name}</span> <span className="font-normal opacity-70">{mine.length}</span>
               </h2>
               {total > 0 && <span className="text-xs text-muted-foreground">R$ {money(total)}</span>}
             </header>
@@ -88,7 +89,7 @@ function Card({ card, stages }: { card: BoardCard; stages: Stage[] }) {
   }
 
   return (
-    <article className="grid gap-2 rounded-md bg-card p-3 text-sm shadow-card">
+    <article className="grid gap-2 rounded-2xl bg-card p-4 text-sm shadow-card">
       <div className="flex items-start justify-between gap-2">
         <Link href={`/inbox?c=${card.contactId}`} className="truncate font-medium hover:underline" title={t.crm.openChat}>
           {card.name}
@@ -113,7 +114,7 @@ function Card({ card, stages }: { card: BoardCard; stages: Stage[] }) {
       <label className="grid gap-1 text-xs text-muted-foreground">
         {t.crm.moveTo}
         <select
-          className="h-8 rounded-md border bg-background px-2 text-sm text-foreground"
+          className="h-9 rounded-xl border bg-background px-2 text-sm text-foreground"
           value={lostTo ?? card.stageId}
           disabled={pending}
           onChange={(e) => move(e.target.value)}
@@ -158,7 +159,7 @@ export function StageEditor({ pipelineId, stages, counts }: { pipelineId: string
   const [pending, run] = useRun()
   const [name, setName] = useState("")
   return (
-    <details className="rounded-md bg-card p-4 shadow-card">
+    <details className="rounded-2xl bg-card p-5 shadow-card">
       <summary className="cursor-pointer text-sm font-semibold">{t.crm.stagesTitle}</summary>
       <p className="mt-2 text-xs text-muted-foreground">{t.crm.stagesHint}</p>
       <ul className="mt-3 grid gap-2">
