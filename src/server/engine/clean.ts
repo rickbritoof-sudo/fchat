@@ -4,7 +4,7 @@
 
 import { LIMITS } from "@/lib/message"
 import { LEAD_FIELDS, type LeadField } from "@/lib/wizard"
-import { ACTION_KINDS, CONDITION_KINDS, MAX_ACTIONS, ORIGIN_CHANNELS, type Condition, type FlowAction, type Graph, type GraphButton, type GraphNode, type NodePos } from "./graph"
+import { ACTION_KINDS, CONDITION_KINDS, MAX_ACTIONS, MAX_EXTRAS, ORIGIN_CHANNELS, type Condition, type FlowAction, type Graph, type GraphButton, type GraphNode, type NodePos } from "./graph"
 
 export const MAX_NODES = 60
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "")
@@ -92,6 +92,10 @@ export function cleanGraph(raw: unknown): Graph | null {
       })
     else if (n.type === "collect") {
       const labels = rec(n.labels)
+      const extras = arr(n.extras)
+        .slice(0, MAX_EXTRAS)
+        .map((e) => ({ field: str(rec(e).field, 40).replace(/[^\w]/g, ""), ask: str(rec(e).ask, LIMITS.text), ...(rec(e).optional ? { optional: true as const } : {}) }))
+        .filter((e) => e.field)
       nodes.push({
         ...base,
         type: "collect",
@@ -104,6 +108,7 @@ export function cleanGraph(raw: unknown): Graph | null {
           email: str(labels.email, 30),
         },
         max_asks: Math.min(5, Math.max(1, Math.round(Number(n.max_asks)) || 3)),
+        ...(extras.length ? { extras, skip_label: str(n.skip_label, 20) || undefined } : {}),
         next: str(n.next, 60),
       })
     } else if (n.type === "send_message") {
