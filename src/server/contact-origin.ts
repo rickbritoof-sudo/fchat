@@ -26,6 +26,7 @@ export function isSourceChannel(v: unknown): v is SourceChannel {
 /** The channel of a touch on an account. Facebook Pages have no stories in the Plugchat. */
 export function channelFor(platform: string, touch: "comment" | "dm" | "story"): SourceChannel {
   if (platform === "whatsapp") return "whatsapp"
+  if (platform === "threads") return "threads"
   if (platform === "facebook") return touch === "comment" ? "facebook_comment" : "facebook_dm"
   return touch === "comment" ? "instagram_comment" : touch === "story" ? "instagram_story" : "instagram_dm"
 }
@@ -68,4 +69,31 @@ export async function recordDmKeyword(db: Db, contactId: string, keyword: string
        and (select count(*) from messages where contact_id = $1 and direction = 'in') <= 1`,
     [contactId, keyword.slice(0, 100)],
   )
+}
+
+/**
+ * A person who answered a post of a Threads profile and got an answer from the automation is a
+ * lead of THAT profile (CRM is per connected account). One contact per username per account (the
+ * unique (account, igsid) key: Threads gives a username, not a scoped id), origin `threads` with
+ * the post and the keyword that fired, and the person's own words as the intent. First touch
+ * wins: a second reply never changes the origin. Returns the contact id.
+ */
+export async function captureThreadsLead(
+  db: Db,
+  accountId: string,
+  o: { username: string; postId: string; keyword?: string | null; text: string },
+): Promise<string | null> {
+  const username = o.username.trim().replace(/^@/, "")
+  if (!username) return null
+  const [c] = await db.query<{ id: string }>(
+    `insert into contacts (ig_account_id, igsid, username, last_inbound_at, last_message_at)
+     values ($1, $2, $3, now(), now())
+     on conflict (ig_account_id, igsid) do update set last_inbound_at = now(), last_message_at = now()
+     returning id`,
+    [accountId, `threads:${username.toLowerCase()}`, username],
+  )
+  await recordOrigin(db, c.id, { channel: "threads", postId: o.postId, keyword: o.keyword ?? null })
+  const intent = o.text.replace(/\s+/g, " ").trim().slice(0, 200)
+  if (intent) await db.query(`update contacts set source_intent = $2 where id = $1 and source_intent is null`, [c.id, intent])
+  return c.id
 }

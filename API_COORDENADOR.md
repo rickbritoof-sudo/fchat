@@ -515,7 +515,7 @@ Plano em fases (um PR por fase, cada uma com aprovação do dono): 1 conectar a 
 
 O que a API do Threads oferece (conferido na documentação da Meta em 05/12/2026): ler as respostas de um post (`GET /{post-id}/conversation`, todas as profundidades, e `/replies`), **webhook só do campo `replies`** (exige `threads_read_replies` com Advanced Access e empresa verificada), e responder com `reply_to_id` (exige `threads_manage_replies` e ser dono do post raiz). **Não existe mensagem direta (DM) na API do Threads**: toda resposta e todo link vai em público, na resposta ao comentário. Nada aqui promete DM.
 
-Subfases (um PR cada, com ok do dono): 6a receber respostas (feita); 6b gatilhos por palavra-chave com resposta pública e link; 6c responder qualquer comentário (feita); 6d captura de lead.
+Subfases (um PR cada, com ok do dono): 6a receber respostas (feita); 6b gatilhos por palavra-chave com resposta pública e link; 6c responder qualquer comentário (feita); 6d captura de lead (feita).
 
 ### Fase 6a: receber respostas (só leitura, ninguém recebe resposta ainda)
 - Conectar contas: a conexão agora pede também `threads_read_replies` e `threads_manage_replies`. Perfis conectados antes só publicam; o cartão mostra, à parte, que faltam as permissões de respostas (reconectar). Publicar não depende delas.
@@ -537,6 +537,9 @@ Também em público (sem DM na API do Threads; `delivery: "public_reply"`). Por 
 - O worker responde só quando: está ligado e aprovado, o interruptor `automation` da conta está ligado, a conta tem `threads_manage_replies` e um agente, a resposta é de outra pessoa (nunca as da própria conta), num post da conta, tem no máximo 24 h e **nenhum gatilho por palavra a pegou** (gatilho aprovado sempre vai primeiro). **Uma resposta por pessoa por post** (índice único; quem já recebeu resposta de gatilho no post não recebe outra), espera de **3 a 8 minutos** antes de responder, no máximo 60 por hora por conta (somado aos gatilhos).
 - A IA recebe o texto do post e o comentário e responde em até 2 frases curtas. Se a base não cobre o assunto, ou o texto traria promessa, diagnóstico, link, telefone ou preço, **fica em silêncio** e a resposta fica `ignored` (`error: "auto-reply skipped: left for the team…"`): em público não se convida para DM, porque não existe. Falha da Meta ou da IA: `failed` com o motivo (sem token), sem nova tentativa; resposta presa em envio por mais de 10 min vira `failed` (nunca é reenviada).
 - `GET .../threads/replies` mostra `queued`, `sending`, `replied` (com `auto_text`), `failed`, `ignored`.
+
+### Fase 6d: captura de lead no Threads
+Quem recebe resposta da automação (gatilho por palavra ou agente de IA) vira **contato da conta Threads** (o CRM é por conta conectada): `source_channel = "threads"`, `source_post_id` = o post, `source_keyword` = a palavra que disparou (vazio quando foi a IA), `source_intent` = as próprias palavras da pessoa (até 200 caracteres) e um cartão no funil da conta. Um contato por usuário por conta (chave `threads:<usuario>`, sem duplicar); o primeiro toque manda na origem. No gatilho o lead nasce quando o gatilho pega a resposta; no agente de IA, só quando a resposta pública realmente sai (o que ficou "para a equipe" não vira lead). Aparece em `GET /contacts` e no funil como qualquer outro; nada de DM (o contato não tem canal de mensagem direta).
 
 ## Meta Ads — leitura e criação pausada
 
