@@ -59,6 +59,7 @@ export function httpInstagramFb(apiVersion: string, fetchImpl: typeof fetch = fe
     sendMessage: (token, igUserId, recipient, message) => call(token, "POST", `${igUserId}/messages`, undefined, { recipient, message }),
     replyToComment: (token, commentId, text) => call(token, "POST", `${commentId}/replies`, { message: text }),
     getProfile: (token, igsid) => call(token, "GET", igsid, { fields: "username,name,is_user_follow_business" }),
+    getProfilePic: async (token, igsid) => (await call<{ profile_pic?: string }>(token, "GET", igsid, { fields: "profile_pic" })).profile_pic ?? null,
     getMedia: (token, mediaId) => call(token, "GET", mediaId, { fields: "id,timestamp,caption" }),
     listMedia: async (token, igUserId, after) => {
       const r = await call<{ data: IgMediaItem[]; paging?: { cursors?: { after?: string }; next?: string } }>(token, "GET", `${igUserId}/media`, {

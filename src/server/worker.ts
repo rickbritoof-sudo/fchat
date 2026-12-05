@@ -15,7 +15,7 @@ import { httpWhatsApp } from "./whatsapp/client"
 import { processWhatsApp } from "./whatsapp/process"
 import { httpOpenRouter } from "./ai/openrouter"
 import { importAccountFromEnv, ensureOwner, seedDefaultAutomation } from "./bootstrap"
-import { expireStaleRuns, processPending, resumeDueRuns } from "./engine/engine"
+import { backfillProfilePics, expireStaleRuns, processPending, resumeDueRuns } from "./engine/engine"
 import { runFollowups } from "./ai/followup"
 import { runCommentReplies } from "./ai/comments"
 import { runLearning } from "./ai/learning"
@@ -71,6 +71,8 @@ export async function runCycle(opts: { expire?: boolean; refresh?: boolean } = {
   const d = await deps()
   const processed = (await processPending(d)) + (await processWhatsApp(d))
   await resumeDueRuns(d)
+  // profile photos of contacts that never had one fetched (a few each time)
+  await backfillProfilePics(d).catch((e) => log("profile photos failed", String(e)))
   // the AI writes once more to people who stopped answering, before the 24 h window closes
   await runFollowups(d)
   // the agent answers in public the comments no automation took, after a short wait
