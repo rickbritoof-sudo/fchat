@@ -615,3 +615,7 @@ claude mcp add --transport http plugchat https://fchat-gilt.vercel.app/api/mcp -
 
 Clientes que só aceitam conector com login OAuth (como os conectores personalizados do claude.ai
 na web) ainda não funcionam: este conector usa chave no cabeçalho.
+
+## Skills (em preparação)
+
+Fase 2: a tabela `ai_skills` (migração 0040) existe, mas ainda não há endpoint nem uso em runtime. Os endpoints `/agents/{id}/skills` chegam na fase 4.
