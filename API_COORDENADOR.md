@@ -511,6 +511,20 @@ Plano em fases (um PR por fase, cada uma com aprovação do dono): 1 conectar a 
 - Num rascunho com vários destinos, cada destino agenda e publica por conta própria: um que falha não impede o outro.
 - Com isso as fases de publicação (1 a 5) estão completas; a automação no Threads (fase 6) é um pedido à parte.
 
+## Automação no Threads (fase 6)
+
+O que a API do Threads oferece (conferido na documentação da Meta em 05/12/2026): ler as respostas de um post (`GET /{post-id}/conversation`, todas as profundidades, e `/replies`), **webhook só do campo `replies`** (exige `threads_read_replies` com Advanced Access e empresa verificada), e responder com `reply_to_id` (exige `threads_manage_replies` e ser dono do post raiz). **Não existe mensagem direta (DM) na API do Threads**: toda resposta e todo link vai em público, na resposta ao comentário. Nada aqui promete DM.
+
+Subfases (um PR cada, com ok do dono): 6a receber respostas; 6b gatilhos por palavra-chave com resposta pública e link; 6c responder qualquer comentário; 6d captura de lead.
+
+### Fase 6a: receber respostas (só leitura, ninguém recebe resposta ainda)
+- Conectar contas: a conexão agora pede também `threads_read_replies` e `threads_manage_replies`. Perfis conectados antes só publicam; o cartão mostra, à parte, que faltam as permissões de respostas (reconectar). Publicar não depende delas.
+- Duas entradas, as duas gravam em `threads_replies` (migração 0040), uma linha por resposta e conta:
+  - **Leitura** (funciona só com a permissão): a cada ciclo do worker (`/api/cron`) lê a conversa dos posts dos últimos 7 dias (até 15) de cada conta Threads com o interruptor `automation` ligado e as permissões de respostas, no máximo uma vez a cada 5 minutos por conta e 5 contas por ciclo.
+  - **Webhook** `POST /api/webhooks/threads` (verificação `GET` com o mesmo Verify token dos outros; assinatura `X-Hub-Signature-256` com a chave do app do Threads; sem assinatura válida → 403). Campo `replies`, tópico Moderate. A conta é achada pelo id do Threads de quem recebeu a resposta.
+- Nunca grava resposta da própria conta nem resposta escondida; cada resposta uma vez por conta; com o interruptor `automation` desligado nada é lido nem guardado. Tudo isolado por conta.
+- `GET /accounts/{accountId}/threads/replies?status=new|ignored|matched|replied|failed&limit=50` (leitura): `{ replies: [{ id, replyId, postId, repliedToId, username, text, permalink, repliedAt, source, status, error }] }`. Conta que não é Threads → 422.
+
 ## Meta Ads — leitura e criação pausada
 
 O dono conecta em **Anúncios** (`ads_read` para ler; `ads_management` para o Coordenador criar

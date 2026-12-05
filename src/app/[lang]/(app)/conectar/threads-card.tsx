@@ -6,7 +6,7 @@ import { threadsApp } from "@/server/config"
 import { getDb } from "@/server/db"
 import { requireUser } from "@/server/session"
 import { getT } from "@/server/i18n"
-import { threadsGaps, type ThreadsGap } from "@/server/threads"
+import { threadsGaps, threadsLacksReplyScopes, type ThreadsGap } from "@/server/threads"
 import { fmt } from "@/lib/i18n/locale"
 import { CopyField } from "./conectar-client"
 import { ThreadsAppForm } from "./threads-form"
@@ -74,7 +74,8 @@ export async function ThreadsCard({ origin }: { origin: string }) {
                     ))
                   )}
                 </div>
-                {gaps.length > 0 && app && (
+                {gaps.length === 0 && threadsLacksReplyScopes(a.scopes) && <p className="basis-full text-xs text-muted-foreground">{t.gapReplies}</p>}
+                {(gaps.length > 0 || threadsLacksReplyScopes(a.scopes)) && app && (
                   <a href="/api/threads/connect" className={buttonVariants({ size: "sm" })}>
                     {t.reconnect}
                   </a>

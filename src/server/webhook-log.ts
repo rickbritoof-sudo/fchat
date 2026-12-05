@@ -3,7 +3,7 @@
 import type { Db } from "./db"
 import type { IngestItem } from "./engine/ingest"
 
-export type SignatureResult = "ok:instagram" | "ok:facebook" | "ok:whatsapp" | "bad" | "missing" | "verify:ok" | "verify:fail"
+export type SignatureResult = "ok:instagram" | "ok:facebook" | "ok:whatsapp" | "ok:threads" | "bad" | "missing" | "verify:ok" | "verify:fail"
 
 const KEEP = 300
 
