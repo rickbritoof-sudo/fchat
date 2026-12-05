@@ -6,7 +6,7 @@
 import "@xyflow/react/dist/style.css"
 import { Background, Handle, Position, ReactFlow, MarkerType, type Edge, type Node, type NodeProps } from "@xyflow/react"
 import { useMemo } from "react"
-import { FlagIcon, GitBranchIcon, MessageCircleIcon, ListChecksIcon, UserCheckIcon, ZapIcon } from "lucide-react"
+import { FlagIcon, GitBranchIcon, MessageCircleIcon, ListChecksIcon, TagIcon, UserCheckIcon, ZapIcon } from "lucide-react"
 import type { GraphNode } from "@/server/engine/graph"
 import type { FlowView } from "@/lib/flow/layout"
 
@@ -25,6 +25,9 @@ export type FlowLabels = {
   fields: Record<string, string>
   /** "Condition" node: the name of each kind, and the channels by their code. */
   conditionKinds: Record<string, string>
+  /** "Actions" step: its name and the name of each kind of action. */
+  actions: string
+  actionKinds: Record<string, string>
   channels: Record<string, string>
 }
 
@@ -145,6 +148,26 @@ function FlowNode({ data }: NodeProps<Node<Data>>) {
             </span>
           ))}
         </div>
+      </div>
+    )
+  }
+  if (node.type === "actions") {
+    return (
+      <div className={cardBase}>
+        {handles}
+        <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+          <Step tone="action">
+            <TagIcon aria-hidden />
+          </Step>{" "}
+          {labels.actions}
+        </div>
+        <ul className="mt-2 grid gap-1 text-xs">
+          {node.items.map((a, i) => (
+            <li key={i} className="truncate rounded-full bg-muted px-2.5 py-0.5">
+              {labels.actionKinds[a.kind] ?? a.kind}: {a.kind === "add_tag" || a.kind === "remove_tag" ? a.tag : a.kind === "set_field" ? `${a.field} = ${a.value}` : a.stage}
+            </li>
+          ))}
+        </ul>
       </div>
     )
   }

@@ -24,7 +24,7 @@ import {
 import { useRouter } from "next/navigation"
 import { useCallback, useMemo, useState, useTransition } from "react"
 import { toast } from "sonner"
-import { FlagIcon, GitBranchIcon, ListChecksIcon, MessageCircleIcon, PlusIcon, UserCheckIcon, ZapIcon } from "lucide-react"
+import { FlagIcon, GitBranchIcon, ListChecksIcon, MessageCircleIcon, PlusIcon, TagIcon, UserCheckIcon, ZapIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useT } from "@/components/i18n"
@@ -67,7 +67,7 @@ function withPositions(g: Graph): Graph {
 }
 
 const caption = (t: ReturnType<typeof useT>["t"]["flow"], n: GraphNode) =>
-  n.type === "condition" ? t.condition : n.type === "check_follow" ? t.addFollow : n.type === "collect" ? t.addCollect : t.addMessage
+  n.type === "condition" ? t.condition : n.type === "check_follow" ? t.addFollow : n.type === "collect" ? t.addCollect : n.type === "actions" ? t.addActions : t.addMessage
 
 function Row({ label, handle, kind }: { label: string; handle: string; kind?: "yes" | "no" | "tap" }) {
   return (
@@ -104,7 +104,7 @@ function StepNode({ data }: NodeProps<Node<Data>>) {
   if (!node) return null
   const exits = exitsOf(node)
   const Icon =
-    node.type === "condition" ? GitBranchIcon : node.type === "check_follow" ? UserCheckIcon : node.type === "collect" ? ListChecksIcon : MessageCircleIcon
+    node.type === "condition" ? GitBranchIcon : node.type === "check_follow" ? UserCheckIcon : node.type === "collect" ? ListChecksIcon : node.type === "actions" ? TagIcon : MessageCircleIcon
   return (
     <div className={card}>
       <Handle type="target" position={Position.Left} className={handleCls()} />
@@ -120,6 +120,15 @@ function StepNode({ data }: NodeProps<Node<Data>>) {
         )}
       </div>
       {node.type === "condition" && <p className="mt-2 font-medium">{conditionSummary(f, node.condition)}</p>}
+      {node.type === "actions" && (
+        <ul className="mt-2 grid gap-1 text-xs">
+          {node.items.map((a, i) => (
+            <li key={i} className="truncate rounded-full bg-[#DDF3E8] px-2.5 py-0.5 text-[#0F5C38]">
+              {actionSummary(f, a)}
+            </li>
+          ))}
+        </ul>
+      )}
       {(node.type === "send_message" || node.type === "collect") && <p className="mt-2 line-clamp-3 whitespace-pre-wrap">{node.text || "…"}</p>}
       <ul className="mt-3 grid gap-1.5">
         {node.type === "send_message" &&
@@ -153,6 +162,13 @@ function conditionSummary(f: ReturnType<typeof useT>["t"]["flow"], c: Extract<Gr
   if (c.kind === "has_tag") return `${f.condHasTag}: ${c.tag || "…"}`
   if (c.kind === "origin") return `${f.condOrigin}: ${c.channels.length || "…"}`
   return `${f.condHours}: ${c.start}–${c.end}`
+}
+
+export function actionSummary(f: ReturnType<typeof useT>["t"]["flow"], a: Extract<GraphNode, { type: "actions" }>["items"][number]): string {
+  if (a.kind === "add_tag") return `+ ${f.actionAddTag}: ${a.tag || "…"}`
+  if (a.kind === "remove_tag") return `− ${f.actionRemoveTag}: ${a.tag || "…"}`
+  if (a.kind === "set_field") return `${a.field || "…"} = ${a.value || "…"}`
+  return `→ ${f.actionMoveStage}: ${a.stage || "…"}`
 }
 
 const nodeTypes = { step: StepNode }
@@ -347,6 +363,7 @@ function Inner({ flow }: { flow: FlowLoad }) {
                 ["condition", f.addCondition],
                 ["check_follow", f.addFollow],
                 ["collect", f.addCollect],
+                ["actions", f.addActions],
               ] as const
             ).map(([k, label]) => (
               <Button key={k} size="sm" variant="secondary" onClick={() => add(k)}>
@@ -383,6 +400,7 @@ function Inner({ flow }: { flow: FlowLoad }) {
             {sel ? (
               <FlowProps
                 graph={graph}
+                catalog={flow.catalog}
                 node={sel}
                 issues={issuesOf(sel.id)}
                 onChange={change}

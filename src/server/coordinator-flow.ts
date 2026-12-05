@@ -74,7 +74,7 @@ export async function flowSaveApi(db: Db, a: Actor, id: string, raw: unknown): P
   const b = object(raw)
   if (!b || Object.keys(b).some((k) => k !== "graph")) return fail(422, "validation", "body must be { graph: { start, nodes } }")
   const graph = cleanGraph(b.graph)
-  if (!graph) return fail(422, "validation", "graph needs a start and nodes of the types send_message, condition, check_follow, collect")
+  if (!graph) return fail(422, "validation", "graph needs a start and nodes of the types send_message, condition, check_follow, collect, actions")
   const bad = forbidden(graph)
   if (bad) return bad
   const r = await saveFlowDraft(db, a.userId, id, graph)

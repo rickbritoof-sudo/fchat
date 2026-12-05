@@ -11,6 +11,8 @@ import { useT } from "@/components/i18n"
 import { LIMITS } from "@/lib/message"
 import { LEAD_FIELDS } from "@/lib/wizard"
 import { addButton, removeButton, setCondition, updateNode } from "@/lib/flow/edit"
+import { MAX_ACTIONS, type FlowAction } from "@/server/engine/graph"
+import type { FlowLoad } from "@/server/flow-draft"
 import { ORIGIN_CHANNELS, type Condition, type Graph, type GraphNode } from "@/server/engine/graph"
 import type { GraphIssue } from "@/server/engine/validate"
 
@@ -30,6 +32,8 @@ export function issueText(t: ReturnType<typeof useT>["t"]["flow"], i: GraphIssue
       return t.issueLoop
     case "bad_condition":
       return t.issueCondition
+    case "bad_action":
+      return t.issueAction
     case "empty_text":
       return t.issueText
     case "bad_button":
@@ -41,12 +45,14 @@ export function issueText(t: ReturnType<typeof useT>["t"]["flow"], i: GraphIssue
 
 export function FlowProps({
   graph,
+  catalog,
   node,
   issues,
   onChange,
   onDelete,
 }: {
   graph: Graph
+  catalog: FlowLoad["catalog"]
   node: GraphNode
   issues: GraphIssue[]
   onChange: (g: Graph) => void
@@ -59,7 +65,7 @@ export function FlowProps({
     <div className="grid gap-4">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-base">
-          {node.type === "condition" ? t.condition : node.type === "check_follow" ? t.addFollow : node.type === "collect" ? t.addCollect : t.addMessage}
+          {node.type === "condition" ? t.condition : node.type === "check_follow" ? t.addFollow : node.type === "collect" ? t.addCollect : node.type === "actions" ? t.addActions : t.addMessage}
         </h2>
         {!isStart && (
           <Button variant="ghost" size="sm" onClick={onDelete}>
@@ -145,6 +151,8 @@ export function FlowProps({
       {node.type === "check_follow" && <p className="text-sm text-muted-foreground">{t.followNote}</p>}
 
       {node.type === "condition" && <ConditionForm c={node.condition} onChange={(c) => onChange(setCondition(graph, node.id, c))} />}
+
+      {node.type === "actions" && <ActionsForm items={node.items} catalog={catalog} onChange={(items) => set({ items })} />}
 
       {node.type === "collect" && (
         <>
@@ -328,6 +336,88 @@ function ConditionForm({ c, onChange }: { c: Condition; onChange: (c: Condition)
           </div>
           <p className="text-xs text-muted-foreground">{t.condHoursNote}</p>
         </>
+      )}
+    </div>
+  )
+}
+
+function ActionsForm({ items, catalog, onChange }: { items: FlowAction[]; catalog: FlowLoad["catalog"]; onChange: (items: FlowAction[]) => void }) {
+  const t = useT().t.flow
+  const patch = (i: number, a: FlowAction) => onChange(items.map((x, j) => (j === i ? a : x)))
+  const kinds: [FlowAction["kind"], string][] = [
+    ["add_tag", t.actionAddTag],
+    ["remove_tag", t.actionRemoveTag],
+    ["set_field", t.actionSetField],
+    ["move_stage", t.actionMoveStage],
+  ]
+  const blank = (k: FlowAction["kind"]): FlowAction =>
+    k === "add_tag" || k === "remove_tag" ? { kind: k, tag: "" } : k === "set_field" ? { kind: k, field: catalog.fields[0]?.key ?? "", value: "" } : { kind: k, stage: catalog.stages[0] ?? "" }
+  return (
+    <div className="grid gap-3">
+      <p className="text-xs text-muted-foreground">{t.actionsNote}</p>
+      <datalist id="flow-tags">
+        {catalog.tags.map((x) => (
+          <option key={x} value={x} />
+        ))}
+      </datalist>
+      {items.map((a, i) => {
+        const field = a.kind === "set_field" ? catalog.fields.find((f) => f.key === a.field) : undefined
+        return (
+          <div key={i} className="grid gap-1.5 rounded-md bg-muted p-2">
+            <div className="flex items-center gap-2">
+              <select className={select} aria-label={t.actionKind} value={a.kind} onChange={(e) => patch(i, blank(e.target.value as FlowAction["kind"]))}>
+                {kinds.map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <Button variant="ghost" size="icon-sm" aria-label={t.actionRemove} onClick={() => onChange(items.filter((_, j) => j !== i))}>
+                <Trash2Icon aria-hidden />
+              </Button>
+            </div>
+            {(a.kind === "add_tag" || a.kind === "remove_tag") && (
+              <Input list="flow-tags" aria-label={t.actionTag} placeholder={t.actionTag} maxLength={60} value={a.tag} onChange={(e) => patch(i, { ...a, tag: e.target.value })} />
+            )}
+            {a.kind === "set_field" && (
+              <>
+                <select className={select} aria-label={t.actionField} value={a.field} onChange={(e) => patch(i, { ...a, field: e.target.value, value: "" })}>
+                  {catalog.fields.map((f) => (
+                    <option key={f.key} value={f.key}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+                {field?.type === "choice" && field.options ? (
+                  <select className={select} aria-label={t.actionValue} value={a.value} onChange={(e) => patch(i, { ...a, value: e.target.value })}>
+                    <option value="" />
+                    {field.options.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <Input aria-label={t.actionValue} placeholder={t.actionValue} maxLength={200} value={a.value} onChange={(e) => patch(i, { ...a, value: e.target.value })} />
+                )}
+              </>
+            )}
+            {a.kind === "move_stage" && (
+              <select className={select} aria-label={t.actionStage} value={a.stage} onChange={(e) => patch(i, { ...a, stage: e.target.value })}>
+                {catalog.stages.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )
+      })}
+      {items.length < MAX_ACTIONS && (
+        <Button variant="outline" size="sm" onClick={() => onChange([...items, blank("add_tag")])}>
+          <PlusIcon aria-hidden /> {t.actionAdd}
+        </Button>
       )}
     </div>
   )

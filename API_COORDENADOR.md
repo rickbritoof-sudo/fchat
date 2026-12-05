@@ -310,9 +310,10 @@ nó `"end"` é o fim, não precisa existir):
 - `check_follow`: `{ yes, no }` pelo "a pessoa segue a conta?".
 - `condition`: `{ condition, yes, no }`. `condition` é um de `{ kind: "has_field", field: name|phone|email }`, `{ kind: "has_tag", tag }`, `{ kind: "origin", channels: [instagram_comment|instagram_dm|instagram_story|facebook_comment|facebook_dm|whatsapp|threads|manual] }`, `{ kind: "office_hours", days: [0-6], start: "HH:MM", end: "HH:MM" }` (fuso do dono). Tudo dentro da conta da automação.
 - `collect`: `{ text, fields, retry_text, labels, max_asks, next }` pede dados e espera a resposta.
+- `actions`: `{ items, next }` (até 8 itens) age no contato sem enviar mensagem e segue. Item é um de `{ kind: "add_tag", tag }`, `{ kind: "remove_tag", tag }`, `{ kind: "set_field", field: <chave do campo da conta>, value }` (em campo de escolha o valor tem de ser uma das opções), `{ kind: "move_stage", stage: <nome da etapa do funil da conta> }` (nunca para etapa Perdido, que exige motivo). Ação impossível (campo ou etapa que não existe mais) é pulada, a conversa não para. Tudo dentro da conta da automação.
 
 Regras para ativar (erros em `issues`): `start` existe, todo destino existe (ou é `"end"`), sem texto
-vazio, botões com título e link válidos, condição completa e nenhum laço só de condições/checagens.
+vazio, botões com título e link válidos, condição completa, ações completas e nenhum laço só de condições/checagens/ações.
 Nó que ninguém alcança é só aviso.
 
 ### `POST /automations/{id}/flow/activate`

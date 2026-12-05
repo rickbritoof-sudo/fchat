@@ -196,6 +196,27 @@ describe("lead capture in the flow", () => {
     expect(run.status).toBe("done")
   })
 
+  it("an actions step after the data tags the contact and moves the card, then the material goes out", async () => {
+    expect((await saveAutomation(db, userId, null, wizard(accountId), true, "pt")).ok).toBe(true)
+    const [v] = await db.query<{ id: string; graph: { nodes: { id: string; next?: string }[] } }>(`select id, graph from automation_versions`)
+    const graph = {
+      ...v.graph,
+      nodes: [
+        ...v.graph.nodes.map((n) => (n.id === "data" ? { ...n, next: "act" } : n)),
+        { id: "act", type: "actions", items: [{ kind: "add_tag", tag: "lead quente" }, { kind: "move_stage", stage: "Qualificado" }], next: "link" },
+      ],
+    }
+    await db.query(`update automation_versions set graph = $2 where id = $1`, [v.id, JSON.stringify(graph)])
+    await hook(comment("c1", "guia"))
+    await hook(tap("u1", payloadOf(f.sent[0]), "t1"))
+    await hook(dm("u1", "Maria Souza, 11 98765-4321", "d1"))
+    expect(textOf(f.sent[2])).toBe("Aqui está o material")
+    const tags = await db.query<{ name: string }>(`select t.name from contact_tags ct join tags t on t.id = ct.tag_id`)
+    expect(tags.map((t) => t.name)).toEqual(["lead quente"])
+    const [d] = await db.query<{ name: string }>(`select s.name from crm_deals d join crm_stages s on s.id = d.stage_id`)
+    expect(d.name).toBe("Qualificado")
+  })
+
   it("data the contact already gave is not asked again", async () => {
     expect((await saveAutomation(db, userId, null, wizard(accountId), true, "pt")).ok).toBe(true)
     await hook(comment("c1", "guia"))

@@ -72,7 +72,23 @@ export const ORIGIN_CHANNELS = ["instagram_comment", "instagram_dm", "instagram_
 /** If/else: goes to `yes` when the condition is true, to `no` otherwise. */
 export type ConditionNode = { id: string; pos?: NodePos; type: "condition"; condition: Condition; yes: string; no: string }
 
-export type GraphNode = SendMessageNode | CheckFollowNode | CollectNode | ConditionNode
+/**
+ * Things a flow does to the contact without sending anything: tag, set a field, move the
+ * card in the funnel. Always inside the account of the run.
+ */
+export type FlowAction =
+  | { kind: "add_tag"; tag: string }
+  | { kind: "remove_tag"; tag: string }
+  | { kind: "set_field"; field: string; value: string }
+  | { kind: "move_stage"; stage: string }
+
+export const ACTION_KINDS = ["add_tag", "remove_tag", "set_field", "move_stage"] as const
+export const MAX_ACTIONS = 8
+
+/** Runs `items` in order and goes on to `next`. Never waits and never sends a message. */
+export type ActionsNode = { id: string; pos?: NodePos; type: "actions"; items: FlowAction[]; next: string }
+
+export type GraphNode = SendMessageNode | CheckFollowNode | CollectNode | ConditionNode | ActionsNode
 
 export type Graph = { start: string; nodes: GraphNode[] }
 
