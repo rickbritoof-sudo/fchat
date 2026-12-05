@@ -28,7 +28,7 @@ import {
   setAnswerComments,
 } from "@/server/ai/settings"
 import { cleanAgentName, createAgent, deleteAgent, MAX_AGENTS, ownAgent, renameAgent, setAccountAgent } from "@/server/ai/agents"
-import { createSkill, deleteSkill, restoreVersion, updateSkill, type SkillError } from "@/server/ai/skills-admin"
+import { createSkill, deleteSkill, installFromLibrary, restoreVersion, updateFromLibrary, updateSkill, type SkillError } from "@/server/ai/skills-admin"
 import type { Db } from "@/server/db"
 import type { AudioMode } from "@/server/ai/settings"
 import type { Schedule } from "@/server/ai/schedule"
@@ -538,4 +538,16 @@ export async function restoreSkill(agentId: string, id: string, version: number)
   const user = await requireUser()
   const db = await getDb()
   return skillResult(await restoreVersion(db, await agentOf(db, user.id, agentId), id, Number(version)))
+}
+
+export async function installLibrarySkill(agentId: string, libraryName: string): Promise<SkillActionResult> {
+  const user = await requireUser()
+  const db = await getDb()
+  return skillResult(await installFromLibrary(db, await agentOf(db, user.id, agentId), String(libraryName)))
+}
+
+export async function updateSkillFromLibrary(agentId: string, id: string): Promise<SkillActionResult> {
+  const user = await requireUser()
+  const db = await getDb()
+  return skillResult(await updateFromLibrary(db, await agentOf(db, user.id, agentId), id))
 }
