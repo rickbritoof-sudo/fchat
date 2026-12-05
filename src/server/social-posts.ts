@@ -29,6 +29,7 @@ export type PostRow = {
   published_at: Date | null
   created_by: string
   created_at: Date
+  group_id: string | null
 }
 
 export type PostView = ReturnType<typeof postView>
@@ -55,6 +56,7 @@ export function postView(r: PostRow) {
     permalink: r.permalink,
     publishedAt: iso(r.published_at),
     createdBy: r.created_by,
+    groupId: r.group_id,
     createdAt: r.created_at.toISOString(),
   }
 }
@@ -65,7 +67,7 @@ export function previewCaption(p: { caption: string; hashtags: string }): string
 }
 
 const COLS = `id, ig_account_id, type, media_urls, caption, hashtags, first_comment, status, scheduled_at, approved_by, approved_at,
-  attempts, container_id, updated_at, error, media_id, permalink, published_at, created_by, created_at`
+  attempts, container_id, updated_at, error, media_id, permalink, published_at, created_by, created_at, group_id`
 
 export type PostCursor = { t: string; id: string }
 export const encodeCursor = (c: PostCursor) => Buffer.from(JSON.stringify(c)).toString("base64url")
@@ -107,6 +109,18 @@ export async function getPost(db: Db, userId: string, accountId: string, postId:
   if (!/^[0-9a-f-]{36}$/i.test(postId)) return null
   const [r] = await db.query<PostRow>(`select ${COLS} from social_posts where id = $1 and user_id = $2 and ig_account_id = $3`, [postId, userId, accountId])
   return r ?? null
+}
+
+/** The other destinations of the same draft (same owner only): where it goes, its own status and its own error. */
+export async function listSiblings(db: Db, userId: string, p: Pick<PostRow, "id" | "group_id">) {
+  if (!p.group_id) return []
+  const rows = await db.query<{ id: string; ig_account_id: string; status: PostStatus; error: string | null; permalink: string | null; platform: string; username: string }>(
+    `select s.id, s.ig_account_id, s.status, s.error, s.permalink, case when a.platform = 'instagram_fb' then 'instagram' else a.platform end platform, a.username
+     from social_posts s join ig_accounts a on a.id = s.ig_account_id
+     where s.group_id = $1 and s.user_id = $2 and s.id <> $3 order by s.created_at, s.id`,
+    [p.group_id, userId, p.id],
+  )
+  return rows.map((r) => ({ postId: r.id, accountId: r.ig_account_id, platform: r.platform, username: r.username, status: r.status, error: r.error, permalink: r.permalink }))
 }
 
 export type AttemptRow = { ok: boolean; error: string | null; created_at: Date }

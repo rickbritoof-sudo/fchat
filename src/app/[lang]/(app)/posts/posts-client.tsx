@@ -117,10 +117,11 @@ export function DeleteButton({ accountId, postId }: { accountId: string; postId:
   )
 }
 
-export function NewDraftForm({ accountId, platform }: { accountId: string; platform: string }) {
+export function NewDraftForm({ accountId, platform, destinations = [] }: { accountId: string; platform: string; destinations?: { id: string; label: string }[] }) {
   const { t } = useT()
   const { pending, run } = useAction()
   const [open, setOpen] = useState(false)
+  const [dest, setDest] = useState<string[]>([])
   const [f, setF] = useState({ type: "image", mediaUrls: "", caption: "", hashtags: "", firstComment: "" })
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }))
   if (!open) return <Button onClick={() => setOpen(true)}>{t.posts.newDraft}</Button>
@@ -130,9 +131,10 @@ export function NewDraftForm({ accountId, platform }: { accountId: string; platf
       onSubmit={(e) => {
         e.preventDefault()
         run(async () => {
-          const r = await createDraftAction(accountId, f)
+          const r = await createDraftAction(accountId, f, dest)
           if (r.ok) {
             setOpen(false)
+            setDest([])
             setF({ type: "image", mediaUrls: "", caption: "", hashtags: "", firstComment: "" })
             toast.success(t.posts.draftSaved)
           }
@@ -167,6 +169,20 @@ export function NewDraftForm({ accountId, platform }: { accountId: string; platf
         {t.posts.fieldFirstComment}
         <Input value={f.firstComment} onChange={set("firstComment")} />
       </label>
+      <fieldset className="grid gap-1 text-sm">
+        <legend className="font-medium">{t.posts.destinations}</legend>
+        {destinations.length === 0 ? (
+          <span className="text-xs text-muted-foreground">{t.posts.noDestinations}</span>
+        ) : (
+          destinations.map((d) => (
+            <label key={d.id} className="flex items-center gap-2">
+              <input type="checkbox" checked={dest.includes(d.id)} onChange={(e) => setDest((x) => (e.target.checked ? [...x, d.id] : x.filter((i) => i !== d.id)))} />
+              {d.label}
+            </label>
+          ))
+        )}
+        <span className="text-xs text-muted-foreground">{t.posts.destinationsHint}</span>
+      </fieldset>
       <div className="flex gap-2">
         <Button type="submit" disabled={pending}>
           {t.posts.saveDraft}

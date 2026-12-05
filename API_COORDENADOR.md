@@ -498,6 +498,13 @@ Plano em fases (um PR por fase, cada uma com aprovação do dono): 1 conectar a 
 - Conta Threads agora também aceita `type: "video"` (um link público https de `.mp4` ou `.mov`; `reel` e `carousel` seguem 422). Limites da Meta (em `THREADS_LIMITS`): até 5 minutos e 1 GB.
 - Mesmo fluxo da imagem, com `media_type=VIDEO` e `video_url`. Vídeo demora para processar: se passar da espera da chamada, `publish` responde **202** e a próxima chamada continua do mesmo contêiner (nunca cria outro nem publica antes de `FINISHED`). Se a Meta recusar o vídeo, o post vira `failed` com o motivo e o rascunho fica.
 
+### Fase 4: vários destinos por rascunho
+- `POST /accounts/{accountId}/posts` aceita `destinations: ["<accountId>", …]` (outras contas do dono; a conta do caminho entra sempre; no máximo 5). Cria **um rascunho por destino**, cada um na sua conta, com o mesmo `groupId`. Cada destino tem a sua aprovação (`.../approve`), o seu envio (`.../publish`), o seu status, o seu erro e os seus agendamentos: publicar em um nunca publica nos outros, e um que falha não bloqueia os demais.
+- Resposta `200`: `{ ok, groupId, posts: [post, …] }`. Tudo é conferido antes: cada destino precisa ser conta do dono, com os interruptores `posts` **e** `publishing` ligados, e aceitar o post pelas regras do seu tipo de conta (ex.: Instagram só jpg, Threads também png; carrossel só Instagram; texto só Facebook/Threads). Se um destino for recusado, `422` com `destinations: [{ accountId, platform, ok, error }]` e **nada é criado**.
+- `GET /accounts/{accountId}/posts/{postId}` traz `siblings` (os outros destinos do mesmo rascunho: conta, plataforma, status, erro, link) e cada post traz `groupId`. Chave read-only → 403. Excluir um rascunho não afeta os irmãos.
+- O Instagram **não** publica no Threads sozinho: o Threads só recebe post quando é listado em `destinations`. A API da Meta não oferece cross-post automático, então não existe essa opção.
+- Painel: o formulário de novo rascunho lista, com checkbox, as outras contas que têm Posts e Publicação ligados; os cartões mostram o status de cada destino irmão.
+
 ## Meta Ads — leitura e criação pausada
 
 O dono conecta em **Anúncios** (`ads_read` para ler; `ads_management` para o Coordenador criar
