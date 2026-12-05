@@ -20,6 +20,7 @@ import { loadWizard } from "./automations"
 import { listTriggers, LINK_TITLE_MAX, MAX_INSTRUCTION, MAX_KEYWORDS, MAX_TRIGGERS, MENTION_COOLDOWN_MS } from "./ai/triggers"
 import { ownAgent } from "./ai/agents"
 import { isSourceChannel } from "./contact-origin"
+import { loadMetrics } from "./post-insights"
 
 export type ReadResponse = { status: number; body: unknown }
 export type ReadDeps = { db: Db; encKey: string; igFor?: (platform: string) => InstagramClient }
@@ -246,17 +247,21 @@ export async function listPostsRead(deps: ReadDeps, userId: string, q: URLSearch
   const [row] = await deps.db.query<{ access_token_enc: Uint8Array }>(`select access_token_enc from ig_accounts where id = $1`, [acc.id])
   const ig = (deps.igFor ?? clientFor)(acc.platform)
   try {
-    const r = await ig.listMedia(decrypt(row.access_token_enc, deps.encKey), acc.ig_user_id, q.get("after") ?? undefined)
+    const token = decrypt(row.access_token_enc, deps.encKey)
+    const r = await ig.listMedia(token, acc.ig_user_id, q.get("after") ?? undefined)
+    const shown = r.data.filter((m) => m.media_product_type !== "STORY" && m.media_product_type !== "AD")
+    // views, reach, likes, comments, shares, saves straight from Meta (null = Meta has no such number)
+    const insights = await loadMetrics(ig, token, shown)
     return ok({
       accountId: acc.id,
-      posts: r.data
-        .filter((m) => m.media_product_type !== "STORY" && m.media_product_type !== "AD")
-        .map((m) => ({
+      posts: shown.map((m) => ({
           id: m.id,
           url: m.permalink ?? null,
           caption: m.caption?.slice(0, 500) ?? "",
           kind: m.media_product_type === "REELS" ? "reel" : m.media_type === "CAROUSEL_ALBUM" ? "carousel" : "post",
           timestamp: m.timestamp,
+          metrics: insights[m.id]?.metrics ?? null,
+          metricsProblem: insights[m.id]?.problem ?? null,
         })),
       after: r.after ?? null,
     })

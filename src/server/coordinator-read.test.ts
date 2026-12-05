@@ -145,7 +145,7 @@ describe("coordinator API, phase A (read, per account)", () => {
 
   it("posts come from Meta for that account, without stories", async () => {
     const r = body(await call("/posts"))
-    expect(r.posts).toEqual([{ id: "p1", url: "https://instagram.com/p/1", caption: "Post 1", kind: "post", timestamp: "2026-12-01T10:00:00Z" }])
+    expect(r.posts).toMatchObject([{ id: "p1", url: "https://instagram.com/p/1", caption: "Post 1", kind: "post", timestamp: "2026-12-01T10:00:00Z" }])
     expect(mediaCalls).toEqual(["token-a:ig-a"])
   })
 

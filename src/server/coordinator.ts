@@ -35,6 +35,7 @@ import { accountPostRead, accountPostsRead, approvePostApi, cancelScheduleApi, c
 import { activityRead, contactTimelineRead, pipelineRead } from "./coordinator-crm"
 import { flowActivateApi, flowReadApi, flowSaveApi } from "./coordinator-flow"
 import { changeTagsApi, moveCardApi } from "./coordinator-crm-write"
+import { inboxStateApi } from "./coordinator-inbox"
 import { activateAutomationApi, createAutomationApi, pauseAutomationApi, testAutomationApi, updateAutomationApi } from "./coordinator-automations"
 import type { Db } from "./db"
 import { conversationTimeline, getConversationContact, inboxCounts, listConversations, messageText, type InboxFilters } from "./inbox"
@@ -305,6 +306,7 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
     return c === "disable" ? disableLesson(db, userId, b) : removeLesson(db, userId, b)
   }
   if (post && a === "inbox" && b && c === "note" && req.path.length === 3) return addNote(db, userId, b, req.body)
+  if (post && a === "inbox" && b && c === "state" && req.path.length === 3) return inboxStateApi(db, actor, b, req.body)
 
   const known = ["health", "agents", "inbox", "report", "simulate", "lessons", "diagnostics", "accounts", "automations", "posts", "contacts", "comments", "crm", "activity"]
   if (known.includes(a ?? "") && !get && !post) return fail(405, "method_not_allowed", "method not allowed")

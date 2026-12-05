@@ -37,6 +37,7 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `POST /accounts/{id}/posts`, `POST .../posts/{postId}/approve`, `DELETE .../posts/{postId}`, `GET` e `PATCH /accounts/{id}/switches` | **feito** (painel de posts, fase 2) |
 | `POST /accounts/{id}/posts/{postId}/publish` | **feito** (painel de posts, fase 3, Instagram) |
 | `POST .../posts/{postId}/schedule`, `POST .../posts/{postId}/cancel-schedule` | **feito** (painel de posts, fase 4) |
+| `POST /inbox/{contactId}/state` | **feito** (lido, encerrar/reabrir, estrela, lembrete, IA/equipe) |
 | `POST /crm/sync` | não aprovado agora (só quando houver CRM externo) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
@@ -160,7 +161,8 @@ Nunca sai token da Meta nem chave.
 (o mesmo conteúdo que o assistente do painel edita).
 
 ### `GET /posts?accountId=&after=`
-Lido na Meta na hora: `{ accountId, posts: [{ id, url, caption, kind: post|reel|carousel, timestamp }], after }`. Stories e anúncios ficam de fora.
+Lido na Meta na hora: `{ accountId, posts: [{ id, url, caption, kind: post|reel|carousel, timestamp, metrics, metricsProblem }], after }`. Stories e anúncios ficam de fora.
+`metrics` vem das estatísticas da Meta: `{ views, reach, likes, comments, shares, saves, avgWatchSeconds }` (cada um `null` quando a Meta não tem o número para aquele tipo de post; `saves` só no Instagram; `avgWatchSeconds` só em Reels). `metricsProblem`: `null`, `"permission"` (a conta foi conectada sem a permissão de estatísticas: reconectar) ou `"unavailable"` (a Meta não devolve estatísticas daquele post). Curtidas e comentários vêm do próprio post e funcionam mesmo sem a permissão de estatísticas.
 
 ### `GET /contacts?accountId=&source=&stageId=&q=&limit=`
 `{ accountId, contacts: [{ id, accountId, username, name, phoneE164, origin: { channel, postId, keyword, intent, firstMessageAt }, deal: { id, stageId, stage, status, valueCents } | null, aiMode, aiSummary, tags, lastMessageAt, createdAt }] }`.
@@ -662,3 +664,6 @@ Precisam de `confirmedByOwner: true` (só depois do ok do dono): ligar uma skill
 Fase 5: o painel (Atendente IA > Skills) usa a tabela `ai_skill_versions` (migração 0043): cada texto salvo de uma skill, por versão, inclusive os criados e editados por esta API; restaurar grava a versão antiga como versão nova.
 
 Fase 6: biblioteca de skills genéricas (`src/server/ai/skill-library.ts`, espelho de `docs/skills`; um teste falha se divergirem). No painel, "Instalar" copia a skill para o agente, **desligada**; a skill guarda `library_name` e `library_version` (migração 0044). Se a biblioteca tiver versão mais nova, a skill mostra um aviso e continua funcionando como está; "Atualizar" troca o texto e deixa o anterior no histórico. A API do Coordenador não instala nem atualiza da biblioteca (o dono faz no painel).
+## Estado da conversa (inbox)
+
+**`POST /inbox/{contactId}/state`** (chave de escrita) `{ read?: true, status?: "open"|"closed", starred?: boolean, remindInHours?: 1..720|null, aiMode?: "auto"|"human", confirmedByOwner? }`. Os mesmos botões da caixa de entrada. Só devolver a conversa à IA (`aiMode: "auto"`) exige `confirmedByOwner: true` (sem ele → `422 owner_confirmation_required`); deixar com a equipe (`human`), encerrar, estrela e lembrete não pedem. Resposta `{ ok, contactId, accountId, state: { unread, status, starred, remindAt, aiMode } }`. Auditado como `inbox.state`.

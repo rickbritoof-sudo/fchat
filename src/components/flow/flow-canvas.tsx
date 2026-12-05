@@ -31,10 +31,13 @@ export type FlowLabels = {
   channels: Record<string, string>
 }
 
+export type NodeStat = { reached: number; stuck: number }
+
 type Data = {
   node: GraphNode | null
   kind: "trigger" | "end" | "node"
   labels: FlowLabels
+  stat?: NodeStat
 }
 
 const cardBase = "w-[260px] rounded-2xl bg-card p-4 text-sm shadow-card"
@@ -49,7 +52,23 @@ function Step({ tone, children }: { tone: keyof typeof TONE; children: React.Rea
   return <span className={`grid size-7 shrink-0 place-items-center rounded-full [&_svg]:size-4 ${TONE[tone]}`}>{children}</span>
 }
 
-function FlowNode({ data }: NodeProps<Node<Data>>) {
+/** "120 reached · 8 stuck" over a step, when the page passes numbers. */
+function FlowNode(props: NodeProps<Node<Data>>) {
+  const stat = props.data.stat
+  return (
+    <div className="relative">
+      <FlowNodeCard {...props} />
+      {stat && (
+        <div className="absolute -top-3 right-3 flex gap-1 text-[11px] font-medium">
+          <span className="rounded-full bg-foreground px-2 py-0.5 text-background">{stat.reached}</span>
+          {stat.stuck > 0 && <span className="rounded-full bg-[#FBF0C4] px-2 py-0.5 text-[#6B5200]">{stat.stuck}</span>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function FlowNodeCard({ data }: NodeProps<Node<Data>>) {
   const { node, kind, labels } = data
   const handles = (
     <>
@@ -197,13 +216,13 @@ function FlowNode({ data }: NodeProps<Node<Data>>) {
 
 const nodeTypes = { flow: FlowNode }
 
-export function FlowCanvas({ view, labels, height = 520 }: { view: FlowView; labels: FlowLabels; height?: number }) {
+export function FlowCanvas({ view, labels, height = 520, stats }: { view: FlowView; labels: FlowLabels; height?: number; stats?: Record<string, NodeStat> }) {
   const { nodes, edges } = useMemo(() => {
     const nodes: Node<Data>[] = view.nodes.map((n) => ({
       id: n.id,
       type: "flow",
       position: { x: n.x, y: n.y },
-      data: { node: n.node, kind: n.kind, labels },
+      data: { node: n.node, kind: n.kind, labels, stat: n.kind === "node" ? stats?.[n.id] : undefined },
       draggable: false,
       selectable: false,
       connectable: false,
@@ -234,7 +253,7 @@ export function FlowCanvas({ view, labels, height = 520 }: { view: FlowView; lab
       }
     })
     return { nodes, edges }
-  }, [view, labels])
+  }, [view, labels, stats])
 
   return (
     <div className="overflow-hidden rounded-2xl bg-muted/60" style={{ height }}>

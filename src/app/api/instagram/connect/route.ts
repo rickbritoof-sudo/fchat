@@ -3,7 +3,7 @@ import { sign } from "@/server/crypto"
 import { env } from "@/server/env"
 import { igApp, secrets } from "@/server/config"
 
-const SCOPES = ["instagram_business_basic", "instagram_business_manage_messages", "instagram_business_manage_comments"]
+const SCOPES = ["instagram_business_basic", "instagram_business_manage_messages", "instagram_business_manage_comments", "instagram_business_manage_insights"]
 
 // Starts the Instagram Business Login. The signed state keeps another site from
 // completing the connection on your behalf.
