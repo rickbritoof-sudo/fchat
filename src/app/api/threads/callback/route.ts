@@ -30,7 +30,8 @@ export async function GET(req: NextRequest) {
     encKey: await secrets.tokenEncKey(),
     log: (m, d) => console.log(m, d ?? ""),
   })
-  const res = back(r.ok ? "connected=threads" : r.error === "taken" ? "error=thtaken" : "error=thexchange")
+  const failed = r.ok ? "" : r.error === "taken" ? "error=thtaken" : `error=thexchange&step=${r.step ?? "code"}&detail=${encodeURIComponent(r.detail ?? "")}`
+  const res = back(r.ok ? "connected=threads" : failed)
   res.cookies.delete("th_oauth_state")
   return res
 }

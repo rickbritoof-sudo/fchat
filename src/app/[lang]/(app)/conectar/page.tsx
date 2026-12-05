@@ -80,7 +80,18 @@ async function Banners({ searchParams }: { searchParams: PageProps<"/[lang]/cone
     )
   }
   const err = typeof sp.error === "string" ? errors(t, all.facebook, all.threads)[sp.error] : undefined
-  if (err) return <Banner tone="danger" title={t.failedTitle}>{err}</Banner>
+  if (err) {
+    // Threads: say which step failed and what Meta answered (never a token: it is cleaned before it reaches the URL)
+    const step = sp.error === "thexchange" && typeof sp.step === "string" ? ({ code: all.threads.stepCode, long_token: all.threads.stepLong, profile: all.threads.stepProfile } as Record<string, string>)[sp.step] : undefined
+    const detail = sp.error === "thexchange" && typeof sp.detail === "string" ? sp.detail.slice(0, 220) : ""
+    return (
+      <Banner tone="danger" title={t.failedTitle}>
+        {err}
+        {step && <span className="mt-1 block text-sm">{step}</span>}
+        {detail && <span className="mt-1 block text-xs text-muted-foreground">{all.threads.metaSaid}: {detail}</span>}
+      </Banner>
+    )
+  }
   if (sp.bienvenida) {
     return (
       <Banner tone="success" title={t.readyTitle}>

@@ -67,9 +67,20 @@ describe("connect Threads", () => {
 
   it("failures write nothing and say which step failed", async () => {
     const { db, userId } = await setup()
-    expect(await connectThreads({ ...base, db, userId, client: httpThreads(fakeThreads({ codeOk: false }).impl) })).toEqual({ ok: false, error: "exchange" })
-    expect(await connectThreads({ ...base, db, userId, client: httpThreads(fakeThreads({ meFails: true }).impl) })).toEqual({ ok: false, error: "profile" })
+    expect(await connectThreads({ ...base, db, userId, client: httpThreads(fakeThreads({ codeOk: false }).impl) })).toEqual({ ok: false, error: "exchange", step: "code", detail: "bad code" })
+    expect(await connectThreads({ ...base, db, userId, client: httpThreads(fakeThreads({ meFails: true }).impl) })).toEqual({ ok: false, error: "profile", step: "profile", detail: "nope (código 190)" })
     expect(await db.query(`select 1 from ig_accounts where platform = 'threads'`)).toHaveLength(0)
+  })
+
+  it("the failure detail never carries the secret, the code or a token", async () => {
+    const { db, userId } = await setup()
+    const leaky = (async () => new Response(JSON.stringify({ error_message: `Invalid client_secret=${"s".repeat(32)} code=CODE access_token=THabc` }), { status: 400 })) as unknown as typeof fetch
+    const r = await connectThreads({ ...base, db, userId, client: httpThreads(leaky) })
+    expect(r.ok).toBe(false)
+    const detail = r.ok ? "" : (r.detail ?? "")
+    expect(detail).not.toContain("s".repeat(32))
+    expect(detail).not.toContain("THabc")
+    expect(detail).toContain("***")
   })
 
   it("shows what is missing without any token value", () => {
