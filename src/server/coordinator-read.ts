@@ -14,7 +14,7 @@
 
 import type { Db } from "./db"
 import { decrypt } from "./crypto"
-import { clientFor } from "./channels"
+import { feedClientFor } from "./channels"
 import { IgError, type InstagramClient } from "./instagram"
 import { loadWizard } from "./automations"
 import { listTriggers, LINK_TITLE_MAX, MAX_INSTRUCTION, MAX_KEYWORDS, MAX_TRIGGERS, MENTION_COOLDOWN_MS } from "./ai/triggers"
@@ -245,7 +245,7 @@ export async function listPostsRead(deps: ReadDeps, userId: string, q: URLSearch
   if (isFail(acc)) return acc
   if (acc.status !== "ok") return fail(409, "account_not_ok", `the account is ${acc.status}; reconnect it in the dashboard`)
   const [row] = await deps.db.query<{ access_token_enc: Uint8Array }>(`select access_token_enc from ig_accounts where id = $1`, [acc.id])
-  const ig = (deps.igFor ?? clientFor)(acc.platform)
+  const ig = deps.igFor ? deps.igFor(acc.platform) : feedClientFor(acc.platform)
   try {
     const token = decrypt(row.access_token_enc, deps.encKey)
     const r = await ig.listMedia(token, acc.ig_user_id, q.get("after") ?? undefined)

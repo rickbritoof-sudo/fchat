@@ -83,7 +83,7 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
   const siblingsOf = new Map(await Promise.all(posts.filter((p0) => p0.group_id).map(async (p0) => [p0.id, await listSiblings(db, user.id, p0)] as const)))
   const link = (s: PostStatus | null) => `/posts?a=${account.id}&v=panel${s ? `&s=${s}` : ""}`
   // the feed reads the account's own Meta media list; Threads has only the panel
-  const view = p.v === "panel" || account.platform === "threads" ? "panel" : "feed"
+  const view = p.v === "panel" ? "panel" : "feed"
   const feed = view === "feed" ? await loadFeed(db, user.id, account.id, p.after) : null
   const pill = (active: boolean) => cn("rounded-full border px-3 py-1 text-sm hover:bg-muted", active && "border-primary bg-primary text-primary-foreground hover:bg-primary-hover")
   return (
@@ -151,7 +151,7 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
               </p>
               {feed.items.some((i) => i.metricsProblem === "permission") && (
                 <Banner tone="warning" title={t.posts.feedMetricsPermission}>
-                  <Link href="/conectar" className="underline">
+                  <Link href={account.platform === "threads" ? "/api/threads/connect" : "/conectar"} className="underline">
                     {t.posts.feedReconnect}
                   </Link>
                 </Banner>
