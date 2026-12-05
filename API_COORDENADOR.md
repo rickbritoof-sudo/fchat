@@ -40,6 +40,10 @@ Especificação da API que o **assistente pessoal do dono** (o "coordenador", fo
 | `POST .../posts/{postId}/schedule`, `POST .../posts/{postId}/cancel-schedule` | **feito** (painel de posts, fase 4) |
 | `POST /inbox/{contactId}/state` | **feito** (lido, encerrar/reabrir, estrela, lembrete, IA/equipe) |
 | `GET /catalog`, `POST /contacts/{id}/field`, `POST/PATCH/DELETE /catalog/tags`, `/catalog/fields`, `POST/DELETE /catalog/segments` | **feito** (catálogo de contatos) |
+| `POST/PATCH/DELETE /crm/stages`, `POST /contacts/{id}/value` | **feito** (etapas do funil e valor do cartão) |
+| `POST /automations/{id}/duplicate`, `DELETE /automations/{id}` | **feito** |
+| `POST /agents/{id}/knowledge/draft` | **feito** (só rascunho, não salva) |
+| `GET /report/weekly`, `GET /report/monthly` | **feito** |
 | `POST /crm/sync` | não aprovado agora (só quando houver CRM externo) |
 
 Regra nova: ligar uma conta a um agente, ou trocar o agente de uma conta, **sempre pede aprovação do dono** (por isso não há endpoint de escrita para isso). Ligar no agente errado responde errado para o negócio errado.
@@ -647,7 +651,7 @@ do dono, anúncios nascem pausados e gasto espera a aprovação e os tetos.
 
 Ferramentas: `plugchat_health`, `plugchat_accounts`, `plugchat_report_daily`, `plugchat_inbox`,
 `plugchat_contacts`, `plugchat_contact_timeline`, `plugchat_crm_pipeline`, `plugchat_activity`,
-`plugchat_ads_accounts`, `plugchat_ads_report`, `plugchat_ads_policy`, `plugchat_api_get` (qualquer
+`plugchat_ads_accounts`, `plugchat_ads_report`, `plugchat_ads_policy`, `plugchat_report_weekly`, `plugchat_report_monthly`, `plugchat_catalog`, `plugchat_inbox_state`, `plugchat_contact_field`, `plugchat_card_value`, `plugchat_funnel_stage`, `plugchat_catalog_change`, `plugchat_automation_duplicate`, `plugchat_automation_delete`, `plugchat_knowledge_draft`, `plugchat_api_get` (qualquer
 GET desta API) e `plugchat_api_write` (POST, PATCH ou DELETE desta API).
 
 Exemplo no Claude Code (troque `<SUA_CHAVE>` pela chave gerada em Atendente IA › Coordenador):
@@ -690,3 +694,25 @@ Os mesmos recursos da tela Contatos. Etiquetas e campos valem para todas as cont
 - **Segmentos**: `POST /catalog/segments` `{ name, filter: { q?, tag?, source?, email?, optIn? } }` cria (livre, até 20). `DELETE /catalog/segments` `{ id, confirmedByOwner }`.
 
 O identificador de etiqueta, campo e segmento vai no corpo (não na URL), inclusive no `DELETE`.
+
+## Funil: etapas e valor do cartão
+
+Os ids vêm de `GET /crm/pipeline`. Cada etapa é do funil de uma conta. Chave só de leitura → `403`. Tudo auditado.
+
+- **`POST /crm/stages`** `{ pipelineId, name }` adiciona uma etapa aberta (livre; até 12 etapas, nome até 40).
+- **`PATCH /crm/stages`** `{ stageId, name?, humanOnly?, move?: -1|1, confirmedByOwner }`: renomear e "só humano" (que impede a IA de mover cartões dali) exigem `confirmedByOwner: true`; só mover para cima/baixo é livre.
+- **`DELETE /crm/stages`** `{ stageId, confirmedByOwner }` só apaga etapa vazia (`409 not_empty`) e nunca a última etapa aberta (`409 last_open`).
+- **`POST /contacts/{id}/value`** `{ value: reais|null, title?, confirmedByOwner: true }` muda o valor do cartão (mantém o título se não mandar um).
+
+## Automações e conhecimento
+
+- **`POST /automations/{id}/duplicate`** `{ name? }` cria uma cópia em **rascunho** (padrão "nome (cópia)"). Automação desenhada no editor visual não é copiada pela API ainda (`422 unsupported`).
+- **`DELETE /automations/{id}`** `{ confirmedByOwner: true }` apaga (e para, se estava no ar).
+- **`POST /agents/{id}/knowledge/draft`** `{ url?, useInstagram? }` lê o site e/ou o Instagram da conta e devolve `{ draft, sources, saved: false }`. Não salva nada; para salvar, `PATCH /agents/{id}` `{ knowledge }`. Gasta um pouco do orçamento de IA; sem chave do OpenRouter → `409 no_ai_key`.
+- Histórias (resposta e menção) já eram cobertas: `POST /agents/{id}/triggers` com `kind: story_reply | story_mention`.
+
+## Relatórios semanal e mensal
+
+- **`GET /report/weekly?date=YYYY-MM-DD&accountId=`**: os 7 dias que terminam em `date` (padrão hoje, São Paulo).
+- **`GET /report/monthly?month=YYYY-MM&accountId=`**: o mês (padrão o atual, até hoje).
+- Resposta: `{ kind, label, period, previousPeriod, accounts: [{ ...relatório da conta, changePct: { conversations, comments, newContacts, leads, handoffs, won, aiSpendUsd }, previous }], spendWithoutAccountUsd }`. `changePct` é `null` quando não havia nada antes. Contas nunca se misturam.

@@ -36,6 +36,9 @@ import { activityRead, contactTimelineRead, pipelineRead } from "./coordinator-c
 import { flowActivateApi, flowReadApi, flowSaveApi, flowStepsReadApi, flowStuckReadApi } from "./coordinator-flow"
 import { changeTagsApi, moveCardApi } from "./coordinator-crm-write"
 import { inboxStateApi } from "./coordinator-inbox"
+import { cardValueApi, stageApi } from "./coordinator-funnel"
+import { periodReportRead } from "./coordinator-reports"
+import { deleteAutomationApi, duplicateAutomationApi, knowledgeDraftApi } from "./coordinator-extras"
 import { catalogFieldApi, catalogRead, catalogSegmentApi, catalogTagApi, contactFieldApi } from "./coordinator-catalog"
 import { activateAutomationApi, createAutomationApi, pauseAutomationApi, testAutomationApi, updateAutomationApi } from "./coordinator-automations"
 import type { Db } from "./db"
@@ -239,6 +242,7 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (get && a === "inbox" && !b) return inbox(db, userId, req.query)
   if (get && a === "inbox" && b && !c) return contactDetail(db, userId, b)
   if (get && a === "report" && b === "daily" && !c) return dailyReport(db, userId, req.query)
+  if (get && a === "report" && (b === "weekly" || b === "monthly") && !c) return periodReportRead(db, userId, b, req.query)
   // Meta Ads, read only: see coordinator-ads.ts
   if (get && a === "ads" && b === "accounts" && !c) return adAccountsRead(db, userId, req.query) as Promise<CoordinatorResponse>
   if (get && a === "ads" && b === "campaigns" && !c) return adCampaignsRead({ db, encKey: deps.encKey, ads: deps.ads }, userId, req.query) as Promise<CoordinatorResponse>
@@ -309,6 +313,11 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
     return c === "disable" ? disableLesson(db, userId, b) : removeLesson(db, userId, b)
   }
   if (post && a === "inbox" && b && c === "note" && req.path.length === 3) return addNote(db, userId, b, req.body)
+  if (a === "crm" && b === "stages" && !c && (req.method === "POST" || req.method === "PATCH" || req.method === "DELETE")) return stageApi(db, actor, req.method, req.body)
+  if (post && a === "contacts" && b && c === "value" && req.path.length === 3) return cardValueApi(db, actor, b, req.body)
+  if (post && a === "automations" && b && c === "duplicate" && req.path.length === 3) return duplicateAutomationApi(db, actor, b, req.body)
+  if (req.method === "DELETE" && a === "automations" && b && !c) return deleteAutomationApi(db, actor, b, req.body)
+  if (post && a === "agents" && b && c === "knowledge" && req.path[3] === "draft" && req.path.length === 4) return knowledgeDraftApi({ db, ai: deps.ai, encKey: deps.encKey }, actor, b, req.body)
   if (get && a === "catalog" && !b) return catalogRead(db, userId)
   if (post && a === "contacts" && b && c === "field" && req.path.length === 3) return contactFieldApi(db, actor, b, req.body)
   if (a === "catalog" && b && !c && (req.method === "POST" || req.method === "PATCH" || req.method === "DELETE")) {
