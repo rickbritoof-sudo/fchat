@@ -9,6 +9,7 @@ import { decrypt, encrypt } from "./crypto"
 import { env } from "./env"
 import { secrets } from "./config"
 import { httpThreads } from "./threads"
+import { pollThreadsReplies } from "./threads-replies"
 import { httpInstagram } from "./instagram"
 import { httpFacebook } from "./facebook"
 import { httpInstagramFb } from "./instagram-fb"
@@ -101,6 +102,8 @@ export async function runCycle(opts: { expire?: boolean; refresh?: boolean } = {
   await runLearning(d)
   // posts the owner approved and scheduled, when their time comes and the account's switches allow it
   await runScheduledPosts({ db: d.db, encKey: d.encKey, publisherFor, facebookPublisher: facebookPublisher(), waitMs: 15_000 }).catch((e) => log("scheduled posts failed", String(e)))
+  // replies under the Threads accounts' own posts (read every few minutes, only with the automation switch on)
+  await pollThreadsReplies({ db: d.db, encKey: d.encKey, log }).catch((e) => log("threads replies failed", String(e)))
   const expired = opts.expire ? await expireStaleRuns(d.db) : 0
   if (opts.refresh) {
     await refreshTokens()
