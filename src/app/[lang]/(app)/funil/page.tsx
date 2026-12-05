@@ -57,7 +57,7 @@ async function Funnel({ searchParams }: { searchParams: Promise<Params> }) {
                 a.id === account.id && "border-primary bg-primary text-primary-foreground hover:bg-primary-hover",
               )}
             >
-              @{a.username} <span className="text-xs opacity-70">{a.platform === "facebook" ? "Facebook" : "Instagram"}</span>
+              @{a.username} <span className="text-xs opacity-70">{a.platform === "facebook" ? "Facebook" : a.platform === "whatsapp" ? "WhatsApp" : "Instagram"}</span>
             </Link>
           ))}
         </nav>

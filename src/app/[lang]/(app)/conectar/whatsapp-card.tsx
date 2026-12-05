@@ -2,20 +2,16 @@ import { MessageCircleIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { getSetting } from "@/server/config"
 import { getDb } from "@/server/db"
-import { listAccounts } from "@/server/queries"
 import { requireUser } from "@/server/session"
 import { getT } from "@/server/i18n"
 import { listWhatsAppNumbers } from "@/server/whatsapp/numbers"
-import { linkWhatsAppNumberAction } from "./actions"
-
-const selectCls = "h-9 rounded-md border bg-background px-2 text-sm"
+import { connectWhatsAppNumberAction } from "./actions"
 
 export async function WhatsAppCard({ origin }: { origin: string }) {
   const user = await requireUser()
   const db = await getDb()
-  const [numbers, accounts, verified, { t: all }] = await Promise.all([
+  const [numbers, verified, { t: all }] = await Promise.all([
     listWhatsAppNumbers(db, user.id),
-    listAccounts(user.id),
     getSetting("whatsapp_webhook_verified_at"),
     getT(),
   ])
@@ -49,37 +45,25 @@ export async function WhatsAppCard({ origin }: { origin: string }) {
                   {n.last_at ? ` · ${t.lastEvent}${new Date(n.last_at).toLocaleString()}` : ""}
                 </span>
               </div>
-              {n.account_id ? (
-                <form action={linkWhatsAppNumberAction} className="flex flex-wrap items-center gap-2 text-sm">
-                  <input type="hidden" name="phone" value={n.phone_number_id} />
-                  <input type="hidden" name="unlink" value="1" />
-                  <span>
-                    {t.linkedTo} <strong>{n.account_username}</strong>
-                  </span>
-                  <Button type="submit" variant="outline" size="sm">
-                    {t.unlink}
-                  </Button>
-                </form>
-              ) : accounts.length === 0 ? (
-                <p className="text-xs text-muted-foreground">{t.noAccounts}</p>
-              ) : (
-                <form action={linkWhatsAppNumberAction} className="flex flex-wrap items-center gap-2">
-                  <input type="hidden" name="phone" value={n.phone_number_id} />
-                  <select name="account" required defaultValue="" className={selectCls} aria-label={t.pickAccount}>
-                    <option value="" disabled>
-                      {t.pickAccount}
-                    </option>
-                    {accounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.username}
-                      </option>
-                    ))}
-                  </select>
-                  <Button type="submit" size="sm">
-                    {t.link}
-                  </Button>
-                </form>
-              )}
+              <form action={connectWhatsAppNumberAction} className="flex flex-wrap items-center gap-2 text-sm">
+                <input type="hidden" name="phone" value={n.phone_number_id} />
+                {n.account_id ? (
+                  <>
+                    <input type="hidden" name="disconnect" value="1" />
+                    <span>{t.connected}</span>
+                    <Button type="submit" variant="outline" size="sm">
+                      {t.disconnect}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-muted-foreground">{t.notConnected}</span>
+                    <Button type="submit" size="sm">
+                      {t.connect}
+                    </Button>
+                  </>
+                )}
+              </form>
             </li>
           ))}
         </ul>

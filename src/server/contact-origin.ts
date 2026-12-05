@@ -25,6 +25,7 @@ export function isSourceChannel(v: unknown): v is SourceChannel {
 
 /** The channel of a touch on an account. Facebook Pages have no stories in the Plugchat. */
 export function channelFor(platform: string, touch: "comment" | "dm" | "story"): SourceChannel {
+  if (platform === "whatsapp") return "whatsapp"
   if (platform === "facebook") return touch === "comment" ? "facebook_comment" : "facebook_dm"
   return touch === "comment" ? "instagram_comment" : touch === "story" ? "instagram_story" : "instagram_dm"
 }

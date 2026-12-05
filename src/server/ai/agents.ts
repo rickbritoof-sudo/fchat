@@ -9,7 +9,7 @@ export const MAX_AGENTS = 10
 export const AGENT_NAME_MAX = 60
 export const FIRST_AGENT_NAME = "Agente principal"
 
-export type AgentAccount = { id: string; username: string; platform: "instagram" | "facebook"; agentId: string | null }
+export type AgentAccount = { id: string; username: string; platform: "instagram" | "facebook" | "whatsapp"; agentId: string | null }
 export type Agent = { id: string; name: string; enabled: boolean; accounts: AgentAccount[] }
 
 /** The user's first agent, created when there is none (a new installation). */

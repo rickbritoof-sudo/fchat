@@ -89,7 +89,7 @@ async function Panel({ searchParams }: { searchParams: Promise<Params> }) {
           <Pills
             items={accounts.map((a) => ({
               href: href(a.id, days),
-              label: `@${a.username} · ${a.platform === "facebook" ? "Facebook" : "Instagram"}`,
+              label: `@${a.username} · ${a.platform === "facebook" ? "Facebook" : a.platform === "whatsapp" ? "WhatsApp" : "Instagram"}`,
               on: a.id === account.id,
             }))}
           />

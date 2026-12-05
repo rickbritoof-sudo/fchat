@@ -36,6 +36,8 @@ export type EngineDeps = {
   ig: InstagramClient
   /** Client for Facebook Pages. Without it, Page events use ig (tests). */
   fb?: InstagramClient
+  /** Client for WhatsApp numbers. */
+  wa?: InstagramClient
   /** Client for Instagram accounts connected with the unified login (Page token). */
   igfb?: InstagramClient
   /** OpenRouter client for the AI assistant. Without it, the AI never answers (tests). */
@@ -55,7 +57,7 @@ type Account = {
   username: string
   access_token_enc: Uint8Array
   status: string
-  platform?: "instagram" | "facebook" | "instagram_fb"
+  platform?: "instagram" | "facebook" | "instagram_fb" | "whatsapp"
   user_id?: string
 }
 
@@ -63,6 +65,7 @@ type Account = {
 function forAccount(deps: EngineDeps, account: Account): EngineDeps {
   if (account.platform === "facebook" && deps.fb) return { ...deps, ig: deps.fb }
   if (account.platform === "instagram_fb" && deps.igfb) return { ...deps, ig: deps.igfb }
+  if (account.platform === "whatsapp" && deps.wa) return { ...deps, ig: deps.wa }
   return deps
 }
 type Contact = { id: string; igsid: string; last_inbound_at: Date | null }
