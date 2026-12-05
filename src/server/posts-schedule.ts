@@ -13,6 +13,7 @@ import type { Db } from "./db"
 import { audit, type Actor } from "./coordinator-agents"
 import { publishesVia } from "./instagram-publish"
 import { canPublishToPage } from "./facebook-publish"
+import { canPublishToThreads } from "./threads-publish"
 import { publishNow, type PublishDeps } from "./posts-publish"
 import { publishGate } from "./switches"
 import { getPost, postView, type PostRow } from "./social-posts"
@@ -50,8 +51,9 @@ export async function schedulePost(db: Db, actor: Actor, accountId: string, post
   const gate = await publishGate(db, accountId, "post")
   if (gate) return bad(gate.message, gate.code)
   const [acc] = await db.query<{ platform: string; scopes: string[] }>(`select platform, scopes from ig_accounts where id = $1 and user_id = $2`, [accountId, actor.userId])
-  if (!acc || !publishesVia(acc.platform)) return bad("this account kind does not publish posts", "unsupported_platform")
+  if (!acc || (!publishesVia(acc.platform) && acc.platform !== "threads")) return bad("this account kind does not publish posts", "unsupported_platform")
   if (acc.platform === "facebook" && !canPublishToPage(acc.scopes)) return bad("this Page has no permission to publish: the owner reconnects it and keeps pages_manage_posts ticked", "missing_permission")
+  if (acc.platform === "threads" && !canPublishToThreads(acc.scopes)) return bad("this Threads profile has no permission to publish (threads_content_publish): the owner reconnects it and accepts every permission", "missing_permission")
   const [done] = await db.query<{ id: string }>(
     `update social_posts set status = 'scheduled', scheduled_at = $4, attempts = 0, error = null, updated_at = now()
      where id = $1 and user_id = $2 and ig_account_id = $3 and status in ('approved', 'failed') and approved_at is not null returning id`,
