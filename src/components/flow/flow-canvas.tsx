@@ -28,12 +28,20 @@ export type FlowLabels = {
   channels: Record<string, string>
 }
 
-type Data = { node: GraphNode | null; kind: "trigger" | "end" | "node"; labels: FlowLabels }
+type Data = {
+  node: GraphNode | null
+  kind: "trigger" | "end" | "node"
+  labels: FlowLabels
+}
 
 const cardBase = "w-[260px] rounded-2xl bg-card p-4 text-sm shadow-card"
 
 // Icon in a pastel circle, color by step kind (see DESIGN.md): trigger blue, condition yellow, action green
-const TONE = { trigger: "bg-[#E6EBFE] text-[#1F34B0]", condition: "bg-[#FBF0C4] text-[#6B5200]", action: "bg-[#DDF3E8] text-[#0F5C38]" }
+const TONE = {
+  trigger: "bg-[#E6EBFE] text-[#1F34B0]",
+  condition: "bg-[#FBF0C4] text-[#6B5200]",
+  action: "bg-[#DDF3E8] text-[#0F5C38]",
+}
 function Step({ tone, children }: { tone: keyof typeof TONE; children: React.ReactNode }) {
   return <span className={`grid size-7 shrink-0 place-items-center rounded-full [&_svg]:size-4 ${TONE[tone]}`}>{children}</span>
 }
@@ -98,7 +106,13 @@ function FlowNode({ data }: NodeProps<Node<Data>>) {
   if (node.type === "condition") {
     const c = node.condition
     const value =
-      c.kind === "has_field" ? (labels.fields[c.field] ?? c.field) : c.kind === "has_tag" ? c.tag : c.kind === "origin" ? c.channels.map((x) => labels.channels[x] ?? x).join(", ") : `${c.start}–${c.end}`
+      c.kind === "has_field"
+        ? (labels.fields[c.field] ?? c.field)
+        : c.kind === "has_tag"
+          ? c.tag
+          : c.kind === "origin"
+            ? c.channels.map((x) => labels.channels[x] ?? x).join(", ")
+            : `${c.start}–${c.end}`
     return (
       <div className={cardBase}>
         {handles}
@@ -181,12 +195,19 @@ export function FlowCanvas({ view, labels, height = 520 }: { view: FlowView; lab
         targetHandle: e.loop ? "ttgt" : undefined,
         type: "smoothstep",
         label: e.loop && !text ? labels.loop : text,
-        style: { strokeWidth: 1.5, stroke: e.kind === "yes" ? "#047857" : "#94a3b8", strokeDasharray: e.loop || e.kind === "limit" ? "5 4" : undefined },
+        style: {
+          strokeWidth: 1.5,
+          stroke: e.kind === "yes" ? "#047857" : "#94a3b8",
+          strokeDasharray: e.loop || e.kind === "limit" ? "5 4" : undefined,
+        },
         labelStyle: { fontSize: 11, fontWeight: 500 },
         labelBgStyle: { fill: "#fff" },
         labelBgBorderRadius: 999,
         labelBgPadding: [8, 3],
-        markerEnd: { type: MarkerType.ArrowClosed, color: e.kind === "yes" ? "#047857" : "#94a3b8" },
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          color: e.kind === "yes" ? "#047857" : "#94a3b8",
+        },
       }
     })
     return { nodes, edges }

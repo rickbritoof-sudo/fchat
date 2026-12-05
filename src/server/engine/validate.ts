@@ -2,10 +2,11 @@
 // save drafts freely, and this runs when someone asks to turn the automation on.
 // Pure: no database, no React.
 
+import { LIMITS, isValidUrl } from "@/lib/message"
 import { CONDITION_KINDS, END_NODE, ORIGIN_CHANNELS, type Condition, type Graph } from "./graph"
 
 export type GraphIssue = {
-  code: "no_start" | "empty" | "duplicate_id" | "missing_target" | "loop_without_wait" | "bad_condition" | "unreachable" | "empty_text"
+  code: "no_start" | "empty" | "duplicate_id" | "missing_target" | "loop_without_wait" | "bad_condition" | "unreachable" | "empty_text" | "bad_button"
   node?: string
   /** unreachable is only a warning: the node is never used but does no harm */
   level: "error" | "warning"
@@ -46,10 +47,48 @@ export function validateGraph(g: Graph): GraphIssue[] {
   }
   if (!ids.has(g.start)) issues.push({ code: "no_start", level: "error" })
   for (const n of g.nodes) {
-    for (const t of targetsOf(n)) if (t !== END_NODE && !ids.has(t)) issues.push({ code: "missing_target", node: n.id, level: "error", detail: t })
+    for (const t of targetsOf(n))
+      if (t !== END_NODE && !ids.has(t))
+        issues.push({
+          code: "missing_target",
+          node: n.id,
+          level: "error",
+          detail: t,
+        })
     if (n.type === "condition") {
       const p = conditionProblem(n.condition)
-      if (p) issues.push({ code: "bad_condition", node: n.id, level: "error", detail: p })
+      if (p)
+        issues.push({
+          code: "bad_condition",
+          node: n.id,
+          level: "error",
+          detail: p,
+        })
+    }
+    if (n.type === "send_message") {
+      for (const b of n.buttons ?? []) {
+        if (!b.title.trim())
+          issues.push({
+            code: "bad_button",
+            node: n.id,
+            level: "error",
+            detail: "title",
+          })
+        else if (b.type === "url" && !isValidUrl(b.url))
+          issues.push({
+            code: "bad_button",
+            node: n.id,
+            level: "error",
+            detail: "url",
+          })
+      }
+      if ((n.buttons?.length ?? 0) > LIMITS.buttons)
+        issues.push({
+          code: "bad_button",
+          node: n.id,
+          level: "error",
+          detail: "count",
+        })
     }
     if ((n.type === "send_message" || n.type === "collect") && !n.text.trim()) issues.push({ code: "empty_text", node: n.id, level: "error" })
   }
@@ -70,10 +109,11 @@ export function validateGraph(g: Graph): GraphIssue[] {
     state.set(id, 2)
     return found
   }
-  for (const n of g.nodes) if (instant(n.id) && visit(n.id)) {
-    issues.push({ code: "loop_without_wait", node: n.id, level: "error" })
-    break
-  }
+  for (const n of g.nodes)
+    if (instant(n.id) && visit(n.id)) {
+      issues.push({ code: "loop_without_wait", node: n.id, level: "error" })
+      break
+    }
 
   const seen = new Set<string>()
   const walk = (id: string) => {
