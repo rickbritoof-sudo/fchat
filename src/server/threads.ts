@@ -6,7 +6,9 @@
 //   text up to 500 characters; 250 posts per 24 h per profile; images up to 8 MB (JPEG/PNG);
 //   videos up to 5 minutes and 1 GB (MOV/MP4); up to 20 items in a carousel.
 
-export const THREADS_SCOPES = ["threads_basic", "threads_content_publish"]
+export const THREADS_SCOPES = ["threads_basic", "threads_content_publish", "threads_read_replies", "threads_manage_replies"]
+/** Needed to read the replies under our posts and to answer them (automation). Publishing does not need them. */
+export const THREADS_REPLY_SCOPES = ["threads_read_replies", "threads_manage_replies"]
 /** Scopes without which publishing cannot work. */
 export const THREADS_PUBLISH_SCOPE = "threads_content_publish"
 export const THREADS_TOKEN_SECONDS = 60 * 86400
@@ -29,6 +31,19 @@ export function threadsAuthorizeUrl(appId: string, redirectUri: string, state: s
   url.searchParams.set("response_type", "code")
   url.searchParams.set("state", state)
   return url.toString()
+}
+
+export type ThreadsReply = {
+  id: string
+  text?: string
+  username?: string
+  permalink?: string
+  timestamp?: string
+  is_reply?: boolean
+  is_reply_owned_by_me?: boolean
+  hide_status?: string
+  replied_to?: { id?: string }
+  root_post?: { id?: string }
 }
 
 export type ThreadsClient = ReturnType<typeof httpThreads>
@@ -66,6 +81,22 @@ export function httpThreads(fetchImpl: typeof fetch = fetch) {
       url.searchParams.set("access_token", token)
       return call<{ access_token: string; expires_in?: number }>(url).then((r) => ({ access_token: r.access_token, expires_in: r.expires_in ?? THREADS_TOKEN_SECONDS }))
     },
+    /** Our own recent posts (newest first). */
+    listOwnPosts: (token: string, limit = 15) => {
+      const url = new URL(`${API}/v1.0/me/threads`)
+      url.searchParams.set("fields", "id,timestamp,permalink,text")
+      url.searchParams.set("limit", String(limit))
+      url.searchParams.set("access_token", token)
+      return call<{ data?: { id: string; timestamp?: string; permalink?: string; text?: string }[] }>(url)
+    },
+    /** Every reply, at every depth, under one of our root posts (flat list). */
+    listConversation: (token: string, postId: string) => {
+      const url = new URL(`${API}/v1.0/${encodeURIComponent(postId)}/conversation`)
+      url.searchParams.set("fields", "id,text,username,permalink,timestamp,is_reply,is_reply_owned_by_me,hide_status,replied_to,root_post")
+      url.searchParams.set("reverse", "false")
+      url.searchParams.set("access_token", token)
+      return call<{ data?: ThreadsReply[] }>(url)
+    },
     getMe: (token: string) => {
       const url = new URL(`${API}/v1.0/me`)
       url.searchParams.set("fields", "id,username,threads_profile_picture_url")
@@ -77,6 +108,9 @@ export function httpThreads(fetchImpl: typeof fetch = fetch) {
 
 /** What is still missing on a connected Threads account, with no token value in it. */
 export type ThreadsGap = "publish_permission" | "token_expired"
+
+/** Automation (reading and answering replies) needs two more permissions than publishing: shown apart, never blocks publishing. */
+export const threadsLacksReplyScopes = (scopes: string[] | null | undefined) => THREADS_REPLY_SCOPES.some((x) => !(scopes ?? []).includes(x))
 
 export function threadsGaps(a: { scopes: string[] | null; status: string }): ThreadsGap[] {
   const gaps: ThreadsGap[] = []

@@ -30,7 +30,7 @@ import { replyCommentApi, sendDmApi } from "./coordinator-send"
 import { publisherFor as realPublisher, type InstagramPublisher } from "./instagram-publish"
 import { publishNow } from "./posts-publish"
 import type { FacebookPublisher } from "./facebook-publish"
-import { accountPostRead, accountPostsRead, approvePostApi, cancelScheduleApi, createPostApi, schedulePostApi, deletePostApi, switchesPatchApi, switchesRead } from "./coordinator-posts"
+import { accountPostRead, accountPostsRead, approvePostApi, cancelScheduleApi, createPostApi, schedulePostApi, deletePostApi, switchesPatchApi, switchesRead, threadsRepliesRead } from "./coordinator-posts"
 import { activityRead, contactTimelineRead, pipelineRead } from "./coordinator-crm"
 import { flowActivateApi, flowReadApi, flowSaveApi } from "./coordinator-flow"
 import { changeTagsApi, moveCardApi } from "./coordinator-crm-write"
@@ -191,6 +191,7 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   // posts panel, phase 1 (per account): see coordinator-posts.ts
   if (get && a === "accounts" && b && c === "posts" && req.path.length === 3) return accountPostsRead(db, userId, b, req.query)
   if (get && a === "accounts" && b && c === "posts" && req.path.length === 4) return accountPostRead(db, userId, b, req.path[3])
+  if (get && a === "accounts" && b && c === "threads" && req.path[3] === "replies" && req.path.length === 4) return threadsRepliesRead(db, userId, b, req.query)
   if (get && a === "accounts" && b && c === "switches" && req.path.length === 3) return switchesRead(db, userId, b)
   if (req.method === "PATCH" && a === "accounts" && b && c === "switches" && req.path.length === 3) return switchesPatchApi(db, actor, b, req.body)
   if (post && a === "accounts" && b && c === "posts" && req.path.length === 3) return createPostApi(db, actor, b, req.body, deps.now?.())

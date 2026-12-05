@@ -13,6 +13,7 @@ import type { Db } from "./db"
 import { accountOr, type ReadResponse } from "./coordinator-read"
 import type { Actor } from "./coordinator-agents"
 import { cancelSchedule, schedulePost } from "./posts-schedule"
+import { listThreadsReplies } from "./threads-replies"
 import { approvePost, createDraft, createDraftGroup, deletePost } from "./posts-write"
 import { getSwitches, setSwitch, SWITCH_DEFAULT, SWITCH_MODULES, type SwitchModule } from "./switches"
 import { decodeCursor, getPost, listAttempts, listPosts, listSiblings, POST_STATUSES, postView, previewCaption, type PostStatus } from "./social-posts"
@@ -116,4 +117,16 @@ export async function cancelScheduleApi(db: Db, actor: Actor, rawAccount: string
   const acc = await accountOr(db, actor.userId, rawAccount)
   if (isFail(acc)) return acc
   return fromWrite(await cancelSchedule(db, actor, acc.id, postId))
+}
+
+/** GET /accounts/{accountId}/threads/replies?status=&limit= : replies people left under this Threads account's posts (read only). */
+export async function threadsRepliesRead(db: Db, userId: string, rawAccount: string, q: URLSearchParams): Promise<ReadResponse> {
+  const acc = await accountOr(db, userId, rawAccount)
+  if (isFail(acc)) return acc
+  const [row] = await db.query<{ platform: string }>(`select platform from ig_accounts where id = $1 and user_id = $2`, [acc.id, userId])
+  if (row?.platform !== "threads") return fail(422, "unsupported_platform", "this account is not a Threads profile")
+  const status = q.get("status")
+  if (status && !["new", "ignored", "matched", "replied", "failed"].includes(status)) return fail(422, "validation", "status must be new, ignored, matched, replied or failed")
+  const n = Number(q.get("limit"))
+  return { status: 200, body: { ok: true, accountId: acc.id, replies: await listThreadsReplies(db, acc.id, { status: status ?? undefined, limit: q.get("limit") !== null && Number.isFinite(n) ? n : 50 }) } }
 }
