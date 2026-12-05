@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { useT } from "@/components/i18n"
-import { approvePostAction, createDraftAction, deletePostAction, setSwitchAction, type Result } from "./actions"
+import { approvePostAction, createDraftAction, deletePostAction, publishPostAction, setSwitchAction, type Result } from "./actions"
 
 const MODULES = ["automation", "posts", "ads", "publishing"] as const
 
@@ -52,6 +52,27 @@ export function ApproveButton({ accountId, postId }: { accountId: string; postId
   return (
     <Button size="sm" disabled={pending} onClick={() => run(() => approvePostAction(accountId, postId))}>
       {t.posts.approve}
+    </Button>
+  )
+}
+
+export function PublishButton({ accountId, postId }: { accountId: string; postId: string }) {
+  const { t } = useT()
+  const [pending, start] = useTransition()
+  return (
+    <Button
+      size="sm"
+      disabled={pending}
+      onClick={() =>
+        confirm(t.posts.publishConfirm) &&
+        start(async () => {
+          const r = await publishPostAction(accountId, postId)
+          if (!r.ok) toast.error(r.error)
+          else toast.success(r.processing ? t.posts.stillProcessing : t.posts.publishedOk)
+        })
+      }
+    >
+      {t.posts.publishNow}
     </Button>
   )
 }

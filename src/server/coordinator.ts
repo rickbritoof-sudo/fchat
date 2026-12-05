@@ -12,6 +12,7 @@ import { adAccountsRead, adActionsRead, adLinkApi, adCampaignsRead, adPolicyRead
 import { webhookDiagnostics } from "./webhook-diagnostics"
 import type { InstagramClient } from "./instagram"
 import {
+  accountOr,
   accountDetailRead,
   agentTriggersRead,
   automationDetailRead,
@@ -26,6 +27,8 @@ import { findKey, hasActiveKeys, type KeyScope } from "./coordinator-keys"
 import { createAgentApi, deleteAgentApi, linkAccountApi, unlinkAccountApi, updateAgentApi, type Actor } from "./coordinator-agents"
 import { createTriggerApi, deleteTriggerApi, updateTriggerApi } from "./coordinator-triggers"
 import { replyCommentApi, sendDmApi } from "./coordinator-send"
+import { publisherFor as realPublisher, type InstagramPublisher } from "./instagram-publish"
+import { publishNow } from "./posts-publish"
 import { accountPostRead, accountPostsRead, approvePostApi, createPostApi, deletePostApi, switchesPatchApi, switchesRead } from "./coordinator-posts"
 import { activityRead, contactTimelineRead, pipelineRead } from "./coordinator-crm"
 import { changeTagsApi, moveCardApi } from "./coordinator-crm-write"
@@ -67,6 +70,10 @@ export type CoordinatorDeps = {
   now?: () => Date
   /** Meta client per platform, for GET /posts (tests pass a fake). */
   igFor?: (platform: string) => InstagramClient
+  /** Instagram publisher per platform, for POST .../publish (tests pass a fake). */
+  publisherFor?: (platform: string) => InstagramPublisher
+  /** Shorter waits for Meta processing in tests. */
+  publishWait?: { waitMs: number; pollMs: number; sleep: (ms: number) => Promise<void> }
   /** Meta Ads client, read only (tests pass a fake). */
   ads?: AdsClient
 }
@@ -182,6 +189,12 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (req.method === "PATCH" && a === "accounts" && b && c === "switches" && req.path.length === 3) return switchesPatchApi(db, actor, b, req.body)
   if (post && a === "accounts" && b && c === "posts" && req.path.length === 3) return createPostApi(db, actor, b, req.body, deps.now?.())
   if (post && a === "accounts" && b && c === "posts" && req.path[4] === "approve" && req.path.length === 5) return approvePostApi(db, actor, b, req.path[3], req.body)
+  if (post && a === "accounts" && b && c === "posts" && req.path[4] === "publish" && req.path.length === 5) {
+    // the account must be the owner's; publishNow checks approval and the switches before any call to Meta
+    const acc = await accountOr(db, userId, b)
+    if ("body" in acc) return acc as CoordinatorResponse
+    return publishNow({ db, encKey: deps.encKey, publisherFor: deps.publisherFor ?? realPublisher, now: deps.now, ...deps.publishWait }, actor, acc.id, req.path[3]) as Promise<CoordinatorResponse>
+  }
   if (req.method === "DELETE" && a === "accounts" && b && c === "posts" && req.path.length === 4) return deletePostApi(db, actor, b, req.path[3])
   if (get && a === "accounts" && b && !c) return accountDetailRead(db, userId, b)
   if (get && a === "automations" && !b) return listAutomationsRead(db, userId, req.query)
