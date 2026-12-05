@@ -28,6 +28,7 @@ import {
   setAnswerComments,
 } from "@/server/ai/settings"
 import { cleanAgentName, createAgent, deleteAgent, MAX_AGENTS, ownAgent, renameAgent, setAccountAgent } from "@/server/ai/agents"
+import { createSkill, deleteSkill, restoreVersion, updateSkill, type SkillError } from "@/server/ai/skills-admin"
 import type { Db } from "@/server/db"
 import type { AudioMode } from "@/server/ai/settings"
 import type { Schedule } from "@/server/ai/schedule"
@@ -491,4 +492,50 @@ export async function changeAnswerComments(agentId: string, on: boolean): Promis
   const db = await getDb()
   await setAnswerComments(db, user.id, on, await agentOf(db, user.id, agentId))
   refresh()
+}
+
+// ---- skills of an agent (see src/server/ai/skills-admin.ts)
+
+export type SkillActionResult = { ok: true } | { ok: false; error: string }
+
+const SKILL_ERRORS = {
+  name: "skillErrName",
+  description: "skillErrDescription",
+  body: "skillErrBody",
+  rules: "skillErrRules",
+  exists: "skillErrExists",
+  limit: "skillErrLimit",
+  not_found: "skillErrNotFound",
+  version: "skillErrNotFound",
+} as const satisfies Record<SkillError, string>
+
+async function skillResult(r: { ok: true } | { ok: false; error: SkillError }): Promise<SkillActionResult> {
+  const t = (await getActionT()).t.ai
+  refresh()
+  return r.ok ? { ok: true } : { ok: false, error: t[SKILL_ERRORS[r.error]] }
+}
+
+export async function addSkill(agentId: string, v: { name: string; description: string; body: string }): Promise<SkillActionResult> {
+  const user = await requireUser()
+  const db = await getDb()
+  return skillResult(await createSkill(db, await agentOf(db, user.id, agentId), v))
+}
+
+export async function editSkill(agentId: string, id: string, patch: { description?: string; body?: string; enabled?: boolean }): Promise<SkillActionResult> {
+  const user = await requireUser()
+  const db = await getDb()
+  return skillResult(await updateSkill(db, await agentOf(db, user.id, agentId), id, patch))
+}
+
+export async function removeSkill(agentId: string, id: string): Promise<SkillActionResult> {
+  const user = await requireUser()
+  const db = await getDb()
+  const ok = await deleteSkill(db, await agentOf(db, user.id, agentId), id)
+  return skillResult(ok ? { ok: true } : { ok: false, error: "not_found" })
+}
+
+export async function restoreSkill(agentId: string, id: string, version: number): Promise<SkillActionResult> {
+  const user = await requireUser()
+  const db = await getDb()
+  return skillResult(await restoreVersion(db, await agentOf(db, user.id, agentId), id, Number(version)))
 }

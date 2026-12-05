@@ -19,6 +19,8 @@ import { fmt } from "@/lib/i18n/locale"
 import { Lessons } from "./lessons"
 import { Simulator } from "./simulator"
 import { Triggers } from "./triggers"
+import { Skills } from "./skills"
+import { listSkillRows, listVersions } from "@/server/ai/skills-admin"
 import { BehaviorForm } from "./behavior"
 import { userTimezone } from "@/server/ai/dm"
 import { aiActiveNow } from "@/server/ai/schedule"
@@ -43,6 +45,10 @@ async function Content({ searchParams }: { searchParams: PageProps<"/[lang]/aten
     listTriggers(db, user.id, agent.id),
     userTimezone(db, user.id),
   ])
+  const skillRows = await listSkillRows(db, agent.id)
+  const skills = await Promise.all(
+    skillRows.map(async (k) => ({ ...k, history: (await listVersions(db, agent.id, k.id)).map((v) => ({ version: v.version, description: v.description, body: v.body, at: v.createdAt.toISOString() })) })),
+  )
   const activeNow = aiActiveNow(s.schedule, new Date(), timeZone)
   const hasInstagram = agent.accounts.some((acc) => acc.platform === "instagram")
   const withoutAgent = accounts.filter((acc) => !acc.agentId).length
@@ -158,6 +164,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/[lang]/aten
                   </>
                 ),
                 triggers: <Triggers triggers={triggers} answerAll={s.answerAll} answerComments={s.answerComments} aiOn={s.enabled} />,
+                skills: <Skills skills={skills} />,
                 lessons: (
                   <Lessons lessons={lessons.map((l) => ({ id: l.id, kind: l.kind, question: l.question, answer: l.answer, enabled: l.enabled, source: l.source, risk: l.risk, autoActivated: l.autoActivated, reason: l.reason }))} />
                 ),

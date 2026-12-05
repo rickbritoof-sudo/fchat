@@ -7,6 +7,12 @@
 
 import type { Db } from "../db"
 
+/** Limits shared by the dashboard and the coordinator API. */
+export const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
+export const SKILL_NAME_MAX = 64
+export const SKILL_DESCRIPTION_MAX = 1024
+export const MAX_SKILLS_PER_AGENT = 50
+
 export type Skill = { id: string; name: string; description: string; body: string; enabled: boolean; version: number }
 
 /** Max skill bodies loaded in one turn. */

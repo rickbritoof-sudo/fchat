@@ -14,13 +14,14 @@
 
 import type { Db } from "./db"
 import { classifyLesson, cleanLearningMode, LEARNING_MODES, type LearningMode } from "./ai/guardrails"
-import { MAX_SKILL_BODY } from "./ai/skills"
+import { MAX_SKILL_BODY, MAX_SKILLS_PER_AGENT, SKILL_DESCRIPTION_MAX, SKILL_NAME, SKILL_NAME_MAX } from "./ai/skills"
+import { recordVersion } from "./ai/skills-admin"
 import { agentOr, audit, fail, isRes, needsOwner, object, type Actor, type Res } from "./coordinator-agents"
 
-export const MAX_SKILLS_PER_AGENT = 50
-const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
-const NAME_MAX = 64
-const DESCRIPTION_MAX = 1024
+export { MAX_SKILLS_PER_AGENT }
+const NAME = SKILL_NAME
+const NAME_MAX = SKILL_NAME_MAX
+const DESCRIPTION_MAX = SKILL_DESCRIPTION_MAX
 const FIELDS = ["name", "description", "body", "enabled", "learningMode", "confirmedByOwner"]
 
 type Row = {
@@ -123,6 +124,7 @@ export async function createSkillApi(db: Db, a: Actor, rawAgent: string, raw: un
     `insert into ai_skills (agent_id, name, description, body, enabled, learning_mode) values ($1,$2,$3,$4,$5,$6) returning ${COLS}`,
     [ag.id, v.name, v.description, v.body, v.enabled === true, v.learningMode ?? null],
   )
+  await recordVersion(db, r)
   await audit(db, a, { action: "skill.create", targetType: "skill", targetId: r.id, after: snap(r), confirmed: b.confirmedByOwner === true })
   return { status: 201, body: { ok: true, skill: view(r, true) } }
 }
@@ -157,6 +159,7 @@ export async function updateSkillApi(db: Db, a: Actor, rawAgent: string, name: s
       changesText ? 1 : 0,
     ],
   )
+  await recordVersion(db, r)
   await audit(db, a, { action: "skill.update", targetType: "skill", targetId: r.id, before: snap(before), after: snap(r), confirmed: b.confirmedByOwner === true })
   return { status: 200, body: { ok: true, skill: view(r, true) } }
 }
