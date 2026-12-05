@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useT } from "@/components/i18n"
 import { fmt } from "@/lib/i18n/locale"
-import { addField, addTag, removeField, removeTag, renameField, renameTag, saveContactField, tagContact, untagContact, type Result } from "./actions"
+import { chipClass, TAG_COLORS, TAG_DOT, isTagColor } from "@/lib/tag-colors"
+import { cn } from "@/lib/utils"
+import { addField, addTag, removeField, removeTag, renameField, renameTag, saveContactField, setTagColor, tagContact, untagContact, type Result } from "./actions"
 
 function useRun() {
   const { t } = useT()
@@ -23,7 +25,7 @@ function useRun() {
 
 // ─── one contact (inbox side panel) ──────────────────────────────────────
 
-export type CardField = { key: string; label: string; value: string | null; byAi: boolean }
+export type CardField = { key: string; label: string; value: string | null; byAi: boolean; type?: string; options?: string[] | null }
 
 export function ContactCard({
   contactId,
@@ -81,20 +83,40 @@ function FieldInput({ contactId, field }: { contactId: string; field: CardField 
         )}
       </span>
       <span className="flex gap-1">
-        <Input
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onBlur={save}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault()
-              save()
-            }
-          }}
-          disabled={pending}
-          maxLength={200}
-          className="h-8 text-sm text-foreground"
-        />
+        {field.type === "choice" && field.options?.length ? (
+          <select
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value)
+              run(() => saveContactField(contactId, field.key, e.target.value), t.contacts.saved)
+            }}
+            disabled={pending}
+            className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
+          >
+            <option value="" />
+            {field.options.map((o) => (
+              <option key={o} value={o}>
+                {o}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <Input
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onBlur={save}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault()
+                save()
+              }
+            }}
+            disabled={pending}
+            maxLength={200}
+            type={field.type === "phone" ? "tel" : "text"}
+            className="h-8 text-sm text-foreground"
+          />
+        )}
         {dirty && (
           <Button type="button" size="icon-sm" variant="ghost" onClick={save} aria-label={t.contacts.save} loading={pending}>
             <CheckIcon aria-hidden />
@@ -155,7 +177,7 @@ function TagEditor({ contactId, tags }: { contactId: string; tags: { name: strin
 
 // ─── managers (tags and fields page) ─────────────────────────────────────
 
-export function TagsManager({ tags }: { tags: { name: string; contacts: number; byAi: number }[] }) {
+export function TagsManager({ tags }: { tags: { name: string; contacts: number; byAi: number; color: string | null }[] }) {
   const { t } = useT()
   const c = t.contacts
   const [draft, setDraft] = useState("")
@@ -190,6 +212,8 @@ export function TagsManager({ tags }: { tags: { name: string; contacts: number; 
               onRename={(to) => renameTag(tg.name, to)}
               onDelete={() => removeTag(tg.name)}
               confirmText={fmt(c.confirmDeleteTag, { tag: tg.name })}
+              chip={chipClass(tg.color)}
+              extra={<ColorPicker name={tg.name} color={tg.color} />}
             />
           ))}
         </ul>
@@ -198,34 +222,48 @@ export function TagsManager({ tags }: { tags: { name: string; contacts: number; 
   )
 }
 
-export function FieldsManager({ fields }: { fields: { key: string; label: string; filled: number }[] }) {
+export function FieldsManager({ fields }: { fields: { key: string; label: string; filled: number; type: string; options: string[] | null }[] }) {
   const { t } = useT()
   const c = t.contacts
   const [draft, setDraft] = useState("")
+  const [type, setType] = useState<string>("text")
+  const [options, setOptions] = useState("")
   const [pending, run] = useRun()
+  const typeLabel = (k: string) => (c as Record<string, string>)[`fieldType_${k}`] ?? k
   return (
     <div className="grid gap-3 rounded-md bg-card p-4 shadow-card sm:p-5">
       <p className="text-sm text-muted-foreground">{c.fieldsManagerText}</p>
       <form
-        className="flex gap-2"
+        className="grid gap-2"
         onSubmit={(e) => {
           e.preventDefault()
           if (!draft.trim()) return
-          run(() => addField(draft), c.saved)
+          run(() => addField(draft, type as never, options), c.saved)
           setDraft("")
+          setOptions("")
         }}
       >
-        <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={c.newFieldPlaceholder} maxLength={60} className="min-w-0 flex-1 sm:max-w-xs" aria-label={c.newField} />
-        <Button type="submit" variant="outline" loading={pending} disabled={!draft.trim()}>
-          <PlusIcon aria-hidden /> {c.newField}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={c.newFieldPlaceholder} maxLength={60} className="min-w-0 flex-1 sm:max-w-xs" aria-label={c.newField} />
+          <select value={type} onChange={(e) => setType(e.target.value)} aria-label={c.fieldType} className="h-9 rounded-md border border-input bg-background px-2 text-sm">
+            {FIELD_TYPE_KEYS.map((k) => (
+              <option key={k} value={k}>
+                {typeLabel(k)}
+              </option>
+            ))}
+          </select>
+          <Button type="submit" variant="outline" loading={pending} disabled={!draft.trim() || (type === "choice" && !options.trim())}>
+            <PlusIcon aria-hidden /> {c.newField}
+          </Button>
+        </div>
+        {type === "choice" && <Input value={options} onChange={(e) => setOptions(e.target.value)} placeholder={c.optionsPlaceholder} maxLength={300} aria-label={c.options} className="sm:max-w-md" />}
       </form>
       <ul className="grid divide-y divide-border">
         {fields.map((f) => (
           <EditableRow
             key={f.key}
             value={f.label}
-            detail={fmt(c.fieldCount, { n: f.filled, key: f.key })}
+            detail={`${typeLabel(f.type)}${f.type === "choice" && f.options ? ` (${f.options.join(", ")})` : ""} · ${fmt(c.fieldCount, { n: f.filled, key: f.key })}`}
             onRename={(to) => renameField(f.key, to)}
             onDelete={() => removeField(f.key)}
             confirmText={fmt(c.confirmDeleteField, { field: f.label })}
@@ -243,9 +281,13 @@ function EditableRow({
   onRename,
   onDelete,
   confirmText,
+  chip,
+  extra,
 }: {
   value: string
   detail: string
+  chip?: string
+  extra?: React.ReactNode
   href?: string
   onRename: (to: string) => Promise<Result>
   onDelete: () => Promise<void>
@@ -276,7 +318,7 @@ function EditableRow({
       ) : (
         <span className="grid min-w-0 flex-1 gap-0.5">
           {href ? (
-            <a href={href} className="truncate font-medium hover:underline">
+            <a href={href} className={cn("w-fit max-w-full truncate font-medium hover:underline", chip && `rounded-full px-2.5 py-0.5 ${chip}`)}>
               {value}
             </a>
           ) : (
@@ -285,6 +327,7 @@ function EditableRow({
           <span className="text-xs text-muted-foreground">{detail}</span>
         </span>
       )}
+      {extra && !editing && !confirming && extra}
       {confirming ? (
         <span className="flex items-center gap-1 text-xs">
           {confirmText}
@@ -308,5 +351,29 @@ function EditableRow({
         )
       )}
     </li>
+  )
+}
+
+const FIELD_TYPE_KEYS = ["text", "number", "date", "boolean", "email", "url", "phone", "choice"] as const
+
+function ColorPicker({ name, color }: { name: string; color: string | null }) {
+  const { t } = useT()
+  const [pending, run] = useRun()
+  const current = isTagColor(color) ? color : null
+  return (
+    <span className="flex items-center gap-1" role="radiogroup" aria-label={t.contacts.tagColor}>
+      {TAG_COLORS.map((k) => (
+        <button
+          key={k}
+          type="button"
+          role="radio"
+          aria-checked={current === k}
+          aria-label={(t.contacts as Record<string, string>)[`color_${k}`] ?? k}
+          disabled={pending}
+          onClick={() => run(() => setTagColor(name, current === k ? null : k))}
+          className={cn("size-4 rounded-full ring-offset-2 ring-offset-card transition", TAG_DOT[k], current === k ? "ring-2 ring-foreground" : "opacity-60 hover:opacity-100")}
+        />
+      ))}
+    </span>
   )
 }

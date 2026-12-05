@@ -1,5 +1,6 @@
 "use server"
 
+import { isTagColor } from "@/lib/tag-colors"
 import { refresh } from "next/cache"
 import { getDb } from "@/server/db"
 import { getActionT } from "@/server/i18n"
@@ -7,6 +8,8 @@ import { requireUser } from "@/server/session"
 import {
   addContactTag,
   createUserField,
+  setUserTagColor,
+  type FieldType,
   createUserTag,
   deleteUserField,
   deleteUserTag,
@@ -61,12 +64,20 @@ export async function removeTag(name: string): Promise<void> {
   refresh()
 }
 
-export async function addField(label: string): Promise<Result> {
+export async function addField(label: string, type: FieldType = "text", options = ""): Promise<Result> {
   const user = await requireUser()
   const t = (await getActionT()).t.contacts
-  const err = await createUserField(await getDb(), user.id, s(label, 80))
+  const list = s(options, 600).split(/[,\n;]/)
+  const err = await createUserField(await getDb(), user.id, s(label, 80), type, list)
   refresh()
-  return err ? { ok: false, error: err === "exists" ? t.errFieldExists : t.errFieldLabel } : { ok: true }
+  return err ? { ok: false, error: err === "exists" ? t.errFieldExists : err === "bad_options" ? t.errFieldOptions : t.errFieldLabel } : { ok: true }
+}
+
+export async function setTagColor(name: string, color: string | null): Promise<Result> {
+  const user = await requireUser()
+  await setUserTagColor(await getDb(), user.id, s(name, 80), color && isTagColor(color) ? color : null)
+  refresh()
+  return { ok: true }
 }
 
 export async function renameField(key: string, label: string): Promise<Result> {

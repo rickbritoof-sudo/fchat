@@ -26,7 +26,7 @@ async function Content() {
         <h2 id="fields" className="text-lg">
           {t.contacts.fieldsTitle}
         </h2>
-        <FieldsManager fields={fields.map((f) => ({ key: f.key, label: f.label, filled: f.filled }))} />
+        <FieldsManager fields={fields.map((f) => ({ key: f.key, label: f.label, filled: f.filled, type: f.type, options: f.options ?? null }))} />
       </section>
     </>
   )

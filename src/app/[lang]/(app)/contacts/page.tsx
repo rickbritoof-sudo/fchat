@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/mc/feedback"
 import { Page, PageHeader } from "@/components/mc/page-header"
 import { timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { chipClass } from "@/lib/tag-colors"
 import { fmt } from "@/lib/i18n/locale"
 import type { Messages } from "@/lib/i18n"
 import { getDb } from "@/server/db"
@@ -62,6 +63,7 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
   const t = all.contacts
   // name and phone have their own columns; interest plus up to two extra fields come after
   const extra = fields.filter((f) => f.key !== "nome" && !PHONE.includes(f.key)).slice(0, 3)
+  const tagColors = new Map(tags.map((tg) => [tg.name, tg.color]))
   const phoneKey = fields.find((f) => PHONE.includes(f.key))?.key ?? "telefone"
   return (
     <>
@@ -199,7 +201,7 @@ async function List({ searchParams }: { searchParams: Promise<Params> }) {
                     <TableCell className="max-w-56">
                       <span className="flex flex-wrap gap-1">
                         {c.tags.map((tg) => (
-                          <Link key={tg} href={query({ q, source, tag: tg })} className="rounded-full bg-muted px-2 py-0.5 text-xs hover:bg-accent">
+                          <Link key={tg} href={query({ q, source, tag: tg })} className={cn("rounded-full px-2 py-0.5 text-xs hover:opacity-80", chipClass(tagColors.get(tg)))}>
                             {tg}
                           </Link>
                         ))}

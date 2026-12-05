@@ -20,7 +20,7 @@ export type ContactData = {
   summary: string
 }
 
-export type FieldDef = { key: string; label: string; type: string }
+export type FieldDef = { key: string; label: string; type: string; options?: string[] | null }
 
 /** Fields every account starts with. The team can add, rename or delete fields. */
 export const DEFAULT_FIELDS: FieldDef[] = [
@@ -102,17 +102,25 @@ export function tagName(t: string): string {
 
 const digits = (s: string) => s.replace(/\D/g, "")
 const isPhoneKey = (k: string) => /telefone|celular|whats|phone|fone|contato/.test(k)
+const isPhoneField = (f: { key: string; type: string }) => f.type === "phone" || isPhoneKey(f.key)
+
+/** The option a value matches (ignoring case and accents), or null. */
+export function matchOption(options: string[] | null | undefined, value: string): string | null {
+  const v = normalizeKeyword(value)
+  return (options ?? []).find((o) => normalizeKeyword(o) === v) ?? null
+}
 
 /** Whether the value can be trusted, given what the person wrote. */
 export function plausible(field: FieldDef, value: string, inbound: string): boolean {
   const said = normalizeKeyword(inbound)
-  if (isPhoneKey(field.key)) {
+  if (isPhoneField(field)) {
     const d = digits(value)
     return d.length >= 8 && d.length <= 15 && digits(inbound).includes(d.slice(-8))
   }
   if (field.type === "email" || field.key === "email") {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) && inbound.toLowerCase().includes(value.toLowerCase())
   }
+  if (field.type === "choice") return matchOption(field.options, value) !== null
   if (field.type === "number") return /^-?\d+([.,]\d+)?$/.test(value)
   if (field.key === "nome") {
     const first = normalizeKeyword(value).split(" ")[0]
@@ -123,10 +131,10 @@ export function plausible(field: FieldDef, value: string, inbound: string): bool
 
 /** The account's fields, creating the default ones the first time. */
 export async function accountFields(db: Db, accountId: string): Promise<FieldDef[]> {
-  let rows = await db.query<FieldDef>(`select key, label, type from custom_fields where ig_account_id = $1 order by created_at, key`, [accountId])
+  let rows = await db.query<FieldDef>(`select key, label, type, options from custom_fields where ig_account_id = $1 order by created_at, key`, [accountId])
   if (!rows.length) {
     await seedDefaultFields(db, accountId)
-    rows = await db.query<FieldDef>(`select key, label, type from custom_fields where ig_account_id = $1 order by created_at, key`, [accountId])
+    rows = await db.query<FieldDef>(`select key, label, type, options from custom_fields where ig_account_id = $1 order by created_at, key`, [accountId])
   }
   return rows
 }
@@ -185,11 +193,11 @@ export async function applyContactData(
   inbound: string,
 ): Promise<{ fields: string[]; tags: string[] }> {
   const written = { fields: [] as string[], tags: [] as string[] }
-  const defs = await db.query<FieldDef & { id: string }>(`select id, key, label, type from custom_fields where ig_account_id = $1`, [contact.accountId])
+  const defs = await db.query<FieldDef & { id: string }>(`select id, key, label, type, options from custom_fields where ig_account_id = $1`, [contact.accountId])
   for (const def of defs) {
     const value = data.fields[def.key]
     if (!value || !plausible(def, value, inbound)) continue
-    const clean = isPhoneKey(def.key) ? value.replace(/[^\d+()\s-]/g, "").trim() : value
+    const clean = isPhoneField(def) ? value.replace(/[^\d+()\s-]/g, "").trim() : def.type === "choice" ? (matchOption(def.options, value) ?? value) : value
     // inserts, or updates only a value the AI itself wrote before
     const r = await db.query(
       `insert into contact_field_values (contact_id, field_id, value, by_ai) values ($1, $2, $3, true)

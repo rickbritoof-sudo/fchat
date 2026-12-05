@@ -640,7 +640,7 @@ async function ContactPanel({
         <ContactCard
           key={contact.id}
           contactId={contact.id}
-          fields={state.fields.map((f) => ({ key: f.key, label: f.label, value: f.value, byAi: f.byAi }))}
+          fields={state.fields.map((f) => ({ key: f.key, label: f.label, value: f.value, byAi: f.byAi, type: f.type, options: f.options ?? null }))}
           tags={state.tags}
           summary={state.summary}
           whatsappSent={contact.whatsapp_sent_at ? fmt(c, contact.whatsapp_sent_at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null}

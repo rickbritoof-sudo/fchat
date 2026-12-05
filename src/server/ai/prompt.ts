@@ -49,7 +49,7 @@ function dataBlock(c: PromptConfig): string[] {
     "FICHA DO CONTATO (a pessoa não vê esta parte)",
     `No fim de TODA resposta, numa linha separada, escreva ${DATA_MARKER} seguido de um JSON com o que a pessoa disse até agora nesta conversa. Exemplo:`,
     `${DATA_MARKER} ${example}`,
-    `- "campos": use só estas chaves: ${fields.map((f) => `${f.key} (${f.label})`).join(", ")}. Coloque só o que a pessoa escreveu; nunca invente nem deduza. Sem informação, deixe de fora.`,
+    `- "campos": use só estas chaves: ${fields.map((f) => `${f.key} (${f.label}${f.type === "choice" && f.options?.length ? `; só uma destas opções: ${f.options.join(" | ")}` : ""})`).join(", ")}. Coloque só o que a pessoa escreveu; nunca invente nem deduza. Sem informação, deixe de fora.`,
     `- "etiquetas": 1 ou 2 etiquetas curtas, em minúsculas, que digam quem é a pessoa e o que ela quer: "aluna <curso>" para quem quer fazer um curso, "paciente <procedimento>" para quem quer um tratamento (ex.: "aluna toxina", "paciente lábios"). Use uma etiqueta que já existe quando servir.`,
     `- "resumo": uma frase, na primeira pessoa, como se fosse a pessoa falando com a secretária, com o que ela quer (ex.: "Quero agendar avaliação de lentes para sábado de manhã."). Vazio se ainda não dá para saber.`,
     ...(c.contact?.accountTags.length ? [`Etiquetas que já existem: ${c.contact.accountTags.slice(0, 60).join(", ")}`] : []),
