@@ -22,12 +22,16 @@ import type { LeadField } from "@/lib/wizard"
 import { LEAD_FIELD_KEY, parseLead, type Lead } from "./lead"
 import { evaluateCondition } from "./conditions"
 import { runActions } from "./actions"
+import { isSkip, parseAnswer } from "./answer"
+import { LIMITS } from "@/lib/message"
 import {
+  type CollectNode,
   type Graph,
   type SendMessageNode,
   END_NODE,
   findNode,
   nextAfterTap,
+  parseInputPayload,
   parsePayload,
   toIgMessage,
   waitsForTap,
@@ -80,7 +84,7 @@ type Run = {
   current_node: string | null
   status: string
   attempts?: number
-  vars: { loops?: Record<string, number>; lead_asks?: number }
+  vars: { loops?: Record<string, number>; lead_asks?: number; extra?: string; extra_asks?: number; skipped?: string[] }
 }
 type Trigger = {
   id: string
@@ -379,6 +383,14 @@ async function onTap(
     contact.id,
     JSON.stringify({ payload, title }),
   ])
+  // the tap answers a question of a collect step: it counts as the person typing the option
+  const input = parseInputPayload(payload)
+  if (input && title) {
+    if (!(await isOn(db, account.id, "automation"))) return
+    const [r] = await db.query<{ id: string }>(`select id from flow_runs where id = $1 and contact_id = $2`, [input.runId, contact.id])
+    if (r) await continueCollect(deps, account, contact, title)
+    return
+  }
   if (!p) return
   if (!(await isOn(db, account.id, "automation"))) return // automations off: the tap is recorded, no flow moves
   const [run] = await db.query<Run>(`select * from flow_runs where id = $1 and contact_id = $2`, [p.runId, contact.id])
@@ -496,6 +508,8 @@ async function advance(ctx: Ctx, startId: string, expectedNode: string | null) {
       // lead capture: what the contact already gave is not asked again
       const missing = await missingLead(db, ctx.contact.id, node.fields)
       if (!missing.length) {
+        // name, phone and e-mail are there: the other questions come next, one at a time
+        if (await askNextExtra(ctx, node, [])) return
         id = node.next
         continue
       }
@@ -585,12 +599,17 @@ async function continueCollect(deps: EngineDeps, account: Account, contact: Cont
   if (!node || node.type !== "collect") return false
   const [claimed] = await db.query<Run>(`update flow_runs set status = 'running', waiting_for = null where id = $1 and status = 'waiting' returning *`, [run.id])
   if (!claimed) return true
-  await saveLead(db, account.id, contact.id, parseLead(text, node.fields))
   const token = decrypt(account.access_token_enc, deps.encKey)
   const ctx: Ctx = { ...deps, account, token, graph: v.graph, contact, run: claimed }
+  if (claimed.vars.extra) {
+    await continueExtra(ctx, node, text)
+    return true
+  }
+  await saveLead(db, account.id, contact.id, parseLead(text, node.fields))
   const missing = await missingLead(db, contact.id, node.fields)
   if (!missing.length) {
-    await event(db, claimed, "lead_captured")
+    if (node.fields.length) await event(db, claimed, "lead_captured")
+    if (await askNextExtra(ctx, node, [])) return true
     await advance(ctx, node.next, node.id)
     return true
   }
@@ -608,6 +627,82 @@ async function continueCollect(deps: EngineDeps, account: Account, contact: Cont
   const vars = { ...claimed.vars, lead_asks: asks + 1 }
   await db.query(`update flow_runs set status = 'waiting', waiting_for = 'input', vars = $2 where id = $1`, [claimed.id, JSON.stringify(vars)])
   return true
+}
+
+/** The next question about another field the contact has not answered, or null. */
+async function pendingExtra(ctx: Ctx, node: CollectNode, skipped: string[]) {
+  for (const e of node.extras ?? []) {
+    if (skipped.includes(e.field)) continue
+    const [def] = await ctx.db.query<{ id: string; key: string; label: string; type: string; options: string[] | null }>(
+      `select id, key, label, type, options from custom_fields where ig_account_id = $1 and key = $2`,
+      [ctx.account.id, e.field],
+    )
+    if (!def) continue // the owner deleted the field: the question is skipped
+    const [has] = await ctx.db.query(`select 1 from contact_field_values where contact_id = $1 and field_id = $2 and btrim(value) <> ''`, [ctx.contact.id, def.id])
+    if (!has) return { e, def }
+  }
+  return null
+}
+
+/**
+ * Asks the next extra question and waits for the answer. Returns true when the run stopped
+ * (a question went out, or sending failed and is handled), false when there is nothing left to ask.
+ */
+async function askNextExtra(ctx: Ctx, node: CollectNode, skipped: string[], asks = 1): Promise<boolean> {
+  const next = await pendingExtra(ctx, node, skipped)
+  if (!next) return false
+  const { e, def } = next
+  const quick: { id: string; title: string }[] = []
+  if (def.type === "choice") for (const [i, o] of (def.options ?? []).slice(0, 10).entries()) quick.push({ id: `o${i}`, title: o.slice(0, LIMITS.quickReplyTitle) })
+  if (e.optional) quick.push({ id: "skip", title: (node.skip_label || "Pular").slice(0, LIMITS.quickReplyTitle) })
+  const question: SendMessageNode = { id: node.id, type: "send_message", text: e.ask.trim() || `${def.label}?`, ...(quick.length ? { quick_replies: quick, input: true } : {}) }
+  if (!(await send(ctx, question))) return true
+  const vars = { ...ctx.run.vars, extra: e.field, extra_asks: asks, skipped }
+  await ctx.db.query(`update flow_runs set status = 'waiting', waiting_for = 'input', vars = $2 where id = $1`, [ctx.run.id, JSON.stringify(vars)])
+  return true
+}
+
+/** The answer to an extra question: save it, skip it, or ask again; at the limit a person takes over. */
+async function continueExtra(ctx: Ctx, node: CollectNode, text: string) {
+  const { db } = ctx
+  const key = String(ctx.run.vars.extra)
+  const skipped = ctx.run.vars.skipped ?? []
+  const e = node.extras?.find((x) => x.field === key)
+  const [def] = await db.query<{ id: string; type: string; options: string[] | null }>(`select id, type, options from custom_fields where ig_account_id = $1 and key = $2`, [
+    ctx.account.id,
+    key,
+  ])
+  const done = async (skippedNow: string[]) => {
+    const vars = { ...ctx.run.vars, extra: undefined, extra_asks: undefined, skipped: skippedNow }
+    await db.query(`update flow_runs set vars = $2 where id = $1`, [ctx.run.id, JSON.stringify(vars)])
+    ctx.run.vars = vars
+    if (await askNextExtra(ctx, node, skippedNow)) return
+    await event(db, ctx.run, "lead_captured")
+    await advance(ctx, node.next, node.id)
+  }
+  if (!e || !def) return done(skipped) // the question no longer exists
+  if (e.optional && isSkip(text, node.skip_label)) return done([...skipped, key])
+  const value = parseAnswer(def, text)
+  if (value) {
+    // the person wrote it: it counts as given by them
+    await db.query(
+      `insert into contact_field_values (contact_id, field_id, value, by_ai) values ($1, $2, $3, false)
+       on conflict (contact_id, field_id) do update set value = excluded.value, by_ai = false, updated_at = now()`,
+      [ctx.contact.id, def.id, value],
+    )
+    return done(skipped)
+  }
+  const asks = Number(ctx.run.vars.extra_asks ?? 1)
+  if (asks >= node.max_asks) {
+    await db.query(`update contacts set ai_mode = 'human', ai_handoff_reason = 'lead_incomplete', ai_handoff_at = now(), inbox_status = 'open' where id = $1`, [ctx.contact.id])
+    await finish(db, ctx.run.id, "done", "lead data incomplete")
+    return
+  }
+  const label = (await db.query<{ label: string }>(`select label from custom_fields where id = $1`, [def.id]))[0]?.label ?? key
+  const retry = (node.retry_text || "{missing}").replace("{missing}", label)
+  if (!(await send(ctx, { id: node.id, type: "send_message", text: retry }))) return
+  const vars = { ...ctx.run.vars, extra_asks: asks + 1 }
+  await db.query(`update flow_runs set status = 'waiting', waiting_for = 'input', vars = $2 where id = $1`, [ctx.run.id, JSON.stringify(vars)])
 }
 
 async function send(ctx: Ctx, node: SendMessageNode): Promise<boolean> {

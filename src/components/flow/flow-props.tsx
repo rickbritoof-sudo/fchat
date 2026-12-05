@@ -11,7 +11,7 @@ import { useT } from "@/components/i18n"
 import { LIMITS } from "@/lib/message"
 import { LEAD_FIELDS } from "@/lib/wizard"
 import { addButton, removeButton, setCondition, updateNode } from "@/lib/flow/edit"
-import { MAX_ACTIONS, type FlowAction } from "@/server/engine/graph"
+import { MAX_ACTIONS, MAX_EXTRAS, type CollectExtra, type CollectNode, type FlowAction } from "@/server/engine/graph"
 import type { FlowLoad } from "@/server/flow-draft"
 import { ORIGIN_CHANNELS, type Condition, type Graph, type GraphNode } from "@/server/engine/graph"
 import type { GraphIssue } from "@/server/engine/validate"
@@ -180,6 +180,7 @@ export function FlowProps({
               ))}
             </div>
           </div>
+          <ExtrasForm node={node} catalog={catalog} onChange={(extras, skip_label) => set({ extras: extras.length ? extras : undefined, skip_label: extras.length ? skip_label : undefined })} />
           <div className="grid gap-1.5">
             <Label htmlFor="p-retry">{t.collectRetry}</Label>
             <Textarea id="p-retry" rows={2} maxLength={LIMITS.text} value={node.retry_text} onChange={(e) => set({ retry_text: e.target.value })} />
@@ -417,6 +418,53 @@ function ActionsForm({ items, catalog, onChange }: { items: FlowAction[]; catalo
       {items.length < MAX_ACTIONS && (
         <Button variant="outline" size="sm" onClick={() => onChange([...items, blank("add_tag")])}>
           <PlusIcon aria-hidden /> {t.actionAdd}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+const STANDARD_KEYS = ["nome", "telefone", "email"]
+
+function ExtrasForm({ node, catalog, onChange }: { node: CollectNode; catalog: FlowLoad["catalog"]; onChange: (extras: CollectExtra[], skipLabel: string | undefined) => void }) {
+  const t = useT().t.flow
+  const extras = node.extras ?? []
+  const usable = catalog.fields.filter((f) => !STANDARD_KEYS.includes(f.key))
+  const patch = (i: number, e: CollectExtra) => onChange(extras.map((x, j) => (j === i ? e : x)), node.skip_label)
+  return (
+    <div className="grid gap-2">
+      <Label>{t.collectExtras}</Label>
+      <p className="text-xs text-muted-foreground">{t.collectExtrasNote}</p>
+      {extras.map((e, i) => {
+        const def = catalog.fields.find((f) => f.key === e.field)
+        return (
+          <div key={i} className="grid gap-1.5 rounded-md bg-muted p-2">
+            <div className="flex items-center gap-2">
+              <select className={select} aria-label={t.actionField} value={e.field} onChange={(ev) => patch(i, { ...e, field: ev.target.value })}>
+                {usable.map((f) => (
+                  <option key={f.key} value={f.key}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+              <Button variant="ghost" size="icon-sm" aria-label={t.actionRemove} onClick={() => onChange(extras.filter((_, j) => j !== i), node.skip_label)}>
+                <Trash2Icon aria-hidden />
+              </Button>
+            </div>
+            <Input aria-label={t.collectExtraAsk} placeholder={def ? `${def.label}?` : t.collectExtraAsk} maxLength={LIMITS.text} value={e.ask} onChange={(ev) => patch(i, { ...e, ask: ev.target.value })} />
+            {def?.type === "choice" && <span className="px-1 text-xs text-muted-foreground">{t.collectExtraButtons}</span>}
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" className="size-4" checked={!!e.optional} onChange={(ev) => patch(i, { ...e, optional: ev.target.checked || undefined })} /> {t.collectOptional}
+            </label>
+          </div>
+        )
+      })}
+      {extras.some((e) => e.optional) && (
+        <Input aria-label={t.collectSkipLabel} placeholder={t.collectSkipLabel} maxLength={20} value={node.skip_label ?? ""} onChange={(ev) => onChange(extras, ev.target.value || undefined)} />
+      )}
+      {extras.length < MAX_EXTRAS && usable.length > 0 && (
+        <Button variant="outline" size="sm" onClick={() => onChange([...extras, { field: usable[0].key, ask: "" }], node.skip_label)}>
+          <PlusIcon aria-hidden /> {t.collectAddExtra}
         </Button>
       )}
     </div>

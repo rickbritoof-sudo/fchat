@@ -1,3 +1,4 @@
+import { createUserField } from "../contact-fields"
 import { randomBytes } from "node:crypto"
 import { beforeEach, describe, expect, it } from "vitest"
 import { openDb, type Db } from "../db"
@@ -215,6 +216,60 @@ describe("lead capture in the flow", () => {
     expect(tags.map((t) => t.name)).toEqual(["lead quente"])
     const [d] = await db.query<{ name: string }>(`select s.name from crm_deals d join crm_stages s on s.id = d.stage_id`)
     expect(d.name).toBe("Qualificado")
+  })
+
+  it("extra questions: a choice with quick replies, a typed answer that must fit, an optional one that can be skipped", async () => {
+    expect((await saveAutomation(db, userId, null, wizard(accountId), true, "pt")).ok).toBe(true)
+    await createUserField(db, userId, "Procedimento", "choice", ["Botox", "Facetas"])
+    await createUserField(db, userId, "Cidade")
+    const [v] = await db.query<{ id: string; graph: { nodes: Record<string, unknown>[] } }>(`select id, graph from automation_versions`)
+    const graph = {
+      ...v.graph,
+      nodes: v.graph.nodes.map((n) =>
+        n.id === "data"
+          ? {
+              ...n,
+              fields: ["name"],
+              skip_label: "Pular",
+              extras: [
+                { field: "procedimento", ask: "Qual procedimento?" },
+                { field: "cidade", ask: "Qual cidade?", optional: true },
+              ],
+            }
+          : n,
+      ),
+    }
+    await db.query(`update automation_versions set graph = $2 where id = $1`, [v.id, JSON.stringify(graph)])
+    const quickOf = (m: IgMessage) => ("quick_replies" in m ? (m.quick_replies ?? []) : [])
+    const choose = (from: string, payload: string, title: string, mid: string) => ({
+      object: "instagram",
+      entry: [{ id: IG_ID, messaging: [{ sender: { id: from }, recipient: { id: IG_ID }, timestamp: 1, message: { mid, text: title, quick_reply: { payload } } }] }],
+    })
+
+    await hook(comment("c1", "guia"))
+    await hook(tap("u1", payloadOf(f.sent[0]), "t1"))
+    await hook(dm("u1", "Maria", "d1"))
+    expect(textOf(f.sent[2])).toBe("Qual procedimento?")
+    expect(quickOf(f.sent[2]).map((q) => q.title)).toEqual(["Botox", "Facetas"])
+
+    // a typed answer that is not an option is asked again, nothing is saved
+    await hook(dm("u1", "lentes", "d2"))
+    expect(textOf(f.sent[3])).toContain("Procedimento")
+    expect(await fields()).not.toHaveProperty("procedimento")
+
+    // tapping an option counts as the answer
+    const facetas = quickOf(f.sent[2])[1]
+    await hook(choose("u1", facetas.payload, "Facetas", "q1"))
+    expect(await fields()).toMatchObject({ nome: "Maria", procedimento: "Facetas" })
+    expect(textOf(f.sent[4])).toBe("Qual cidade?")
+    expect(quickOf(f.sent[4]).map((q) => q.title)).toEqual(["Pular"])
+
+    // skipping the optional question goes on to the material
+    await hook(choose("u1", quickOf(f.sent[4])[0].payload, "Pular", "q2"))
+    expect(await fields()).not.toHaveProperty("cidade")
+    expect(textOf(f.sent[5])).toBe("Aqui está o material")
+    const [run] = await db.query<{ status: string }>(`select status from flow_runs`)
+    expect(run.status).toBe("done")
   })
 
   it("data the contact already gave is not asked again", async () => {

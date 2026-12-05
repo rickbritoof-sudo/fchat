@@ -30,6 +30,8 @@ export type SendMessageNode = {
   step?: FunnelStep
   /** After sending, the conversation goes to a person (an "call the team" button). */
   handoff?: boolean
+  /** Internal: a question of a "collect" step. Its quick replies come back as the person's typed answer. */
+  input?: true
 }
 
 export type CheckFollowNode = { id: string; pos?: NodePos; type: "check_follow"; yes: string; no: string }
@@ -40,6 +42,10 @@ export type CheckFollowNode = { id: string; pos?: NodePos; type: "check_follow";
  * and only then goes on to `next`. With data still missing after that, the conversation goes
  * to the team (`on_max` is never the material).
  */
+/** One more question of a collect step: any field of the account, asked on its own. */
+export type CollectExtra = { field: string; ask: string; optional?: boolean }
+export const MAX_EXTRAS = 5
+
 export type CollectNode = {
   id: string
   pos?: NodePos
@@ -50,6 +56,10 @@ export type CollectNode = {
   retry_text: string
   labels: Record<LeadField, string>
   max_asks: number
+  /** Questions about other fields, asked one at a time after name/phone/e-mail. */
+  extras?: CollectExtra[]
+  /** Text of the "skip" quick reply of an optional question. */
+  skip_label?: string
   next: string
 }
 
@@ -113,9 +123,16 @@ export function nextAfterTap(n: SendMessageNode, buttonId: string): { found: boo
   return { found: false }
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 export const payloadFor = (runId: string, buttonId: string) => `r:${runId}:${buttonId}`
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** The payload of a quick reply that answers a collect question (see engine onTap). */
+export function parseInputPayload(payload: string | undefined): { runId: string } | null {
+  const m = payload?.match(/^c:([^:]+):[\w-]{1,40}$/)
+  return m && UUID.test(m[1]) ? { runId: m[1] } : null
+}
+
 
 export function parsePayload(payload: string | undefined): { runId: string; buttonId: string } | null {
   const m = payload?.match(/^r:([^:]+):([\w-]{1,40})$/)
@@ -147,7 +164,7 @@ export function toIgMessage(n: SendMessageNode, runId: string, username: string,
   if (n.quick_replies?.length) {
     return {
       text: n.text,
-      quick_replies: n.quick_replies.map((q) => ({ content_type: "text" as const, title: q.title, payload: payloadFor(runId, q.id) })),
+      quick_replies: n.quick_replies.map((q) => ({ content_type: "text" as const, title: q.title, payload: n.input ? `c:${runId}:${q.id}` : payloadFor(runId, q.id) })),
     }
   }
   return { text: n.text }
