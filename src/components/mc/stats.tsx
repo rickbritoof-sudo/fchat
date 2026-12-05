@@ -17,15 +17,15 @@ export function StatTile({
 }) {
   const { locale, t } = useT()
   return (
-    <div className="grid gap-1 rounded-md bg-card p-4 shadow-card">
+    <div className="grid gap-1 rounded-2xl bg-card p-5 shadow-card">
       <span className="text-xs text-muted-foreground">{label}</span>
       {value === null ? (
         <>
-          <span className="text-xl text-muted-foreground">—</span>
+          <span className="font-heading text-xl text-muted-foreground">—</span>
           <span className="text-xs text-muted-foreground">{t.common.noDataYet}</span>
         </>
       ) : (
-        <span className="text-xl tabular-nums">{value.toLocaleString(intlLocale(locale))}</span>
+        <span className="font-heading text-2xl tabular-nums">{value.toLocaleString(intlLocale(locale))}</span>
       )}
       {delta !== undefined && value !== null && (
         <span className={cn("inline-flex items-center gap-1 text-xs font-medium", delta >= 0 ? "text-success" : "text-destructive")}>
@@ -42,7 +42,7 @@ export function Funnel({ steps }: { steps: { label: string; value: number }[] })
   const { locale, t } = useT()
   const max = Math.max(1, ...steps.map((s) => s.value))
   return (
-    <div className="rounded-md bg-card p-4 shadow-card">
+    <div className="rounded-2xl bg-card p-5 shadow-card">
       <ol className="grid gap-3" aria-hidden>
         {steps.map((s, i) => {
           const prev = i > 0 ? steps[i - 1].value : null

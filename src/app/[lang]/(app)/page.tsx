@@ -28,7 +28,7 @@ async function Hero() {
   return (
     <section className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
       <div className="grid gap-2">
-        <p className="text-sm font-semibold text-brand">{t.startHere}</p>
+        <p className="text-sm font-semibold text-muted-foreground">{t.startHere}</p>
         <h1 className="text-display leading-tight">
           {rich(fmt(t.hello, { name: first }), { name: (c) => <span className="fc-gradient-text">{c}</span> })}
         </h1>

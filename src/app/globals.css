@@ -102,14 +102,13 @@
     opacity: 0.85;
   }
 
-  /* Text with a brand gradient that shifts slowly. */
+  /* The highlighted word in a title (was a moving gradient): serif italic, same as .fc-accent. */
   .fc-gradient-text {
-    background: linear-gradient(90deg, #3d5bf5, #2f49d6, #d6307a, #3d5bf5);
-    background-size: 300% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: fc-pan 10s linear infinite;
+    font-family: var(--tk-font-accent);
+    font-style: italic;
+    font-weight: 400;
+    font-size: 1.1em;
+    letter-spacing: -0.01em;
   }
 
   /* Gradient border to highlight a card, such as the most used template. */
