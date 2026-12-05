@@ -4,7 +4,7 @@
 import type { Db } from "./db"
 import { isSourceChannel } from "./contact-origin"
 
-export type SegmentFilter = { q?: string; tag?: string; source?: string; email?: boolean }
+export type SegmentFilter = { q?: string; tag?: string; source?: string; email?: boolean; optIn?: boolean }
 export type Segment = { id: string; name: string; filter: SegmentFilter }
 
 export const MAX_SEGMENTS = 20
@@ -16,10 +16,11 @@ export function cleanFilter(raw: unknown): SegmentFilter {
   if (typeof r.tag === "string" && r.tag.trim()) out.tag = r.tag.trim().slice(0, 40)
   if (typeof r.source === "string" && isSourceChannel(r.source)) out.source = r.source
   if (r.email === true) out.email = true
+  if (r.optIn === true) out.optIn = true
   return out
 }
 
-export const isEmptyFilter = (f: SegmentFilter) => !f.q && !f.tag && !f.source && !f.email
+export const isEmptyFilter = (f: SegmentFilter) => !f.q && !f.tag && !f.source && !f.email && !f.optIn
 
 export async function listSegments(db: Db, userId: string): Promise<Segment[]> {
   return db.query<Segment>(`select id, name, filter from contact_segments where user_id = $1 order by created_at`, [userId])
@@ -41,4 +42,4 @@ export async function deleteSegment(db: Db, userId: string, id: string) {
   await db.query(`delete from contact_segments where id = $1 and user_id = $2`, [id, userId])
 }
 
-export const sameFilter = (a: SegmentFilter, b: SegmentFilter) => (a.q ?? "") === (b.q ?? "") && (a.tag ?? "") === (b.tag ?? "") && (a.source ?? "") === (b.source ?? "") && !!a.email === !!b.email
+export const sameFilter = (a: SegmentFilter, b: SegmentFilter) => (a.q ?? "") === (b.q ?? "") && (a.tag ?? "") === (b.tag ?? "") && (a.source ?? "") === (b.source ?? "") && !!a.email === !!b.email && !!a.optIn === !!b.optIn

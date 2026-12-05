@@ -92,6 +92,8 @@ export function cleanGraph(raw: unknown): Graph | null {
       })
     else if (n.type === "collect") {
       const labels = rec(n.labels)
+      const ec = rec(n.email_consent)
+      const consent = n.email_consent && str(ec.ask, LIMITS.text).trim() ? { ask: str(ec.ask, LIMITS.text), yes: str(ec.yes, LIMITS.quickReplyTitle) || "Sim", no: str(ec.no, LIMITS.quickReplyTitle) || "Não" } : null
       const extras = arr(n.extras)
         .slice(0, MAX_EXTRAS)
         .map((e) => ({ field: str(rec(e).field, 40).replace(/[^\w]/g, ""), ask: str(rec(e).ask, LIMITS.text), ...(rec(e).optional ? { optional: true as const } : {}) }))
@@ -109,6 +111,7 @@ export function cleanGraph(raw: unknown): Graph | null {
         },
         max_asks: Math.min(5, Math.max(1, Math.round(Number(n.max_asks)) || 3)),
         ...(extras.length ? { extras, skip_label: str(n.skip_label, 20) || undefined } : {}),
+        ...(consent ? { email_consent: consent } : {}),
         next: str(n.next, 60),
       })
     } else if (n.type === "send_message") {

@@ -11,7 +11,7 @@ import { useT } from "@/components/i18n"
 import { LIMITS } from "@/lib/message"
 import { LEAD_FIELDS } from "@/lib/wizard"
 import { addButton, removeButton, setCondition, updateNode } from "@/lib/flow/edit"
-import { MAX_ACTIONS, MAX_EXTRAS, type CollectExtra, type CollectNode, type FlowAction } from "@/server/engine/graph"
+import { MAX_ACTIONS, MAX_EXTRAS, type EmailConsent, type CollectExtra, type CollectNode, type FlowAction } from "@/server/engine/graph"
 import type { FlowLoad } from "@/server/flow-draft"
 import { ORIGIN_CHANNELS, type Condition, type Graph, type GraphNode } from "@/server/engine/graph"
 import type { GraphIssue } from "@/server/engine/validate"
@@ -180,6 +180,7 @@ export function FlowProps({
               ))}
             </div>
           </div>
+          {node.fields.includes("email") && <ConsentForm node={node} onChange={(email_consent) => set({ email_consent })} />}
           <ExtrasForm node={node} catalog={catalog} onChange={(extras, skip_label) => set({ extras: extras.length ? extras : undefined, skip_label: extras.length ? skip_label : undefined })} />
           <div className="grid gap-1.5">
             <Label htmlFor="p-retry">{t.collectRetry}</Label>
@@ -466,6 +467,34 @@ function ExtrasForm({ node, catalog, onChange }: { node: CollectNode; catalog: F
         <Button variant="outline" size="sm" onClick={() => onChange([...extras, { field: usable[0].key, ask: "" }], node.skip_label)}>
           <PlusIcon aria-hidden /> {t.collectAddExtra}
         </Button>
+      )}
+    </div>
+  )
+}
+
+function ConsentForm({ node, onChange }: { node: CollectNode; onChange: (c: EmailConsent | undefined) => void }) {
+  const t = useT().t.flow
+  const c = node.email_consent
+  return (
+    <div className="grid gap-2">
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="size-4"
+          checked={!!c}
+          onChange={(e) => onChange(e.target.checked ? { ask: t.consentAskDefault, yes: t.consentYesDefault, no: t.consentNoDefault } : undefined)}
+        />{" "}
+        {t.collectConsent}
+      </label>
+      {c && (
+        <div className="grid gap-1.5 rounded-md bg-muted p-2">
+          <Textarea aria-label={t.consentAsk} rows={2} maxLength={LIMITS.text} value={c.ask} onChange={(e) => onChange({ ...c, ask: e.target.value })} />
+          <div className="grid grid-cols-2 gap-2">
+            <Input aria-label={t.consentYes} maxLength={20} value={c.yes} onChange={(e) => onChange({ ...c, yes: e.target.value })} />
+            <Input aria-label={t.consentNo} maxLength={20} value={c.no} onChange={(e) => onChange({ ...c, no: e.target.value })} />
+          </div>
+          <p className="text-xs text-muted-foreground">{t.consentNote}</p>
+        </div>
       )}
     </div>
   )

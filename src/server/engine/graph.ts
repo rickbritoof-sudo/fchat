@@ -46,6 +46,8 @@ export type CheckFollowNode = { id: string; pos?: NodePos; type: "check_follow";
 export type CollectExtra = { field: string; ask: string; optional?: boolean }
 export const MAX_EXTRAS = 5
 
+export type EmailConsent = { ask: string; yes: string; no: string }
+
 export type CollectNode = {
   id: string
   pos?: NodePos
@@ -60,6 +62,8 @@ export type CollectNode = {
   extras?: CollectExtra[]
   /** Text of the "skip" quick reply of an optional question. */
   skip_label?: string
+  /** After the e-mail is given: asks if the person agrees to receive e-mails, with two buttons. */
+  email_consent?: EmailConsent
   next: string
 }
 
