@@ -1,6 +1,7 @@
 // WhatsApp numbers seen by the webhook and which connected account each one belongs to.
 
 import type { Db } from "../db"
+import { encrypt } from "../crypto"
 
 export type WaNumber = {
   phone_number_id: string
@@ -35,25 +36,42 @@ export async function listWhatsAppNumbers(db: Db, userId: string): Promise<WaNum
   )
 }
 
-/** Links a number to one of the user's accounts (replacing an earlier link). */
-export async function linkWhatsAppNumber(db: Db, userId: string, phoneNumberId: string, accountId: string): Promise<boolean> {
+/** Connects a detected number as an account of its own (platform 'whatsapp'). */
+export async function connectWhatsAppNumber(db: Db, userId: string, phoneNumberId: string, encKey: string): Promise<boolean> {
   if (!/^\d{5,25}$/.test(phoneNumberId)) return false
-  const [acc] = await db.query(`select 1 from ig_accounts where id = $1 and user_id = $2`, [accountId, userId])
-  if (!acc) return false
-  const [taken] = await db.query(`select 1 from whatsapp_numbers where phone_number_id = $1 and user_id <> $2`, [phoneNumberId, userId])
+  const [taken] = await db.query(`select 1 from whatsapp_numbers where phone_number_id = $1`, [phoneNumberId])
   if (taken) return false
   const [seen] = await db.query<{ waba_id: string; display_phone: string | null }>(
     `select max(waba_id) waba_id, max(payload->>'display_phone_number') display_phone from whatsapp_events where phone_number_id = $1`,
     [phoneNumberId],
   )
-  await db.query(
-    `insert into whatsapp_numbers (phone_number_id, user_id, ig_account_id, waba_id, display_phone) values ($1, $2, $3, $4, $5)
-     on conflict (phone_number_id) do update set ig_account_id = excluded.ig_account_id`,
-    [phoneNumberId, userId, accountId, seen?.waba_id ?? null, seen?.display_phone ?? null],
+  if (!seen?.waba_id) return false
+  const label = seen.display_phone ? `+${seen.display_phone}` : phoneNumberId
+  // the sending token lives in WHATSAPP_ACCESS_TOKEN; this copy is only a fallback
+  const token = process.env.WHATSAPP_ACCESS_TOKEN?.trim() || "env"
+  const [acc] = await db.query<{ id: string }>(
+    `insert into ig_accounts (user_id, ig_user_id, username, access_token_enc, token_expires_at, status, platform, webhooks_subscribed)
+     values ($1, $2, $3, $4, now() + interval '10 years', 'ok', 'whatsapp', true)
+     on conflict (ig_user_id) do update set status = 'ok', username = excluded.username, access_token_enc = excluded.access_token_enc
+       where ig_accounts.platform = 'whatsapp' and ig_accounts.user_id = excluded.user_id
+     returning id`,
+    [userId, phoneNumberId, label, encrypt(token, encKey)],
   )
+  if (!acc) return false
+  await db.query(
+    `insert into whatsapp_numbers (phone_number_id, user_id, ig_account_id, waba_id, display_phone) values ($1, $2, $3, $4, $5)`,
+    [phoneNumberId, userId, acc.id, seen.waba_id, seen.display_phone],
+  )
+  // contacts that wrote before the number was connected are picked up by the next cycle
+  await db.query(`update whatsapp_events set processed_at = null where phone_number_id = $1 and kind = 'message'`, [phoneNumberId])
   return true
 }
 
-export async function unlinkWhatsAppNumber(db: Db, userId: string, phoneNumberId: string) {
+/** Disconnects the number: the account is kept as disconnected so history stays. */
+export async function disconnectWhatsAppNumber(db: Db, userId: string, phoneNumberId: string) {
+  await db.query(
+    `update ig_accounts set status = 'disconnected' where id = (select ig_account_id from whatsapp_numbers where phone_number_id = $1 and user_id = $2)`,
+    [phoneNumberId, userId],
+  )
   await db.query(`delete from whatsapp_numbers where phone_number_id = $1 and user_id = $2`, [phoneNumberId, userId])
 }

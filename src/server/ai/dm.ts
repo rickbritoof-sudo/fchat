@@ -229,7 +229,7 @@ export async function whatsappButton(
     interesse: value("interesse") ?? data?.fields.interesse ?? null,
     telefone: value("telefone"),
     resumo: data?.summary || after?.summary || null,
-    canal: acc?.platform === "facebook" ? "Facebook" : "Instagram",
+    canal: acc?.platform === "facebook" ? "Facebook" : acc?.platform === "whatsapp" ? "WhatsApp" : "Instagram",
   })
   return { title: (s.whatsappButton.trim() || DEFAULT_WHATSAPP_BUTTON).slice(0, 20), url: whatsappLink(s.whatsappNumber, message) }
 }

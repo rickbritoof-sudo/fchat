@@ -64,6 +64,10 @@ async function liveCheck(
   fetchImpl: Fetch,
 ): Promise<NonNullable<AccountCheck["live"]>> {
   const out: NonNullable<AccountCheck["live"]> = { errors: [] }
+  if (a.platform === "whatsapp") {
+    out.errors.push("WhatsApp number: no live check, see the WhatsApp card")
+    return out
+  }
   if (a.platform !== "instagram_fb") {
     out.errors.push("account uses the old Instagram login: live check not available")
     return out

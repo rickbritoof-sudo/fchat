@@ -56,7 +56,7 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
   const db = await getDb()
   const { t } = await getT()
   const accounts = await db.query<{ id: string; username: string; platform: string }>(
-    `select id, username, platform from ig_accounts where user_id = $1 order by created_at`,
+    `select id, username, platform from ig_accounts where user_id = $1 and platform <> 'whatsapp' order by created_at`,
     [user.id],
   )
   if (!accounts.length) return <EmptyState icon={ImageIcon} title={t.posts.title} description={t.posts.noAccounts} />
@@ -73,7 +73,7 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
         <nav className="flex flex-wrap gap-1" aria-label={t.posts.title}>
           {accounts.map((a) => (
             <Link key={a.id} href={`/posts?a=${a.id}`} aria-current={a.id === account.id ? "page" : undefined} className={pill(a.id === account.id)}>
-              @{a.username} <span className="text-xs opacity-70">{a.platform === "facebook" ? "Facebook" : "Instagram"}</span>
+              @{a.username} <span className="text-xs opacity-70">{a.platform === "facebook" ? "Facebook" : a.platform === "whatsapp" ? "WhatsApp" : "Instagram"}</span>
             </Link>
           ))}
         </nav>

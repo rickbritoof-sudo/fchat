@@ -11,6 +11,8 @@ import { secrets } from "./config"
 import { httpInstagram } from "./instagram"
 import { httpFacebook } from "./facebook"
 import { httpInstagramFb } from "./instagram-fb"
+import { httpWhatsApp } from "./whatsapp/client"
+import { processWhatsApp } from "./whatsapp/process"
 import { httpOpenRouter } from "./ai/openrouter"
 import { importAccountFromEnv, ensureOwner, seedDefaultAutomation } from "./bootstrap"
 import { expireStaleRuns, processPending, resumeDueRuns } from "./engine/engine"
@@ -24,7 +26,7 @@ const g = globalThis as unknown as { __worker?: WorkerState; __boot?: Promise<vo
 const log = (msg: string, data?: unknown) => console.log(`[worker] ${msg}`, data ?? "")
 
 async function deps() {
-  return { db: await getDb(), ig: httpInstagram(env.apiVersion()), fb: httpFacebook(env.apiVersion()), igfb: httpInstagramFb(env.apiVersion()), ai: httpOpenRouter({ appUrl: env.publicUrl() }), encKey: await secrets.tokenEncKey(), log }
+  return { db: await getDb(), ig: httpInstagram(env.apiVersion()), fb: httpFacebook(env.apiVersion()), igfb: httpInstagramFb(env.apiVersion()), wa: httpWhatsApp(env.apiVersion()), ai: httpOpenRouter({ appUrl: env.publicUrl() }), encKey: await secrets.tokenEncKey(), log }
 }
 
 async function refreshTokens() {
@@ -64,7 +66,7 @@ export function bootstrap(): Promise<void> {
 /** A full cycle. Slow tasks only when asked for. */
 export async function runCycle(opts: { expire?: boolean; refresh?: boolean } = {}) {
   const d = await deps()
-  const processed = await processPending(d)
+  const processed = (await processPending(d)) + (await processWhatsApp(d))
   await resumeDueRuns(d)
   // the AI writes once more to people who stopped answering, before the 24 h window closes
   await runFollowups(d)

@@ -132,7 +132,7 @@ async function Channels() {
   ])
   const t = all.conectar
   const f = all.facebook
-  const ig = accounts.filter((a) => a.platform !== "facebook")
+  const ig = accounts.filter((a) => a.platform === "instagram")
   const pages = accounts.filter((a) => a.platform === "facebook")
   return (
     <section aria-labelledby="canales" className="grid gap-3">
@@ -263,7 +263,7 @@ async function Guide() {
   const minutes = (n: number) => (n === 1 ? t.min1 : fmt(t.minN, { n }))
   const url = env.publicUrl()
   const isPublic = url.startsWith("https://")
-  const connected = accounts.some((a) => a.platform !== "facebook")
+  const connected = accounts.some((a) => a.platform === "instagram")
   const tested = summary.comments > 0
 
   const steps: Step[] = [

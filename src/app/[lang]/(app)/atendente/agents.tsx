@@ -25,10 +25,10 @@ import { fmt } from "@/lib/i18n/locale"
 import { cn } from "@/lib/utils"
 import { assignAccount, changeAgentName, newAgent, removeAgent } from "./actions"
 
-export type AccountView = { id: string; username: string; platform: "instagram" | "facebook"; agentId: string | null }
+export type AccountView = { id: string; username: string; platform: "instagram" | "facebook" | "whatsapp"; agentId: string | null }
 export type AgentView = { id: string; name: string; enabled: boolean; accounts: AccountView[] }
 
-const handle = (a: Pick<AccountView, "username" | "platform">) => (a.platform === "facebook" ? a.username : `@${a.username}`)
+const handle = (a: Pick<AccountView, "username" | "platform">) => (a.platform === "facebook" || a.platform === "whatsapp" ? a.username : `@${a.username}`)
 const selectCls =
   "h-8 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
 
