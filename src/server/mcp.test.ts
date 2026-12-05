@@ -58,3 +58,17 @@ describe("MCP connector over the Coordinator API", () => {
     expect((await handleMcp(deps, readKey, { id: 1, method: "x" }, "t")).status).toBe(400)
   })
 })
+
+describe("named tools for the newer Coordinator endpoints", () => {
+  const tool = (n: string) => MCP_TOOLS.find((t) => t.name === n)!
+  it("maps each one to its API request, with the id in the path and the rest in the body", () => {
+    expect(tool("plugchat_inbox_state").request({ contactId: "c1", status: "closed" })).toEqual({ method: "POST", path: "inbox/c1/state", body: { status: "closed" } })
+    expect(tool("plugchat_contact_field").request({ contactId: "c1", key: "k", value: "v", confirmedByOwner: true }).path).toBe("contacts/c1/field")
+    expect(tool("plugchat_funnel_stage").request({ method: "DELETE", stageId: "s1", confirmedByOwner: true })).toEqual({ method: "DELETE", path: "crm/stages", body: { stageId: "s1", confirmedByOwner: true } })
+    expect(tool("plugchat_catalog_change").request({ kind: "tags", method: "PATCH", body: { name: "a" } })).toEqual({ method: "PATCH", path: "catalog/tags", body: { name: "a" } })
+    expect(tool("plugchat_automation_delete").request({ automationId: "a1", confirmedByOwner: true })).toEqual({ method: "DELETE", path: "automations/a1", body: { confirmedByOwner: true } })
+    expect(tool("plugchat_report_weekly").request({ date: "2026-12-05" }).path).toBe("report/weekly")
+    expect(["plugchat_inbox_state", "plugchat_knowledge_draft", "plugchat_card_value"].every((n) => !tool(n).readOnly)).toBe(true)
+    expect(["plugchat_catalog", "plugchat_report_monthly"].every((n) => tool(n).readOnly)).toBe(true)
+  })
+})
