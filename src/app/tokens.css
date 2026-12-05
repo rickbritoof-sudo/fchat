@@ -1,16 +1,16 @@
 /* FChat design tokens: colors, typography, radii and shadows. The brand color is --tk-brand and the button color is --tk-accent. */
 
 :root {
-  --tk-bg: #f6f7f9;
+  --tk-bg: #f3f3f1;
   --tk-surface: #ffffff;
-  --tk-subtle: #f1f3f5;
-  --tk-border: #e3e6ea;
+  --tk-subtle: #ecece8;
+  --tk-border: #e6e6e2;
   --tk-border-input: #7d8590;
-  --tk-text: #14171c;
-  --tk-text-muted: #56606b;
-  --tk-accent: #3d5bf5;
+  --tk-text: #0b1020;
+  --tk-text-muted: #5b6270;
+  --tk-accent: #0b1020;
   --tk-on-accent: #ffffff;
-  --tk-accent-hover: #2f49d6;
+  --tk-accent-hover: #222a42;
   --tk-brand: #3d5bf5;
   --tk-brand-subtle: #eceffe;
   --tk-on-brand-subtle: #2a3fb5;
@@ -31,14 +31,16 @@
   --tk-bubble-out: #2563eb;
   --tk-on-bubble: #ffffff;
   --tk-font-sans: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  --tk-font-heading: Manrope, Inter, system-ui, sans-serif;
+  --tk-font-accent: "Instrument Serif", Georgia, serif;
   --tk-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --tk-radius-sm: 6px;
-  --tk-radius-md: 8px;
-  --tk-radius-lg: 12px;
+  --tk-radius-sm: 8px;
+  --tk-radius-md: 12px;
+  --tk-radius-lg: 20px;
   --tk-radius-phone: 36px;
   --tk-radius-pill: 999px;
   --radius: var(--tk-radius-md);
-  --tk-shadow-card: 0 1px 2px rgba(16,24,40,.05);
+  --tk-shadow-card: 0 1px 2px rgba(11,16,32,.04), 0 8px 24px rgba(11,16,32,.05);
   --tk-shadow-pop: 0 12px 32px rgba(16,24,40,.16);
   --tk-shadow-phone: 0 24px 48px rgba(16,24,40,.22);
   --tk-motion-fast: 120ms;
@@ -100,7 +102,8 @@
   --color-on-bubble: var(--tk-on-bubble);
   --font-sans: var(--tk-font-sans);
   --font-mono: var(--tk-font-mono);
-  --font-heading: var(--tk-font-sans);
+  --font-heading: var(--tk-font-heading);
+  --font-accent: var(--tk-font-accent);
   --text-xs: 0.75rem;
   --text-xs--line-height: 1rem;
   --text-xs--font-weight: 500;
