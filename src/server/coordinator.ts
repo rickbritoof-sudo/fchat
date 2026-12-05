@@ -30,7 +30,7 @@ import { replyCommentApi, sendDmApi } from "./coordinator-send"
 import { publisherFor as realPublisher, type InstagramPublisher } from "./instagram-publish"
 import { publishNow } from "./posts-publish"
 import type { FacebookPublisher } from "./facebook-publish"
-import { accountPostRead, accountPostsRead, approvePostApi, cancelScheduleApi, createPostApi, schedulePostApi, deletePostApi, switchesPatchApi, switchesRead, threadsRepliesRead } from "./coordinator-posts"
+import { accountPostRead, accountPostsRead, approvePostApi, cancelScheduleApi, createPostApi, schedulePostApi, deletePostApi, switchesPatchApi, switchesRead, threadsRepliesRead, threadsTriggersRead, threadsTriggerWrite } from "./coordinator-posts"
 import { activityRead, contactTimelineRead, pipelineRead } from "./coordinator-crm"
 import { flowActivateApi, flowReadApi, flowSaveApi } from "./coordinator-flow"
 import { changeTagsApi, moveCardApi } from "./coordinator-crm-write"
@@ -192,6 +192,17 @@ async function dispatch(deps: CoordinatorDeps, req: CoordinatorRequest): Promise
   if (get && a === "accounts" && b && c === "posts" && req.path.length === 3) return accountPostsRead(db, userId, b, req.query)
   if (get && a === "accounts" && b && c === "posts" && req.path.length === 4) return accountPostRead(db, userId, b, req.path[3])
   if (get && a === "accounts" && b && c === "threads" && req.path[3] === "replies" && req.path.length === 4) return threadsRepliesRead(db, userId, b, req.query)
+  if (a === "accounts" && b && c === "threads" && req.path[3] === "triggers") {
+    const tid = req.path[4]
+    const act = req.path[5]
+    if (get && req.path.length === 4) return threadsTriggersRead(db, userId, b)
+    if (get && req.path.length === 5) return threadsTriggersRead(db, userId, b, tid)
+    if (post && req.path.length === 4) return threadsTriggerWrite(db, actor, b, "create", undefined, req.body)
+    if (req.method === "PATCH" && req.path.length === 5) return threadsTriggerWrite(db, actor, b, "update", tid, req.body)
+    if (post && req.path.length === 6 && act === "approve") return threadsTriggerWrite(db, actor, b, "approve", tid, req.body)
+    if (post && req.path.length === 6 && act === "disable") return threadsTriggerWrite(db, actor, b, "disable", tid, req.body)
+    if (req.method === "DELETE" && req.path.length === 5) return threadsTriggerWrite(db, actor, b, "delete", tid, req.body)
+  }
   if (get && a === "accounts" && b && c === "switches" && req.path.length === 3) return switchesRead(db, userId, b)
   if (req.method === "PATCH" && a === "accounts" && b && c === "switches" && req.path.length === 3) return switchesPatchApi(db, actor, b, req.body)
   if (post && a === "accounts" && b && c === "posts" && req.path.length === 3) return createPostApi(db, actor, b, req.body, deps.now?.())
