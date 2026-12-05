@@ -48,7 +48,7 @@ export function rawEdges(g: Graph): Omit<FlowEdge, "loop" | "id">[] {
       add(n.no, "no")
       continue
     }
-    if (n.type === "collect") {
+    if (n.type === "collect" || n.type === "actions") {
       add(n.next, "next")
       continue
     }

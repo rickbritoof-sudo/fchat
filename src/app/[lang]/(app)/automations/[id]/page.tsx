@@ -92,6 +92,8 @@ async function Detail({ params }: { params: PageProps<"/[lang]/automations/[id]"
               nodeNames: NODE_LABEL,
               buttonTeam: t.flowTeam,
               fields: { name: t.flowName, phone: t.flowPhone, email: t.flowEmail },
+              actions: all.flow.actions,
+              actionKinds: { add_tag: all.flow.actionAddTag, remove_tag: all.flow.actionRemoveTag, set_field: all.flow.actionSetField, move_stage: all.flow.actionMoveStage },
               conditionKinds: { has_field: t.condHasField, has_tag: t.condHasTag, origin: t.condOrigin, office_hours: t.condHours },
               channels: {
                 instagram_comment: t.chInstagramComment,

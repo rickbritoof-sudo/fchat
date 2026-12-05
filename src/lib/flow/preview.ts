@@ -34,7 +34,7 @@ function pathTo(g: Graph, from: string, to: string): string[] | null {
 /** The ways out of a step, in the order the preview prefers them: reply buttons, "yes", "next", then the rest. */
 function exitsInOrder(n: GraphNode): string[] {
   if (n.type === "check_follow" || n.type === "condition") return [n.yes, n.no]
-  if (n.type === "collect") return [n.next]
+  if (n.type === "collect" || n.type === "actions") return [n.next]
   const taps = [
     ...(n.buttons ?? []).flatMap((b) => (b.type === "postback" && b.next ? [b.next] : [])),
     ...(n.quick_replies ?? []).flatMap((q) => (q.next ? [q.next] : [])),

@@ -4,7 +4,7 @@
 
 import { LIMITS } from "@/lib/message"
 import { LEAD_FIELDS, type LeadField } from "@/lib/wizard"
-import { CONDITION_KINDS, ORIGIN_CHANNELS, type Condition, type Graph, type GraphButton, type GraphNode, type NodePos } from "./graph"
+import { ACTION_KINDS, CONDITION_KINDS, MAX_ACTIONS, ORIGIN_CHANNELS, type Condition, type FlowAction, type Graph, type GraphButton, type GraphNode, type NodePos } from "./graph"
 
 export const MAX_NODES = 60
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "")
@@ -40,6 +40,15 @@ function condition(v: unknown): Condition {
   }
 }
 
+function action(v: unknown): FlowAction | null {
+  const a = rec(v)
+  const kind = ACTION_KINDS.find((k) => k === a.kind)
+  if (kind === "add_tag" || kind === "remove_tag") return { kind, tag: str(a.tag, 60) }
+  if (kind === "set_field") return { kind, field: str(a.field, 40).replace(/[^\w]/g, ""), value: str(a.value, 200) }
+  if (kind === "move_stage") return { kind, stage: str(a.stage, 40) }
+  return null
+}
+
 function button(v: unknown): GraphButton | null {
   const b = rec(v)
   const base = { id: id(b.id), title: str(b.title, LIMITS.buttonTitle) }
@@ -70,6 +79,16 @@ export function cleanGraph(raw: unknown): Graph | null {
         condition: condition(n.condition),
         yes: str(n.yes, 60),
         no: str(n.no, 60),
+      })
+    else if (n.type === "actions")
+      nodes.push({
+        ...base,
+        type: "actions",
+        items: arr(n.items)
+          .map(action)
+          .filter((a): a is FlowAction => !!a)
+          .slice(0, MAX_ACTIONS),
+        next: str(n.next, 60),
       })
     else if (n.type === "collect") {
       const labels = rec(n.labels)

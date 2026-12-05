@@ -3,10 +3,10 @@
 // Pure: no database, no React.
 
 import { LIMITS, isValidUrl } from "@/lib/message"
-import { CONDITION_KINDS, END_NODE, ORIGIN_CHANNELS, type Condition, type Graph } from "./graph"
+import { ACTION_KINDS, CONDITION_KINDS, END_NODE, MAX_ACTIONS, ORIGIN_CHANNELS, type Condition, type FlowAction, type Graph } from "./graph"
 
 export type GraphIssue = {
-  code: "no_start" | "empty" | "duplicate_id" | "missing_target" | "loop_without_wait" | "bad_condition" | "unreachable" | "empty_text" | "bad_button"
+  code: "no_start" | "empty" | "duplicate_id" | "missing_target" | "loop_without_wait" | "bad_condition" | "bad_action" | "unreachable" | "empty_text" | "bad_button"
   node?: string
   /** unreachable is only a warning: the node is never used but does no harm */
   level: "error" | "warning"
@@ -27,10 +27,17 @@ export function conditionProblem(c: Condition): string | null {
   return "kind"
 }
 
+export function actionProblem(a: FlowAction): string | null {
+  if (!a || !ACTION_KINDS.includes(a.kind)) return "kind"
+  if (a.kind === "add_tag" || a.kind === "remove_tag") return a.tag?.trim() ? null : "tag"
+  if (a.kind === "set_field") return a.field?.trim() && a.value?.trim() ? null : "field"
+  return a.stage?.trim() ? null : "stage"
+}
+
 /** Where each node can go next, ids as written (END_NODE included). */
 export function targetsOf(n: Graph["nodes"][number]): string[] {
   if (n.type === "check_follow" || n.type === "condition") return [n.yes, n.no]
-  if (n.type === "collect") return [n.next]
+  if (n.type === "collect" || n.type === "actions") return [n.next]
   const out: (string | undefined)[] = [n.next, n.on_max]
   for (const b of n.buttons ?? []) if (b.type === "postback") out.push(b.next)
   for (const q of n.quick_replies ?? []) out.push(q.next)
@@ -65,6 +72,10 @@ export function validateGraph(g: Graph): GraphIssue[] {
           detail: p,
         })
     }
+    if (n.type === "actions") {
+      const p = !n.items?.length || n.items.length > MAX_ACTIONS ? "count" : n.items.map(actionProblem).find(Boolean)
+      if (p) issues.push({ code: "bad_action", node: n.id, level: "error", detail: p })
+    }
     if (n.type === "send_message") {
       for (const b of n.buttons ?? []) {
         if (!b.title.trim())
@@ -97,7 +108,7 @@ export function validateGraph(g: Graph): GraphIssue[] {
   const byId = new Map(g.nodes.map((n) => [n.id, n]))
   const instant = (id: string) => {
     const n = byId.get(id)
-    return n?.type === "check_follow" || n?.type === "condition"
+    return n?.type === "check_follow" || n?.type === "condition" || n?.type === "actions"
   }
   const state = new Map<string, 1 | 2>()
   const visit = (id: string): boolean => {

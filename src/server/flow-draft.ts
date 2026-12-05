@@ -8,6 +8,8 @@ import { cleanGraph } from "./engine/clean"
 import type { Graph } from "./engine/graph"
 import { hasErrors, validateGraph, type GraphIssue } from "./engine/validate"
 import { publishGraph } from "./automations"
+import { accountFields } from "./ai/contact-data"
+import { ensurePipeline } from "./crm"
 import { defaultWizard, validateWizard, type Wizard } from "@/lib/wizard"
 import type { Locale } from "@/lib/i18n/locale"
 import { getMessages } from "@/lib/i18n"
@@ -23,6 +25,8 @@ export type FlowLoad = {
   /** the editor has unsaved-to-live changes: draft_graph exists */
   hasDraft: boolean
   trigger: { scope: string; words: string[] }
+  /** What the "Actions" step can pick from: this account's tags, fields and funnel stages. */
+  catalog: { tags: string[]; fields: { key: string; label: string; type: string; options: string[] | null }[]; stages: string[] }
 }
 
 type Row = {
@@ -70,6 +74,11 @@ export async function loadFlow(db: Db, userId: string, id: string, locale: Local
   // no draft yet: start from what is live, or from what the form would build
   const graph = a.draft_graph ?? a.live_graph ?? compileWizard(w.opening?.text !== undefined ? w : defaultWizard(a.ig_account_id), locale).graph
   const t = compileWizard(w, locale).trigger
+  const [tags, fields, pipeline] = await Promise.all([
+    db.query<{ name: string }>(`select name from tags where ig_account_id = $1 order by name limit 200`, [a.ig_account_id]),
+    accountFields(db, a.ig_account_id),
+    ensurePipeline(db, a.ig_account_id),
+  ])
   return {
     id: a.id,
     name: a.name,
@@ -80,6 +89,11 @@ export async function loadFlow(db: Db, userId: string, id: string, locale: Local
     graph,
     hasDraft: !!a.draft_graph,
     trigger: { scope: t.post_scope, words: t.keywords_include },
+    catalog: {
+      tags: tags.map((x) => x.name),
+      fields: fields.map((x) => ({ key: x.key, label: x.label, type: x.type, options: x.options ?? null })),
+      stages: pipeline.stages.filter((s) => s.kind !== "lost").map((s) => s.name),
+    },
   }
 }
 

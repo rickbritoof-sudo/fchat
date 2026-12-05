@@ -5,7 +5,7 @@ import { END_NODE, type Condition, type Graph, type GraphButton, type GraphNode,
 import { MAX_NODES } from "@/server/engine/clean"
 import { END_ID, TRIGGER_ID } from "./layout"
 
-export type NewKind = "send_message" | "condition" | "check_follow" | "collect"
+export type NewKind = "send_message" | "condition" | "check_follow" | "collect" | "actions"
 
 /** Every exit of a node: where it is drawn from and where it points (null = not connected). */
 export type Exit = { handle: string; label?: string; to: string | null }
@@ -16,7 +16,7 @@ export function exitsOf(n: GraphNode): Exit[] {
       { handle: "yes", to: n.yes || null },
       { handle: "no", to: n.no || null },
     ]
-  if (n.type === "collect") return [{ handle: "next", to: n.next || null }]
+  if (n.type === "collect" || n.type === "actions") return [{ handle: "next", to: n.next || null }]
   const out: Exit[] = []
   for (const b of n.buttons ?? []) if (b.type === "postback") out.push({ handle: `btn:${b.id}`, label: b.title, to: b.next ?? null })
   for (const q of n.quick_replies ?? []) out.push({ handle: `q:${q.id}`, label: q.title, to: q.next ?? null })
@@ -83,6 +83,7 @@ export function addNode(g: Graph, kind: NewKind, pos: { x: number; y: number }):
       yes: "",
       no: "",
     }
+  else if (kind === "actions") node = { ...base, id: uid(g, "act"), type: "actions", items: [{ kind: "add_tag", tag: "" }], next: "" }
   else if (kind === "collect")
     node = {
       ...base,
@@ -101,7 +102,7 @@ export function addNode(g: Graph, kind: NewKind, pos: { x: number; y: number }):
 
 const retarget = (n: GraphNode, fn: (to: string) => string | undefined): GraphNode => {
   if (n.type === "check_follow" || n.type === "condition") return { ...n, yes: fn(n.yes) ?? "", no: fn(n.no) ?? "" }
-  if (n.type === "collect") return { ...n, next: fn(n.next) ?? "" }
+  if (n.type === "collect" || n.type === "actions") return { ...n, next: fn(n.next) ?? "" }
   return {
     ...n,
     next: n.next ? fn(n.next) : undefined,
@@ -130,7 +131,7 @@ export function connect(g: Graph, from: string, handle: string, to: string): Gra
     nodes: g.nodes.map((n) => {
       if (n.id !== from) return n
       if (n.type === "check_follow" || n.type === "condition") return handle === "yes" ? { ...n, yes: target } : handle === "no" ? { ...n, no: target } : n
-      if (n.type === "collect") return { ...n, next: target }
+      if (n.type === "collect" || n.type === "actions") return { ...n, next: target }
       if (handle === "next") return { ...n, next: target }
       if (handle === "limit") return { ...n, on_max: target }
       if (handle.startsWith("btn:"))
@@ -155,7 +156,7 @@ export function disconnect(g: Graph, from: string, handle: string): Graph {
     nodes: g.nodes.map((n) => {
       if (n.id !== from) return n
       if (n.type === "check_follow" || n.type === "condition") return handle === "yes" ? { ...n, yes: "" } : handle === "no" ? { ...n, no: "" } : n
-      if (n.type === "collect") return { ...n, next: "" }
+      if (n.type === "collect" || n.type === "actions") return { ...n, next: "" }
       if (handle === "next") return { ...n, next: undefined }
       if (handle === "limit") return { ...n, on_max: undefined }
       if (handle.startsWith("btn:"))

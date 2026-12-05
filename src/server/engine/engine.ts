@@ -21,6 +21,7 @@ import { seedDefaultFields } from "../ai/contact-data"
 import type { LeadField } from "@/lib/wizard"
 import { LEAD_FIELD_KEY, parseLead, type Lead } from "./lead"
 import { evaluateCondition } from "./conditions"
+import { runActions } from "./actions"
 import {
   type Graph,
   type SendMessageNode,
@@ -482,6 +483,12 @@ async function advance(ctx: Ctx, startId: string, expectedNode: string | null) {
 
     if (node.type === "condition") {
       id = (await evaluateCondition(ctx.db, node.condition, ctx.account, ctx.contact.id)) ? node.yes : node.no
+      continue
+    }
+
+    if (node.type === "actions") {
+      await runActions(db, ctx.account, ctx.contact.id, node.items)
+      id = node.next
       continue
     }
 
