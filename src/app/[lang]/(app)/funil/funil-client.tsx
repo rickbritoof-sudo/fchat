@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { useT } from "@/components/i18n"
+import { ContactAvatar, type AvatarChannel } from "@/components/mc/contact-avatar"
 import { cn } from "@/lib/utils"
 import type { Stage } from "@/server/crm"
 import { createStage, moveCard, removeStage, renameStage, reorderStage, saveCardValue, setStageHumanOnly, type Result } from "./actions"
@@ -16,6 +17,8 @@ export type BoardCard = {
   id: string
   stageId: string
   contactId: string
+  photo: string | null
+  channel: AvatarChannel
   name: string
   origin: string | null
   keyword: string | null
@@ -91,9 +94,12 @@ function Card({ card, stages }: { card: BoardCard; stages: Stage[] }) {
   return (
     <article className="grid gap-2 rounded-2xl bg-card p-4 text-sm shadow-card">
       <div className="flex items-start justify-between gap-2">
-        <Link href={`/inbox?c=${card.contactId}`} className="truncate font-medium hover:underline" title={t.crm.openChat}>
-          {card.name}
-        </Link>
+        <div className="flex min-w-0 items-center gap-2">
+          <ContactAvatar name={card.name} src={card.photo} channel={card.channel} size="sm" />
+          <Link href={`/inbox?c=${card.contactId}`} className="truncate font-medium hover:underline" title={t.crm.openChat}>
+            {card.name}
+          </Link>
+        </div>
         {card.humanMode && <UserRoundIcon className="size-4 shrink-0 text-warning" aria-label={t.crm.humanOnly} />}
       </div>
       {(card.origin || card.keyword) && (

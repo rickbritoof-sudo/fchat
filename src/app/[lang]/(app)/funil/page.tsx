@@ -34,6 +34,8 @@ async function Funnel({ searchParams }: { searchParams: Promise<Params> }) {
     id: d.id,
     stageId: d.stage_id,
     contactId: d.contact_id,
+    photo: d.profile_pic_url,
+    channel: d.platform === "facebook" || d.platform === "whatsapp" ? d.platform : "instagram",
     name: d.name || (d.username ? `@${d.username}` : `ID ${d.igsid}`),
     origin: d.source_channel && isSourceChannel(d.source_channel) ? t.contacts[`origin_${d.source_channel}`] : null,
     keyword: d.source_keyword,
