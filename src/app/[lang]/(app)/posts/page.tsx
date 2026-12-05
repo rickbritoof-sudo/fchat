@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { Suspense } from "react"
-import { ImageIcon, MessageCircleIcon, UsersIcon } from "lucide-react"
+import { BookmarkIcon, EyeIcon, HeartIcon, ImageIcon, MessageCircleIcon, RadioIcon, SendIcon, UsersIcon } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Banner, EmptyState } from "@/components/mc/feedback"
 import { Page, PageHeader } from "@/components/mc/page-header"
@@ -145,7 +145,17 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
             <EmptyState icon={ImageIcon} illustration="person" title={t.posts.tabFeed} description={t.posts.feedEmpty} />
           ) : (
             <>
-              <p className="text-sm text-muted-foreground">{t.posts.feedHint}</p>
+              <p className="text-sm text-muted-foreground">
+                {t.posts.feedHint}
+                {t.posts.feedMetricsHint}
+              </p>
+              {feed.items.some((i) => i.metricsProblem === "permission") && (
+                <Banner tone="warning" title={t.posts.feedMetricsPermission}>
+                  <Link href="/conectar" className="underline">
+                    {t.posts.feedReconnect}
+                  </Link>
+                </Banner>
+              )}
               <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
                 {feed.items.map((it) => (
                   <li key={it.id} className="grid content-start gap-2 rounded-2xl bg-card p-2 shadow-card">
@@ -159,6 +169,35 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
                     <div className="grid gap-1.5 px-1 pb-1">
                       <p className="line-clamp-2 text-sm font-medium">{it.caption || t.posts.feedNoCaption}</p>
                       <p className="text-xs text-muted-foreground">{new Date(it.timestamp).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</p>
+                      {it.metrics && (
+                        <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
+                          {[
+                            [EyeIcon, t.posts.feedViews, it.metrics.views],
+                            [RadioIcon, t.posts.feedReach, it.metrics.reach],
+                            [HeartIcon, t.posts.feedLikes, it.metrics.likes],
+                            [MessageCircleIcon, t.posts.feedMetaComments, it.metrics.comments],
+                            [BookmarkIcon, t.posts.feedSaves, it.metrics.saves],
+                            [SendIcon, t.posts.feedShares, it.metrics.shares],
+                          ]
+                            .filter((m) => m[2] !== null)
+                            .map(([Icon, label, n]) => {
+                              const I = Icon as typeof EyeIcon
+                              return (
+                                <span key={label as string} className="inline-flex items-center gap-1 font-medium" title={label as string}>
+                                  <I className="size-3.5" aria-hidden /> {(n as number).toLocaleString("pt-BR")}
+                                </span>
+                              )
+                            })}
+                          {it.metrics.avgWatchSeconds !== null && (
+                            <span className="text-muted-foreground" title={t.posts.feedWatch}>
+                              ⏱ {it.metrics.avgWatchSeconds}s
+                            </span>
+                          )}
+                        </p>
+                      )}
+                      {it.metricsProblem === "unavailable" && it.metrics?.views == null && (
+                        <p className="text-xs text-muted-foreground">{t.posts.feedMetricsUnavailable}</p>
+                      )}
                       <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
                         <span className="inline-flex items-center gap-1" title={t.posts.feedComments}>
                           <MessageCircleIcon className="size-3.5" aria-hidden /> {it.stat.comments}

@@ -9,7 +9,7 @@
 // - A commenter's id is not their Messenger id. The private reply goes to the
 //   comment_id; the Messenger id arrives with the first tap or message.
 
-import { IgError, type IgMediaItem, type InstagramClient } from "./instagram"
+import { IgError, type IgMediaItem, type InstagramClient, type PostMetrics } from "./instagram"
 
 export type FbPage = { id: string; name: string; access_token: string; picture?: { data?: { url?: string } } }
 
@@ -20,6 +20,7 @@ export const FB_SCOPES = [
   "pages_manage_engagement",
   "pages_messaging",
   "pages_manage_posts", // publish posts, photos, videos and Reels on the Page
+  "read_insights", // views and reach of each Page post
 ]
 
 export const FB_WEBHOOK_FIELDS = ["feed", "messages", "messaging_postbacks", "message_echoes"]
@@ -75,10 +76,19 @@ export function httpFacebook(apiVersion: string, fetchImpl: typeof fetch = fetch
     },
     listMedia: async (token, pageId, after) => {
       const r = await call<{
-        data: { id: string; message?: string; full_picture?: string; permalink_url?: string; created_time: string }[]
+        data: {
+          id: string
+          message?: string
+          full_picture?: string
+          permalink_url?: string
+          created_time: string
+          reactions?: { summary?: { total_count?: number } }
+          comments?: { summary?: { total_count?: number } }
+          shares?: { count?: number }
+        }[]
         paging?: { cursors?: { after?: string }; next?: string }
       }>(token, "GET", `${pageId}/posts`, {
-        fields: "id,message,full_picture,permalink_url,created_time",
+        fields: "id,message,full_picture,permalink_url,created_time,reactions.summary(total_count).limit(0),comments.summary(true).limit(0),shares",
         limit: "24",
         ...(after ? { after } : {}),
       })
@@ -90,8 +100,30 @@ export function httpFacebook(apiVersion: string, fetchImpl: typeof fetch = fetch
         media_url: p.full_picture,
         permalink: p.permalink_url,
         timestamp: p.created_time,
+        like_count: p.reactions?.summary?.total_count,
+        comments_count: p.comments?.summary?.total_count,
+        shares_count: p.shares?.count ?? 0,
       }))
       return { data, after: r.paging?.next ? r.paging.cursors?.after : undefined }
+    },
+    // Page post insights (needs read_insights): post_media_view = views, post_total_media_view_unique = reach.
+    mediaInsights: async (token, item): Promise<PostMetrics> => {
+      const r = await call<{ data?: { name: string; values?: { value?: number }[] }[] }>(token, "GET", `${item.id}/insights`, {
+        metric: "post_media_view,post_total_media_view_unique",
+      })
+      const v = (name: string) => {
+        const n = r.data?.find((x) => x.name === name)?.values?.[0]?.value
+        return typeof n === "number" ? n : null
+      }
+      return {
+        views: v("post_media_view"),
+        reach: v("post_total_media_view_unique"),
+        likes: item.like_count ?? null,
+        comments: item.comments_count ?? null,
+        shares: item.shares_count ?? null,
+        saves: null,
+        avgWatchSeconds: null,
+      }
     },
     getMe: async (token) => {
       const r = await call<{ id: string; name: string; picture?: { data?: { url?: string } } }>(token, "GET", "me", {

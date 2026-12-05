@@ -5,7 +5,8 @@ import type { Db } from "./db"
 import { decrypt } from "./crypto"
 import { secrets } from "./config"
 import { clientFor } from "./channels"
-import { IgError } from "./instagram"
+import { IgError, type IgMediaItem, type PostMetrics } from "./instagram"
+import { loadMetrics, type MetricsProblem } from "./post-insights"
 import { postStats, type PostStat } from "./post-stats"
 
 export type FeedItem = {
@@ -16,9 +17,12 @@ export type FeedItem = {
   timestamp: string
   permalink: string | null
   stat: PostStat
+  /** What Meta says (views, reach, likes...). null only when nothing at all could be read. */
+  metrics: PostMetrics | null
+  metricsProblem?: MetricsProblem
 }
 
-const cache = new Map<string, { at: number; value: { items: Omit<FeedItem, "stat">[]; after?: string } }>()
+const cache = new Map<string, { at: number; value: { items: Omit<FeedItem, "stat" | "metrics" | "metricsProblem">[]; after?: string; metrics: Record<string, { metrics: PostMetrics | null; problem?: MetricsProblem }> } }>()
 const TTL = 5 * 60_000
 
 export async function loadFeed(db: Db, userId: string, accountId: string, after?: string): Promise<{ ok: true; items: FeedItem[]; after?: string } | { ok: false; error: string }> {
@@ -31,7 +35,11 @@ export async function loadFeed(db: Db, userId: string, accountId: string, after?
   let page = cache.get(key)
   if (!page || Date.now() - page.at > TTL) {
     try {
-      const r = await clientFor(acc.platform).listMedia(decrypt(acc.access_token_enc, await secrets.tokenEncKey()), acc.ig_user_id, after)
+      const client = clientFor(acc.platform)
+      const token = decrypt(acc.access_token_enc, await secrets.tokenEncKey())
+      const r = await client.listMedia(token, acc.ig_user_id, after)
+      const shown: IgMediaItem[] = r.data.filter((m) => m.media_product_type !== "STORY" && m.media_product_type !== "AD")
+      const metrics = await loadMetrics(client, token, shown)
       page = {
         at: Date.now(),
         value: {
@@ -46,6 +54,7 @@ export async function loadFeed(db: Db, userId: string, accountId: string, after?
               permalink: m.permalink ?? null,
             })),
           after: r.after,
+          metrics,
         },
       }
       cache.set(key, page)
@@ -54,5 +63,9 @@ export async function loadFeed(db: Db, userId: string, accountId: string, after?
     }
   }
   const stats = await postStats(db, accountId, page.value.items.map((i) => i.id))
-  return { ok: true, items: page.value.items.map((i) => ({ ...i, stat: stats[i.id] })), after: page.value.after }
+  return {
+    ok: true,
+    items: page.value.items.map((i) => ({ ...i, stat: stats[i.id], metrics: page.value.metrics[i.id]?.metrics ?? null, metricsProblem: page.value.metrics[i.id]?.problem })),
+    after: page.value.after,
+  }
 }

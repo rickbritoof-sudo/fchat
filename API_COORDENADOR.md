@@ -160,7 +160,8 @@ Nunca sai token da Meta nem chave.
 (o mesmo conteúdo que o assistente do painel edita).
 
 ### `GET /posts?accountId=&after=`
-Lido na Meta na hora: `{ accountId, posts: [{ id, url, caption, kind: post|reel|carousel, timestamp }], after }`. Stories e anúncios ficam de fora.
+Lido na Meta na hora: `{ accountId, posts: [{ id, url, caption, kind: post|reel|carousel, timestamp, metrics, metricsProblem }], after }`. Stories e anúncios ficam de fora.
+`metrics` vem das estatísticas da Meta: `{ views, reach, likes, comments, shares, saves, avgWatchSeconds }` (cada um `null` quando a Meta não tem o número para aquele tipo de post; `saves` só no Instagram; `avgWatchSeconds` só em Reels). `metricsProblem`: `null`, `"permission"` (a conta foi conectada sem a permissão de estatísticas: reconectar) ou `"unavailable"` (a Meta não devolve estatísticas daquele post). Curtidas e comentários vêm do próprio post e funcionam mesmo sem a permissão de estatísticas.
 
 ### `GET /contacts?accountId=&source=&stageId=&q=&limit=`
 `{ accountId, contacts: [{ id, accountId, username, name, phoneE164, origin: { channel, postId, keyword, intent, firstMessageAt }, deal: { id, stageId, stage, status, valueCents } | null, aiMode, aiSummary, tags, lastMessageAt, createdAt }] }`.
