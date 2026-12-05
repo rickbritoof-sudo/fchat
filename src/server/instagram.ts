@@ -47,6 +47,8 @@ export class IgError extends Error {
 export interface InstagramClient {
   sendMessage(token: string, igUserId: string, recipient: IgRecipient, message: IgMessage): Promise<{ message_id: string }>
   replyToComment(token: string, commentId: string, text: string): Promise<{ id: string }>
+  /** Likes a public comment as the account. Only Facebook Pages offer it; the others leave it out. */
+  likeComment?(token: string, commentId: string): Promise<void>
   getProfile(token: string, igsid: string): Promise<IgProfile>
   getMedia(token: string, mediaId: string): Promise<{ id: string; timestamp: string; caption?: string }>
   listMedia(token: string, igUserId: string, after?: string): Promise<{ data: IgMediaItem[]; after?: string }>

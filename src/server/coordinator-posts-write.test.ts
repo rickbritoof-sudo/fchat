@@ -113,8 +113,8 @@ describe("posts panel, phase 2 (draft, approval, switches)", () => {
 
   it("switches: defaults are never assumed (posts and publishing off), changing needs the owner's yes", async () => {
     const r = b(await call("GET", `/accounts/${accA}/switches`))
-    expect(r.switches).toEqual({ automation: true, posts: false, ads: true, publishing: false })
-    expect(r.explicit).toEqual({ automation: false, posts: false, ads: false, publishing: false })
+    expect(r.switches).toEqual({ automation: true, posts: false, ads: true, publishing: false, like_comments: false })
+    expect(r.explicit).toEqual({ automation: false, posts: false, ads: false, publishing: false, like_comments: false })
     expect((await call("PATCH", `/accounts/${accA}/switches`, { module: "posts", enabled: true })).status).toBe(422)
     expect((await call("PATCH", `/accounts/${accA}/switches`, { module: "bogus", enabled: true, confirmedByOwner: true })).status).toBe(422)
     const on = b(await call("PATCH", `/accounts/${accA}/switches`, { module: "posts", enabled: true, confirmedByOwner: true }))

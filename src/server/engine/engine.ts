@@ -159,6 +159,33 @@ type CommentValue = {
   parent_id?: string
 }
 
+/** At most this many likes per Page per hour: a burst of likes looks like spam to Meta. */
+export const LIKES_PER_HOUR = 60
+
+/**
+ * Likes the comment as the Page when the owner turned "like_comments" on (off by default)
+ * and the automation switch is on. Page accounts only. A failure never stops the comment.
+ */
+async function maybeLikeComment(deps: EngineDeps, account: Account, token: string, commentEventId: string, commentId: string) {
+  if (account.platform !== "facebook" || !deps.ig.likeComment) return
+  const { db } = deps
+  if (!(await isOn(db, account.id, "like_comments")) || !(await isOn(db, account.id, "automation"))) return
+  const [{ n }] = await db.query<{ n: number }>(
+    `select count(*)::int as n from comment_events where ig_account_id = $1 and liked_at > now() - interval '1 hour'`,
+    [account.id],
+  )
+  if (n >= LIKES_PER_HOUR) {
+    await db.query(`update comment_events set like_error = 'hourly cap reached' where id = $1`, [commentEventId])
+    return
+  }
+  try {
+    await deps.ig.likeComment(token, commentId)
+    await db.query(`update comment_events set liked_at = now() where id = $1`, [commentEventId])
+  } catch (e) {
+    await db.query(`update comment_events set like_error = $2 where id = $1`, [commentEventId, String(e instanceof Error ? e.message : e).slice(0, 300)])
+  }
+}
+
 async function onComment(deps: EngineDeps, account: Account, token: string, c: CommentValue) {
   const { db } = deps
   const igsid = c.from?.id
@@ -181,6 +208,8 @@ async function onComment(deps: EngineDeps, account: Account, token: string, c: C
     await queueCommentReply(db, account.id, ce.id, deps.now?.())
     return
   }
+
+  await maybeLikeComment(deps, account, token, ce.id, c.id)
 
   const trigger = await matchTrigger(deps, account, token, mediaId, c.text ?? "")
   if (!trigger) {

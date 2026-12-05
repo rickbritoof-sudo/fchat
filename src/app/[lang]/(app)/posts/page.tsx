@@ -96,7 +96,7 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
           {t.posts.noPublishPermissionHint}
         </Banner>
       )}
-      <Switches accountId={account.id} state={swState} />
+      <Switches accountId={account.id} state={swState} isPage={account.platform === "facebook"} />
       <div>
         <NewDraftForm accountId={account.id} platform={account.platform} />
       </div>

@@ -9,9 +9,9 @@ import { Textarea } from "@/components/ui/textarea"
 import { useT } from "@/components/i18n"
 import { approvePostAction, cancelScheduleAction, createDraftAction, deletePostAction, publishPostAction, schedulePostAction, setSwitchAction, type Result } from "./actions"
 
-const MODULES = ["automation", "posts", "ads", "publishing"] as const
+const MODULES = ["automation", "posts", "ads", "publishing", "like_comments"] as const
 
-export function Switches({ accountId, state }: { accountId: string; state: Record<(typeof MODULES)[number], boolean> }) {
+export function Switches({ accountId, state, isPage }: { accountId: string; state: Record<(typeof MODULES)[number], boolean>; isPage?: boolean }) {
   const { t } = useT()
   const [pending, start] = useTransition()
   return (
@@ -19,7 +19,7 @@ export function Switches({ accountId, state }: { accountId: string; state: Recor
       <h2 className="text-sm font-semibold">{t.posts.switchesTitle}</h2>
       <p className="text-xs text-muted-foreground">{t.posts.switchesHint}</p>
       <ul className="grid gap-2 sm:grid-cols-2">
-        {MODULES.map((m) => (
+        {MODULES.filter((m) => m !== "like_comments" || isPage).map((m) => (
           <li key={m} className="flex items-center justify-between gap-3 rounded-md bg-muted/50 px-3 py-2">
             <label htmlFor={`sw-${m}`} className="grid gap-0.5 text-sm">
               <span className="font-medium">{t.posts[`switch_${m}`]}</span>
