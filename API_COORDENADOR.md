@@ -492,7 +492,7 @@ Plano em fases (um PR por fase, cada uma com aprovação do dono): 1 conectar a 
 - Antes de qualquer chamada à Meta: aprovação do dono deste post, interruptores `publishing` e `posts` da conta (`422 publishing_disabled` / `posts_disabled`), permissão `threads_content_publish` (`422 missing_permission`), limite de publicação da Meta (`threads_publishing_limit`, `429 rate_limited` com `Retry-After`).
 - Falha da Meta: o post vira `failed` com o motivo e o rascunho fica; token vencido → `409 meta_login_expired`.
 - `GET /accounts` agora devolve `platform: "threads"` para essas contas.
-- Agendar em Threads ainda não existe (fase 5): `schedule` responde 422 `unsupported_platform`.
+- Agendar em Threads: ver fase 5.
 
 ### Fase 3: vídeo no Threads
 - Conta Threads agora também aceita `type: "video"` (um link público https de `.mp4` ou `.mov`; `reel` e `carousel` seguem 422). Limites da Meta (em `THREADS_LIMITS`): até 5 minutos e 1 GB.
@@ -504,6 +504,12 @@ Plano em fases (um PR por fase, cada uma com aprovação do dono): 1 conectar a 
 - `GET /accounts/{accountId}/posts/{postId}` traz `siblings` (os outros destinos do mesmo rascunho: conta, plataforma, status, erro, link) e cada post traz `groupId`. Chave read-only → 403. Excluir um rascunho não afeta os irmãos.
 - O Instagram **não** publica no Threads sozinho: o Threads só recebe post quando é listado em `destinations`. A API da Meta não oferece cross-post automático, então não existe essa opção.
 - Painel: o formulário de novo rascunho lista, com checkbox, as outras contas que têm Posts e Publicação ligados; os cartões mostram o status de cada destino irmão.
+
+### Fase 5: agendamento no Threads
+- `POST /accounts/{accountId}/posts/{postId}/schedule` (`{ scheduledAt, confirmedByOwner:true }`) e `.../cancel-schedule` agora valem para a conta Threads, com as mesmas regras do Instagram e do Facebook: precisa da aprovação do dono do post, dos interruptores `posts` e `publishing` ligados **na hora de agendar** (`422 publishing_disabled` / `posts_disabled`) e da permissão `threads_content_publish` (`422 missing_permission`). Chave read-only → 403.
+- O worker (`/api/cron`, a cada 10 min) publica o post vencido pelo mesmo `publishNow` do clique: nunca antes da hora; confere de novo aprovação e interruptores no momento do envio (desligado → continua `scheduled`, nunca `failed`, e sai quando o dono ligar); falha da Meta → até 3 tentativas, 5 min entre elas, depois `failed` com o motivo e o rascunho mantido; limite da Meta ou vídeo ainda processando não são falha.
+- Num rascunho com vários destinos, cada destino agenda e publica por conta própria: um que falha não impede o outro.
+- Com isso as fases de publicação (1 a 5) estão completas; a automação no Threads (fase 6) é um pedido à parte.
 
 ## Meta Ads — leitura e criação pausada
 

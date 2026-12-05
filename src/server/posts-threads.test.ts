@@ -224,9 +224,9 @@ describe("posts panel, Threads (text, image, video)", () => {
     expect(f.calls).toEqual([])
   })
 
-  it("scheduling Threads posts is not available yet (phase 5)", async () => {
-    const id = await approved({ type: "text", caption: "Oi" })
-    const r = await call("POST", `/accounts/${th}/posts/${id}/schedule`, { scheduledAt: "2026-12-11T12:00:00Z", confirmedByOwner: true })
+  it("scheduling an unapproved Threads post is refused (full scheduling tests live in posts-threads-schedule.test.ts)", async () => {
+    const created = await call("POST", `/accounts/${th}/posts`, { type: "text", caption: "Oi" })
+    const r = await call("POST", `/accounts/${th}/posts/${b(created).post.id}/schedule`, { scheduledAt: "2026-12-11T12:00:00Z", confirmedByOwner: true })
     expect(r.status).toBe(422)
     expect(f.calls).toEqual([])
   })

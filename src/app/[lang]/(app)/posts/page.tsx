@@ -69,7 +69,7 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
   const status = (POST_STATUSES as readonly string[]).includes(p.s ?? "") ? (p.s as PostStatus) : null
   const { posts } = await listPosts(db, user.id, account.id, { statuses: status ? [status] : undefined, limit: 50 })
   // a Page without the publishing permission is shown as such: nothing can be published or scheduled from it
-  const noPermission = account.platform === "facebook" && !canPublishToPage(account.scopes)
+  const noPermission = (account.platform === "facebook" && !canPublishToPage(account.scopes)) || (account.platform === "threads" && !canPublishToThreads(account.scopes))
   const threadsNoPermission = account.platform === "threads" && !canPublishToThreads(account.scopes)
   const sw = await getSwitches(db, account.id)
   const swState = Object.fromEntries(SWITCH_MODULES.map((m) => [m, sw[m].enabled])) as Record<(typeof SWITCH_MODULES)[number], boolean>
@@ -110,7 +110,7 @@ async function Posts({ searchParams }: { searchParams: Promise<Params> }) {
           {t.threads.title}
         </Banner>
       )}
-      {noPermission && (
+      {account.platform === "facebook" && noPermission && (
         <Banner
           tone="warning"
           title={t.posts.noPublishPermission}
