@@ -79,3 +79,73 @@ describe("skills written in the dashboard", () => {
     expect((await listVersions(db, agent, s.id)).map((v) => v.version)).toEqual([2, 1])
   })
 })
+
+describe("skill library", () => {
+  let db: Db
+  let agent: string
+  let other: string
+
+  beforeEach(async () => {
+    db = await openDb({ pgliteDir: "memory://", url: "" })
+    const [u] = await db.query<{ id: string }>(`insert into users (email, password_hash) values ('dona@x.com', 'x') returning id`)
+    agent = await firstAgentId(db, u.id)
+    other = await createAgent(db, u.id, "Outro")
+  })
+
+  it("the library matches docs/skills file by file", async () => {
+    const { readFileSync } = await import("node:fs")
+    const path = await import("node:path")
+    const { SKILL_LIBRARY } = await import("./skill-library")
+    expect(SKILL_LIBRARY).toHaveLength(9)
+    for (const s of SKILL_LIBRARY) {
+      const raw = readFileSync(path.join(process.cwd(), "docs", "skills", s.name, "SKILL.md"), "utf8")
+      const m = raw.match(/^---\nname: (.+)\ndescription: (.+)\n---\n([\s\S]*)$/)!
+      expect([s.name, s.description, s.body]).toEqual([m[1], m[2], m[3].trim()])
+      expect(s.version).toBeGreaterThanOrEqual(1)
+      expect(s.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    }
+  })
+
+  it("installing copies the skill into that agent only, turned off, and installing twice is refused", async () => {
+    const { installFromLibrary, listSkillsListed } = await import("./skills-admin")
+    const r = await installFromLibrary(db, agent, "capturar-lead")
+    expect(r.ok && r.skill).toMatchObject({ name: "capturar-lead", enabled: false, version: 1 })
+    expect(await installFromLibrary(db, agent, "capturar-lead")).toEqual({ ok: false, error: "exists" })
+    expect(await installFromLibrary(db, agent, "nao-existe")).toEqual({ ok: false, error: "not_found" })
+    const [s] = await listSkillsListed(db, agent)
+    expect(s).toMatchObject({ libraryName: "capturar-lead", libraryVersion: 1, outdated: false })
+    expect(await listSkillsListed(db, other)).toEqual([])
+  })
+
+  it("an outdated skill is flagged, keeps working, and updating keeps the old text in the history", async () => {
+    const { installFromLibrary, listSkillsListed, updateFromLibrary } = await import("./skills-admin")
+    const lib = await import("./skill-library")
+    const r = await installFromLibrary(db, agent, "follow-up-24h")
+    if (!r.ok) throw new Error(r.error)
+    await updateSkill(db, agent, r.skill.id, { body: "Texto editado pela equipe." })
+    // the library moves on (simulated)
+    const entry = lib.SKILL_LIBRARY.find((x) => x.name === "follow-up-24h")!
+    const old = { ...entry }
+    entry.version = 2
+    entry.body = "Texto novo da biblioteca."
+    try {
+      const [flag] = await listSkillsListed(db, agent)
+      expect(flag.outdated).toBe(true)
+      expect(flag.body).toBe("Texto editado pela equipe.") // still loads as is: never breaks
+      const u = await updateFromLibrary(db, agent, r.skill.id)
+      expect(u.ok && u.skill).toMatchObject({ body: "Texto novo da biblioteca.", version: 3 })
+      expect((await listSkillsListed(db, agent))[0]).toMatchObject({ outdated: false, libraryVersion: 2 })
+      const h = await listVersions(db, agent, r.skill.id)
+      expect(h.map((v) => v.body)).toContain("Texto editado pela equipe.")
+      expect(await updateFromLibrary(db, other, r.skill.id)).toEqual({ ok: false, error: "not_found" })
+    } finally {
+      Object.assign(entry, old)
+    }
+  })
+
+  it("a hand-written skill is never flagged", async () => {
+    const { listSkillsListed } = await import("./skills-admin")
+    await createSkill(db, agent, { name: "capturar-lead", description: "d", body: "b" })
+    expect((await listSkillsListed(db, agent))[0]).toMatchObject({ libraryName: null, outdated: false })
+  })
+})

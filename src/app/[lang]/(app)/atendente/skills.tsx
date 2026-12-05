@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useT } from "@/components/i18n"
 import { fmt } from "@/lib/i18n/locale"
 import { cn } from "@/lib/utils"
-import { addSkill, editSkill, removeSkill, restoreSkill, type SkillActionResult } from "./actions"
+import { addSkill, editSkill, installLibrarySkill, removeSkill, restoreSkill, updateSkillFromLibrary, type SkillActionResult } from "./actions"
 import { useAgent } from "./agent-context"
 
 export type SkillView = {
@@ -20,10 +20,15 @@ export type SkillView = {
   body: string
   enabled: boolean
   version: number
+  libraryName: string | null
+  libraryVersion: number | null
+  outdated: boolean
   history: { version: number; description: string; body: string; at: string }[]
 }
 
-export function Skills({ skills }: { skills: SkillView[] }) {
+export type LibraryView = { name: string; description: string; version: number; updatedAt: string }
+
+export function Skills({ skills, library }: { skills: SkillView[]; library: LibraryView[] }) {
   const { t } = useT()
   const a = t.ai
   return (
@@ -39,7 +44,42 @@ export function Skills({ skills }: { skills: SkillView[] }) {
           ))}
         </ul>
       )}
+      <Library library={library} skills={skills} />
     </div>
+  )
+}
+
+function Library({ library, skills }: { library: LibraryView[]; skills: SkillView[] }) {
+  const agentId = useAgent()
+  const { t } = useT()
+  const a = t.ai
+  const { pending, run } = useRun()
+  const have = new Set(skills.map((s) => s.name))
+  return (
+    <section aria-labelledby="skill-library" className="grid gap-2 border-t pt-3">
+      <h3 id="skill-library" className="font-medium">
+        {a.skillLibraryTitle}
+      </h3>
+      <p className="text-xs text-muted-foreground">{a.skillLibraryText}</p>
+      <ul className="grid gap-2">
+        {library.map((l) => (
+          <li key={l.name} className="flex flex-wrap items-start gap-2 rounded-md border p-3 text-sm">
+            <div className="grid min-w-0 flex-1 gap-0.5">
+              <span className="font-mono text-sm font-medium">{l.name}</span>
+              <span className="text-xs text-muted-foreground">{l.description}</span>
+              <span className="text-xs text-muted-foreground">{fmt(a.skillLibraryVersion, { n: l.version, date: l.updatedAt })}</span>
+            </div>
+            {have.has(l.name) ? (
+              <span className="rounded-full bg-muted px-2 py-0.5 text-xs">{a.skillInstalled}</span>
+            ) : (
+              <Button type="button" size="sm" variant="outline" loading={pending} onClick={() => run(() => installLibrarySkill(agentId, l.name), a.skillInstalledOk)}>
+                {a.skillInstall}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -139,6 +179,17 @@ function SkillItem({ skill: s }: { skill: SkillView }) {
           {a.skillOn}
         </label>
       </div>
+      {s.outdated && (
+        <div className="grid gap-1.5 rounded-md bg-muted/50 p-3 text-xs">
+          <p>{a.skillOutdated}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" size="sm" variant="outline" loading={pending} onClick={() => run(() => updateSkillFromLibrary(agentId, s.id), a.skillUpdatedOk)}>
+              {a.skillUpdate}
+            </Button>
+            <span className="text-muted-foreground">{a.skillUpdateHelp}</span>
+          </div>
+        </div>
+      )}
       {editing ? (
         <>
           <label className="grid gap-1">

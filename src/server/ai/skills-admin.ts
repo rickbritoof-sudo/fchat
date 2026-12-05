@@ -3,10 +3,13 @@
 // coordinator API: every saved text of a skill is kept by version so it can be restored.
 
 import type { Db } from "../db"
+import { librarySkill, SKILL_LIBRARY } from "./skill-library"
 import { classifyLesson } from "./guardrails"
 import { MAX_SKILL_BODY, MAX_SKILLS_PER_AGENT, SKILL_DESCRIPTION_MAX, SKILL_NAME, SKILL_NAME_MAX } from "./skills"
 
 export type SkillRow = { id: string; name: string; description: string; body: string; enabled: boolean; version: number }
+/** A skill as the panel lists it: where it came from, and whether the library has a newer version. */
+export type SkillListed = SkillRow & { libraryName: string | null; libraryVersion: number | null; outdated: boolean }
 export type SkillVersion = { version: number; description: string; body: string; createdAt: Date }
 
 export type SkillError = "name" | "description" | "body" | "rules" | "exists" | "limit" | "not_found" | "version"
@@ -26,6 +29,39 @@ export async function recordVersion(db: Db, s: Pick<SkillRow, "id" | "version" |
 export async function listSkillRows(db: Db, agentId: string): Promise<SkillRow[]> {
   return db.query<SkillRow>(`select ${COLS} from ai_skills where agent_id = $1 order by name`, [agentId])
 }
+
+export async function listSkillsListed(db: Db, agentId: string): Promise<SkillListed[]> {
+  const rows = await db.query<SkillRow & { library_name: string | null; library_version: number | null }>(
+    `select ${COLS}, library_name, library_version from ai_skills where agent_id = $1 order by name`,
+    [agentId],
+  )
+  return rows.map(({ library_name, library_version, ...r }) => {
+    const lib = library_name ? librarySkill(library_name) : null
+    return { ...r, libraryName: library_name, libraryVersion: library_version, outdated: !!lib && lib.version > (library_version ?? 0) }
+  })
+}
+
+/** Copies a library skill into the agent, turned off so the owner reads it first. */
+export async function installFromLibrary(db: Db, agentId: string, libraryName: string): Promise<SkillResult> {
+  const lib = librarySkill(libraryName)
+  if (!lib) return { ok: false, error: "not_found" }
+  const r = await createSkill(db, agentId, { name: lib.name, description: lib.description, body: lib.body, enabled: false })
+  if (!r.ok) return r
+  await db.query(`update ai_skills set library_name = $2, library_version = $3 where id = $1`, [r.skill.id, lib.name, lib.version])
+  return r
+}
+
+/** Brings an installed skill to the library's current text. The old text stays in the history. */
+export async function updateFromLibrary(db: Db, agentId: string, skillId: string): Promise<SkillResult> {
+  const [cur] = await db.query<{ library_name: string | null }>(`select library_name from ai_skills where id = $1 and agent_id = $2`, [skillId, agentId])
+  const lib = cur?.library_name ? librarySkill(cur.library_name) : null
+  if (!lib) return { ok: false, error: "not_found" }
+  const r = await updateSkill(db, agentId, skillId, { description: lib.description, body: lib.body })
+  if (r.ok) await db.query(`update ai_skills set library_version = $2 where id = $1`, [skillId, lib.version])
+  return r
+}
+
+export { SKILL_LIBRARY }
 
 /** Which of the checks failed, if any. Nothing is cut: a value over a limit is an error. */
 export function checkSkillText(v: { description: string; body: string }): SkillError | null {

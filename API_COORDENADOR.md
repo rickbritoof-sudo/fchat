@@ -663,6 +663,7 @@ Precisam de `confirmedByOwner: true` (só depois do ok do dono): ligar uma skill
 
 Fase 5: o painel (Atendente IA > Skills) usa a tabela `ai_skill_versions` (migração 0043): cada texto salvo de uma skill, por versão, inclusive os criados e editados por esta API; restaurar grava a versão antiga como versão nova.
 
+Fase 6: biblioteca de skills genéricas (`src/server/ai/skill-library.ts`, espelho de `docs/skills`; um teste falha se divergirem). No painel, "Instalar" copia a skill para o agente, **desligada**; a skill guarda `library_name` e `library_version` (migração 0044). Se a biblioteca tiver versão mais nova, a skill mostra um aviso e continua funcionando como está; "Atualizar" troca o texto e deixa o anterior no histórico. A API do Coordenador não instala nem atualiza da biblioteca (o dono faz no painel).
 ## Estado da conversa (inbox)
 
 **`POST /inbox/{contactId}/state`** (chave de escrita) `{ read?: true, status?: "open"|"closed", starred?: boolean, remindInHours?: 1..720|null, aiMode?: "auto"|"human", confirmedByOwner? }`. Os mesmos botões da caixa de entrada. Só devolver a conversa à IA (`aiMode: "auto"`) exige `confirmedByOwner: true` (sem ele → `422 owner_confirmation_required`); deixar com a equipe (`human`), encerrar, estrela e lembrete não pedem. Resposta `{ ok, contactId, accountId, state: { unread, status, starred, remindAt, aiMode } }`. Auditado como `inbox.state`.
