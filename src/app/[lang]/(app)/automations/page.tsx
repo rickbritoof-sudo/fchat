@@ -25,6 +25,7 @@ async function List() {
     return (
       <EmptyState
         icon={WorkflowIcon}
+        illustration="flow"
         title={t.emptyTitle}
         description={t.emptyText}
         action={

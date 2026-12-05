@@ -68,7 +68,7 @@ async function Panel({ searchParams }: { searchParams: Promise<Params> }) {
     `select id, username, platform from ig_accounts where user_id = $1 order by created_at`,
     [user.id],
   )
-  if (!accounts.length) return <EmptyState icon={ChartColumnIcon} title={t.title} description={t.noAccounts} />
+  if (!accounts.length) return <EmptyState icon={ChartColumnIcon} illustration="chat" title={t.title} description={t.noAccounts} />
   const account = accounts.find((a) => a.id === q.a) ?? accounts[0]
   const days = PERIODS.find((d) => String(d) === q.p) ?? 7
   const report = await ownerReport(db, user.id, await periodOf(db, days, REPORT_TZ), account.id)

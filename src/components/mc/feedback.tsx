@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from "react"
 import { CircleCheckIcon, InfoIcon, OctagonXIcon, TriangleAlertIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { Illustration, type IllustrationName } from "@/components/mc/illustrations"
 
 const BANNER = {
   info: { icon: InfoIcon, className: "bg-muted text-foreground", role: "status" },
@@ -39,15 +40,18 @@ export function EmptyState({
   title,
   description,
   action,
+  illustration,
 }: {
   icon: ComponentType<{ className?: string }>
+  /** Line drawing shown instead of the small icon. */
+  illustration?: IllustrationName
   title: string
   description: string
   action?: ReactNode
 }) {
   return (
-    <div className="grid justify-items-center gap-2 rounded-md bg-card px-6 py-12 text-center shadow-card">
-      <Icon className="size-8 text-muted-foreground" aria-hidden />
+    <div className="grid justify-items-center gap-2 rounded-2xl bg-card px-6 py-12 text-center shadow-card">
+      {illustration ? <Illustration name={illustration} className="mb-2" /> : <Icon className="size-8 text-muted-foreground" aria-hidden />}
       <p className="text-lg">{title}</p>
       <p className="max-w-sm text-sm text-muted-foreground">{description}</p>
       {action && <div className="mt-2">{action}</div>}

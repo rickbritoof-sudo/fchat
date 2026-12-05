@@ -26,7 +26,7 @@ async function Funnel({ searchParams }: { searchParams: Promise<Params> }) {
     `select id, username, platform from ig_accounts where user_id = $1 order by created_at`,
     [user.id],
   )
-  if (!accounts.length) return <EmptyState icon={KanbanIcon} title={t.crm.title} description={t.crm.noAccounts} />
+  if (!accounts.length) return <EmptyState icon={KanbanIcon} illustration="flow" title={t.crm.title} description={t.crm.noAccounts} />
   const account = accounts.find((a) => a.id === p.a) ?? accounts[0]
   const pipeline = await ensurePipeline(db, account.id)
   const deals = await boardDeals(db, pipeline.id)
