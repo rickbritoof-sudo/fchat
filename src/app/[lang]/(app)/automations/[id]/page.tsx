@@ -11,6 +11,9 @@ import { scopeText } from "@/lib/format"
 import { getAutomation, funnel } from "@/server/queries"
 import { requireUser } from "@/server/session"
 import { getT, pageTitle } from "@/server/i18n"
+import { getDb } from "@/server/db"
+import { clampHours, flowSteps, stuckPeople } from "@/server/flow-steps"
+import { FlowStepsPanel } from "./flow-steps-panel"
 import { fmt, quote } from "@/lib/i18n/locale"
 import type { Graph, SendMessageNode } from "@/server/engine/graph"
 import { FlowCanvas } from "@/components/flow/flow-canvas"
@@ -20,8 +23,9 @@ import { DeleteAutomationButton } from "../delete-button"
 
 export const generateMetadata = pageTitle((t) => t.automations.title)
 
-async function Detail({ params }: { params: PageProps<"/[lang]/automations/[id]">["params"] }) {
+async function Detail({ params, searchParams }: { params: PageProps<"/[lang]/automations/[id]">["params"]; searchParams: PageProps<"/[lang]/automations/[id]">["searchParams"] }) {
   const { id } = await params
+  const hours = clampHours((await searchParams).parado)
   const [user, { locale, t: all }] = await Promise.all([requireUser(), getT()])
   const t = all.automations
   const NODE_LABEL: Record<string, string> = { open: t.nodeOpen, ask: t.nodeAsk, link: t.nodeLink }
@@ -29,6 +33,9 @@ async function Detail({ params }: { params: PageProps<"/[lang]/automations/[id]"
   if (!a) notFound()
   const f = await funnel(user.id, a.id)
   const graph = a.graph as Graph | null
+  const db = await getDb()
+  const [steps, stuck] = await Promise.all([flowSteps(db, user.id, a.id, hours), stuckPeople(db, user.id, a.id, { stuckHours: hours, limit: 100 })])
+  const stats = Object.fromEntries((steps?.steps ?? []).map((x) => [x.nodeId, { reached: x.reached, stuck: x.stuck }]))
   const messages = (graph?.nodes.filter((n) => n.type === "send_message") ?? []) as SendMessageNode[]
   return (
     <>
@@ -76,6 +83,7 @@ async function Detail({ params }: { params: PageProps<"/[lang]/automations/[id]"
           </div>
           <FlowCanvas
             view={layoutGraph(graph)}
+            stats={stats}
             labels={{
               trigger: t.flowTrigger,
               triggerText: fmt(t.triggerOn, {
@@ -109,6 +117,7 @@ async function Detail({ params }: { params: PageProps<"/[lang]/automations/[id]"
           />
         </section>
       )}
+      {graph && steps && <FlowStepsPanel id={a.id} graph={graph} steps={steps} people={stuck ?? []} labels={t} nodeNames={NODE_LABEL} />}
       <section aria-labelledby="mensajes" className="grid gap-3">
         <h2 id="mensajes" className="text-lg">
           {t.messages}
@@ -136,7 +145,7 @@ async function Detail({ params }: { params: PageProps<"/[lang]/automations/[id]"
   )
 }
 
-export default async function AutomationPage({ params }: PageProps<"/[lang]/automations/[id]">) {
+export default async function AutomationPage({ params, searchParams }: PageProps<"/[lang]/automations/[id]">) {
   const t = (await getT()).t.automations
   return (
     <Page>
@@ -144,7 +153,7 @@ export default async function AutomationPage({ params }: PageProps<"/[lang]/auto
         <ArrowLeftIcon className="size-4" aria-hidden /> {t.title}
       </Link>
       <Suspense fallback={<Skeleton className="h-96 bg-muted" />}>
-        <Detail params={params} />
+        <Detail params={params} searchParams={searchParams} />
       </Suspense>
     </Page>
   )
