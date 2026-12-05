@@ -23,6 +23,7 @@ import type { AiClient } from "./ai/openrouter"
 import { runTurn } from "./ai/assistant"
 import { COMMENT_DELAY_MIN, COMMENT_DM_INVITE, COMMENT_MAX_CHARS, publicText } from "./ai/comments"
 import { HANDOFF_MARKER } from "./ai/rules"
+import { captureThreadsLead } from "./contact-origin"
 
 const STUCK_MS = 10 * 60_000
 const bad = (message: string, code = "validation", status = 422): WriteError => ({ ok: false, status, code, message })
@@ -176,6 +177,8 @@ export async function runThreadsAutoReplies(d: AutoDeps): Promise<number> {
         if (t.kind !== "reply" || text === COMMENT_DM_INVITE) { await finish("ignored", "auto-reply skipped: left for the team (the agent does not cover this or it is not for public)"); continue }
         const out = await replyOnThreads(pub, token, a.ig_user_id, r.reply_id, text, { sleep: d.sleep, waitMs: d.waitMs })
         await finish("replied", null, { text, pubId: out.id })
+        const [who] = await db.query<{ username: string | null }>(`select username from threads_replies where id = $1`, [r.id])
+        if (who?.username) await captureThreadsLead(db, a.id, { username: who.username, postId: r.root_post_id, text: r.text }).catch((e) => d.log?.("threads lead failed", String(e)))
         sent++
       } catch (e) {
         const msg = clean(e instanceof Error ? e.message : String(e))

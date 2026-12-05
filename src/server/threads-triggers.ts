@@ -14,6 +14,7 @@ import { decrypt } from "./crypto"
 import { audit, type Actor } from "./coordinator-agents"
 import { isOn } from "./switches"
 import { matchesKeyword } from "@/lib/keywords"
+import { captureThreadsLead, matchedKeyword } from "./contact-origin"
 import { THREADS_LIMITS, threadsLacksReplyScopes } from "./threads"
 import { replyOnThreads, threadsPublisher } from "./threads-publish"
 import type { InstagramPublisher } from "./instagram-publish"
@@ -225,6 +226,8 @@ export async function runThreadsTriggers(d: TriggerDeps): Promise<number> {
         await db.query(`update threads_replies set status = 'ignored', error = 'already answered this person on this post' where id = $1`, [r.id])
         continue
       }
+      // the person is a lead of this profile as soon as the trigger took their reply (even if the send fails later)
+      await captureThreadsLead(db, a.id, { username: r.username, postId: r.root_post_id, keyword: matchedKeyword(t.keywords_include, r.text), text: r.text }).catch((e) => d.log?.("threads lead failed", String(e)))
       try {
         const out = await replyOnThreads(pub, decrypt(a.access_token_enc, d.encKey), a.ig_user_id, r.reply_id, t.reply_text, { sleep: d.sleep, waitMs: d.waitMs })
         await db.query(`update threads_replies set status = 'replied', public_reply_id = $2, answered_at = $3, error = null where id = $1`, [r.id, out.id, now])
